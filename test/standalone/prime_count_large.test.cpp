@@ -21,6 +21,10 @@ int main(){
     assert(math::prime_count(1) == 0);
     assert(math::prime_count(10) == 4);
     assert(math::prime_count(1000000) == 78498);
+    const math::PrimeCounting<> reference(1024);
+    for(int n = 0; n <= reference.size(); ++n){
+        assert(math::prime_count(n) == reference.count_primes(n));
+    }
     assert(math::count_primes(100000000) == 5761455);
 
     bool thrown = false;

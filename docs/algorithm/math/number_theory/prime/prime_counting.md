@@ -53,7 +53,7 @@ long long math::prime_count(long long n)
 long long math::count_primes(long long n)
 ```
 
-$n$ 以下の素数の個数を返す。`count_primes` は `prime_count` の別名である。$\lfloor n/i \rfloor$ の相異なる値だけを保持し、エラトステネスの篩と同じ更新を行う。`n < 0` の場合は `std::runtime_error` を送出する。
+$n$ 以下の素数の個数を返す。`count_primes` は `prime_count` の別名である。$\lfloor n/i \rfloor$ が $\lfloor\sqrt n\rfloor$ より大きい部分は分母 $i$ を添字とし、小さい部分は奇数の上限ごとに保持する。篩では奇数だけを更新し、最後に素数 2 を数える。`n < 0` の場合は `std::runtime_error` を送出する。
 
 ## 時間計算量・空間計算量
 

@@ -91,11 +91,12 @@ public:
         }
         int total = rank(value, _n);
         if(total <= k) return _n;
+        if(total == _n) return k;
 
         const int words = _n / 64 + (_n % 64 != 0);
         auto count_before_word = [&](int word){
             const int ones = prefix[static_cast<std::size_t>(word)];
-            return value ? ones : std::min(_n, word << 6) - ones;
+            return value ? ones : (word < words ? word * 64 : _n) - ones;
         };
         int low = 0, high = words;
         while(low < high){

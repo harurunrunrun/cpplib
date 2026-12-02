@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -40,6 +41,22 @@ void test_empty(){
     assert(fw.width() == 4);
     assert(fw.empty());
     assert(fw.prefix_sum(0, 0) == 0);
+}
+
+void test_unsigned_point_access(){
+    using Value = unsigned long long;
+    constexpr Value max = std::numeric_limits<Value>::max();
+    std::vector<std::vector<Value>> values(8, std::vector<Value>(8));
+    for(int y = 0; y < 8; ++y){
+        for(int x = 0; x < 8; ++x) values[y][x] = max - (y * 8 + x);
+    }
+    FenwickTree2D<Value, 8, 8> tree(values);
+    for(int y = 0; y < 8; ++y){
+        for(int x = 0; x < 8; ++x) assert(tree.get(y, x) == values[y][x]);
+    }
+    tree.set(7, 7, max);
+    assert(tree.get(7, 7) == max);
+    assert(tree.get(7, 6) == values[7][6]);
 }
 
 void test_exceptions(){
@@ -145,5 +162,6 @@ int main(){
 
     test_basic();
     test_empty();
+    test_unsigned_point_access();
     test_exceptions();
 }

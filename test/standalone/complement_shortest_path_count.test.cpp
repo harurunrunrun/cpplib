@@ -15,6 +15,9 @@ void self_test(){
     assert(complement_shortest_path_count(
         3, {{0, 2}, {0, 2}, {1, 1}}, 0, 2, MOD
     ) == 1);
+    assert(complement_shortest_path_count(
+        5, {{4, 1}, {0, 4}, {2, 4}, {1, 4}, {4, 4}, {4, 2}}, 0, 4, MOD
+    ) == 1);
 }
 
 int main(){

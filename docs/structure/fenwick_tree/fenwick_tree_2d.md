@@ -35,7 +35,7 @@ long long s = fw.sum(1, 2, 5, 6);
 - `T sum(int y1, int x1, int y2, int x2) const`
     - $[y_1, y_2) \times [x_1, x_2)$ の総和を返す。
 - `T get(int y, int x) const`
-    - $a_{y,x}$ を返す。
+    - $a_{y,x}$ を返す。整数型（`bool` を除く）では、点を含むノードの矩形和から、行方向と列方向の余分な部分を差し引く。
 - `void set(int y, int x, T value)`
     - $a_{y,x} \gets \mathrm{value}$ とする。
 

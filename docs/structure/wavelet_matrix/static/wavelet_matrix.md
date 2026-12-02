@@ -3,7 +3,7 @@ title: Wavelet Matrix (ウェーブレット行列) [range_kth_smallest]
 documentation_of: ../../../../src/structure/wavelet_matrix/static/wavelet_matrix.hpp
 ---
 
-整数列に対する静的なウェーブレット行列。符号付き整数にも対応する。
+整数列に対する静的なウェーブレット行列。符号付き整数にも対応する。全要素で上位ビットが一致する場合、その共通部分は各層の辞書を作らずに保持する。
 
 ## テンプレート引数
 
@@ -80,14 +80,14 @@ optional<T> next_value(int l, int r, T lower) const
 
 $N$ を列長、$D = \texttt{BIT_WIDTH}$ とし、$W$ を固定長版では $\lceil \texttt{MAX_SIZE} / 64 \rceil$、可変長版では $\lceil N / 64 \rceil$ とする。
 
-- コンストラクタ: $O(D(N + W))$（固定長版では作業配列の初期化に $O(\texttt{MAX_SIZE})$ が加わる）
+- コンストラクタは $O(D(N + W))$。
 - `size`: $O(1)$
 - `access`, `operator[]`, `rank`, `kth_smallest`, `kth_largest`, `range_freq`, `prev_value`, `next_value`: $O(D)$
-- `select`: $O(D \log N)$
+- `select` は $O(D \log(N + 1))$。値に対応する区間を求め、各層の bit 列で `select` を使って元の位置を復元する。
 
 ## 空間計算量
 
-$O(D W)$ ワードと $O(N)$（固定長版では $O(\texttt{MAX_SIZE})$）の作業配列。
+$O(D W)$ ワード。構築時に限り $O(N)$ の作業配列を使う。
 
 ## 注意点
 
