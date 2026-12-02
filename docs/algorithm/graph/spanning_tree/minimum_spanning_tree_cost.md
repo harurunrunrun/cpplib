@@ -27,7 +27,7 @@ long long minimum_spanning_tree_cost(
 );
 ```
 
-`vertex_count` 頂点の重み付き無向グラフについて、最小全域木の重みの総和を Kruskal 法で求めて返す。`vertex_count` が 0 または 1 なら $0$ を返す。辺の重みは負でもよい。
+`vertex_count` 頂点の重み付き無向グラフについて、最小全域木の重みの総和を Kruskal 法で求めて返す。`vertex_count` が 0 または 1 なら $0$ を返す。辺の重みは負でもよい。辺を元の重み型で並べ、採用した辺の重みを拡張精度で加算する。
 
 ## 計算量
 

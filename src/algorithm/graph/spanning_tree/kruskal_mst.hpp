@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <type_traits>
@@ -102,10 +103,8 @@ void sort_edges(const std::vector<KruskalEdge<T>>& edges, std::vector<int>& orde
     });
 }
 
-} // namespace kruskal_mst_internal
-
-template<class T>
-KruskalMstResult<T> kruskal_mst(int n, const std::vector<KruskalEdge<T>>& edges){
+template<class T, class Select>
+bool select_forest(int n, const std::vector<KruskalEdge<T>>& edges, Select select){
     if(n < 0)[[unlikely]]{
         throw std::runtime_error("library assertion fault: range violation (kruskal_mst).");
     }
@@ -114,24 +113,36 @@ KruskalMstResult<T> kruskal_mst(int n, const std::vector<KruskalEdge<T>>& edges)
             throw std::runtime_error("library assertion fault: range violation (kruskal_mst).");
         }
     }
+    if(n <= 1) return true;
+    if(edges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+        throw std::length_error("kruskal_mst edge indices exceed int range");
+    }
 
     std::vector<int> order(edges.size());
     std::iota(order.begin(), order.end(), 0);
-    kruskal_mst_internal::sort_edges(edges, order);
+    sort_edges(edges, order);
 
-    kruskal_mst_internal::Dsu dsu(n);
-    KruskalMstResult<T> result;
-    result.cost = T(0);
-    result.connected = true;
+    Dsu dsu(n);
+    int selected = 0;
     for(int id: order){
         const auto& e = edges[static_cast<std::size_t>(id)];
         if(dsu.merge(e.from, e.to)){
-            result.cost += e.cost;
-            result.edge_ids.push_back(id);
-            if(result.edge_ids.size() == static_cast<std::size_t>(n - 1)) break;
+            select(id, e.cost);
+            if(++selected == n - 1) return true;
         }
     }
-    result.connected = static_cast<int>(result.edge_ids.size()) == std::max(0, n - 1);
+    return false;
+}
+
+} // namespace kruskal_mst_internal
+
+template<class T>
+KruskalMstResult<T> kruskal_mst(int n, const std::vector<KruskalEdge<T>>& edges){
+    KruskalMstResult<T> result{T(0), {}, false};
+    result.connected = kruskal_mst_internal::select_forest(n, edges, [&](int id, const T& cost){
+        result.cost += cost;
+        result.edge_ids.push_back(id);
+    });
     return result;
 }
 
