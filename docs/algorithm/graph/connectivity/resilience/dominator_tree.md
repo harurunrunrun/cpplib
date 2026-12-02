@@ -5,6 +5,8 @@ documentation_of: ../../../../../src/algorithm/graph/connectivity/resilience/dom
 
 Lengauer–Tarjan 法により、有向グラフの支配木（dominator tree）を構築する。DFS と Union-Find の経路圧縮は反復処理で実装しており、深いグラフでも再帰スタックを使わない。
 
+到達可能な頂点への入辺は、行き先ごとに単一の配列に配置する。半支配点ごとの候補は、頂点番号を格納する配列上の連結リストに置く。
+
 ## API
 
 ```cpp
