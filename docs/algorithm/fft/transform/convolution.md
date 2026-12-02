@@ -4,6 +4,7 @@ documentation_of: ../../../../src/algorithm/fft/transform/convolution.hpp
 ---
 
 NTT による畳み込みである。`arbitrary_mod_convolution` は、3 つの NTT に適した素数（$754974721, 167772161, 469762049$）で畳み込んだ結果を CRT で復元することで、任意の法に対応する。
+NTT は2段ずつまとめた基数4のバタフライを使い、各段の回転因子の生成元を法ごとに再利用する。
 
 ## 関数
 
@@ -20,7 +21,7 @@ $A$ を `a` の長さ、$B$ を `b` の長さ、$Z$ を $A + B - 1$ 以上の最
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
-| `number_theoretic_transform(a, inverse)` | $O(N\log N)$ | 追加 $O(1)$ |
+| `number_theoretic_transform(a, inverse)` | $O(N\log N)$ | 入力長によらず一定 |
 | `convolution_ntt(a, b)` | $O(Z\log Z)$ | $O(Z)$ |
 | `arbitrary_mod_convolution(a, b)` | $O(Z\log Z)$ | $O(Z)$ |
 

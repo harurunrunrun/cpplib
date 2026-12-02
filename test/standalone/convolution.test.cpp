@@ -122,6 +122,23 @@ void test_transform(){
     number_theoretic_transform(b);
     number_theoretic_transform(b, true);
     assert_equal(a, b);
+
+    using small_mint = Modint<97>;
+    for(int n: {1, 2, 4, 8, 16, 32}){
+        std::vector<small_mint> sequence(n), expected(n);
+        for(int i = 0; i < n; ++i) sequence[i] = 7 * i * i + 3 * i - 4;
+        const auto root = small_mint(convolution_internal::primitive_root<97>()).pow(96 / n);
+        for(int i = 0; i < n; ++i){
+            for(int j = 0; j < n; ++j){
+                expected[i] += sequence[j] * root.pow(i * j);
+            }
+        }
+        auto transformed = sequence;
+        number_theoretic_transform(transformed);
+        assert_equal(transformed, expected);
+        number_theoretic_transform(transformed, true);
+        assert_equal(transformed, sequence);
+    }
 }
 
 void test_exceptions(){

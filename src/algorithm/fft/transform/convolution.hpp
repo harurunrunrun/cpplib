@@ -2,8 +2,10 @@
 #define CPPLIB_SRC_ALGORITHM_FFT_TRANSFORM_CONVOLUTION_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -114,12 +116,77 @@ void bit_reverse_permute(std::vector<T>& a){
     }
 }
 
+template<int MOD, class Ring, bool Inverse>
+const auto& transform_roots(){
+    static const auto table = []{
+        constexpr unsigned levels = std::countr_zero(static_cast<unsigned>(MOD - 1));
+        std::array<Ring, std::numeric_limits<unsigned>::digits> roots{};
+        roots[levels] = Ring(primitive_root<MOD>()).pow((MOD - 1) >> levels);
+        if constexpr(Inverse) roots[levels] = roots[levels].inv();
+        for(unsigned i = levels; i > 0; --i){
+            roots[i - 1] = roots[i] * roots[i];
+        }
+        return roots;
+    }();
+    return table;
+}
+
+template<int MOD, class Ring>
+void radix_four_transform(std::vector<Ring>& values, bool inverse){
+    const std::size_t size = values.size();
+    if(size <= 1) return;
+    bit_reverse_permute(values);
+    const unsigned levels = std::countr_zero(size);
+    std::size_t half = 2;
+    if(levels % 2 != 0){
+        for(std::size_t block = 0; block < size; block += 2){
+            const Ring odd = values[block + 1];
+            values[block + 1] = values[block] - odd;
+            values[block] += odd;
+        }
+        half = 4;
+    }
+    if(half < size){
+        const auto& roots = inverse ? transform_roots<MOD, Ring, true>()
+                                    : transform_roots<MOD, Ring, false>();
+        const Ring imaginary = roots[2];
+        for(; half < size; half *= 4){
+            const std::size_t length = half * 2;
+            const std::size_t quarter = half / 2;
+            const Ring root = roots[std::countr_zero(length)];
+            for(std::size_t block = 0; block < size; block += length){
+                Ring factor(1);
+                for(std::size_t j = 0; j < quarter; ++j){
+                    const Ring square = factor * factor;
+                    const Ring a = values[block + j];
+                    const Ring b = values[block + quarter + j] * square;
+                    const Ring c = values[block + half + j];
+                    const Ring d = values[block + half + quarter + j] * square;
+                    const Ring low_sum = a + b, low_difference = a - b;
+                    const Ring high_sum = (c + d) * factor;
+                    const Ring high_difference = (c - d) * imaginary * factor;
+                    values[block + j] = low_sum + high_sum;
+                    values[block + half + j] = low_sum - high_sum;
+                    values[block + quarter + j] = low_difference + high_difference;
+                    values[block + half + quarter + j] = low_difference - high_difference;
+                    factor *= root;
+                }
+            }
+        }
+    }
+    if(inverse){
+        static const Ring inverse_two = Ring(2).inv();
+        const Ring scale = inverse_two.pow(levels);
+        for(auto& value: values) value *= scale;
+    }
+}
+
 } // namespace convolution_internal
 
 template<int MOD>
 void number_theoretic_transform(std::vector<Modint<MOD>>& a, bool inverse = false){
     static_assert(MOD >= 2);
-    const int n = (int)a.size();
+    const std::size_t n = a.size();
     if(!convolution_internal::is_power_of_two(a.size()))[[unlikely]]{
         throw std::runtime_error("library assertion fault: invalid size (number_theoretic_transform).");
     }
@@ -127,33 +194,7 @@ void number_theoretic_transform(std::vector<Modint<MOD>>& a, bool inverse = fals
         throw std::runtime_error("library assertion fault: transform size is too large (number_theoretic_transform).");
     }
 
-    using mint = Modint<MOD>;
-    convolution_internal::bit_reverse_permute(a);
-    const mint root = mint(convolution_internal::primitive_root<MOD>());
-    for(int len = 2; len <= n; len <<= 1){
-        mint wlen = root.pow((MOD - 1) / len);
-        if(inverse){
-            wlen = wlen.inv();
-        }
-        for(int l = 0; l < n; l += len){
-            mint w = 1;
-            const int half = len >> 1;
-            for(int i = 0; i < half; i++){
-                const mint u = a[l + i];
-                const mint v = a[l + half + i] * w;
-                a[l + i] = u + v;
-                a[l + half + i] = u - v;
-                w *= wlen;
-            }
-        }
-    }
-
-    if(inverse){
-        const mint inv_n = mint(n).inv();
-        for(mint& x: a){
-            x *= inv_n;
-        }
-    }
+    convolution_internal::radix_four_transform<MOD>(a, inverse);
 }
 
 template<int MOD>
@@ -221,15 +262,15 @@ std::vector<Modint<MOD>> arbitrary_mod_convolution(const std::vector<Modint<MOD>
             b3[i] = mint3(b[i].val());
         }
 
-        auto c1 = convolution_ntt(a1, b1);
-        auto c2 = convolution_ntt(a2, b2);
-        auto c3 = convolution_ntt(a3, b3);
+        auto c1 = convolution_ntt(std::move(a1), std::move(b1));
+        auto c2 = convolution_ntt(std::move(a2), std::move(b2));
+        auto c3 = convolution_ntt(std::move(a3), std::move(b3));
 
-        const long long inv_m1_mod_m2 = mint2(M1).inv().val();
-        const long long inv_m1m2_mod_m3 = (mint3(M1) * mint3(M2)).inv().val();
-        const long long m1_mod_m3 = M1 % M3;
-        const long long m1_mod_target = MOD == 1 ? 0 : M1 % MOD;
-        const long long m1m2_mod_target = MOD == 1 ? 0 : (long long)((__int128)M1 * M2 % MOD);
+        static const long long inv_m1_mod_m2 = mint2(M1).inv().val();
+        static const long long inv_m1m2_mod_m3 = (mint3(M1) * mint3(M2)).inv().val();
+        constexpr long long m1_mod_m3 = M1 % M3;
+        constexpr long long m1_mod_target = M1 % MOD;
+        constexpr long long m1m2_mod_target = (static_cast<long long>(M1) * M2) % MOD;
 
         std::vector<mint> res(c1.size());
         for(std::size_t i = 0; i < c1.size(); i++){
@@ -240,16 +281,16 @@ std::vector<Modint<MOD>> arbitrary_mod_convolution(const std::vector<Modint<MOD>
             }
             t2 = t2 * inv_m1_mod_m2 % M2;
 
-            const long long x12_mod_m3 = static_cast<long long>(
-                (x1 + static_cast<__int128>(m1_mod_m3) * t2) % M3
-            );
+            const long long x12_mod_m3 = (x1 + m1_mod_m3 * t2) % M3;
             long long t3 = (c3[i].val() - x12_mod_m3) % M3;
             if(t3 < 0){
                 t3 += M3;
             }
             t3 = t3 * inv_m1m2_mod_m3 % M3;
 
-            res[i] = mint(x1) + mint(m1_mod_target) * mint(t2) + mint(m1m2_mod_target) * mint(t3);
+            // The two products and their sum fit in signed 64 bits for all int moduli.
+            const long long value = x1 + m1_mod_target * t2 + m1m2_mod_target * t3;
+            res[i] = mint::raw(static_cast<int>(value % MOD));
         }
         return res;
     }

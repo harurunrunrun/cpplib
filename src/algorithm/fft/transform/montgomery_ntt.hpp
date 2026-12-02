@@ -55,55 +55,16 @@ public:
         while(exponent){if(exponent%2) result*=base;base*=base;exponent/=2;}
         return result;
     }
+    Residue inv() const { return pow(MOD - 2); }
 };
 
 template<int MOD>
 void transform(std::vector<Residue<MOD>>& values,bool inverse=false){
-    using residue=Residue<MOD>;
     const std::size_t size=values.size();
     if(size==0 || !std::has_single_bit(size) || (MOD-1)%size!=0){
         throw std::invalid_argument("invalid Montgomery NTT length");
     }
-    if(size==1) return;
-    convolution_internal::bit_reverse_permute(values);
-    const unsigned levels=std::countr_zero(size);
-    std::size_t half=2;
-    if(levels%2){
-        for(std::size_t block=0;block<size;block+=2){
-            const residue second=values[block+1];
-            values[block+1]=values[block]-second;values[block]+=second;
-        }
-        half=4;
-    }
-    const residue primitive(convolution_internal::primitive_root<MOD>());
-    for(;half<size;half*=4){
-        const std::size_t length=half*2,quarter=half/2;
-        residue root=primitive.pow((MOD-1)/length);
-        if(inverse) root=root.pow(MOD-2);
-        const residue imaginary=root.pow(quarter);
-        for(std::size_t block=0;block<size;block+=length){
-            residue factor(1);
-            for(std::size_t j=0;j<quarter;++j){
-                const residue square=factor*factor;
-                const residue a=values[block+j];
-                const residue b=values[block+quarter+j]*square;
-                const residue c=values[block+half+j];
-                const residue d=values[block+half+quarter+j]*square;
-                const residue low_sum=a+b,low_difference=a-b;
-                const residue high_sum=(c+d)*factor;
-                const residue high_difference=(c-d)*imaginary*factor;
-                values[block+j]=low_sum+high_sum;
-                values[block+half+j]=low_sum-high_sum;
-                values[block+quarter+j]=low_difference+high_difference;
-                values[block+half+quarter+j]=low_difference-high_difference;
-                factor*=root;
-            }
-        }
-    }
-    if(inverse){
-        const residue scale=residue(size).pow(MOD-2);
-        for(auto& value:values) value*=scale;
-    }
+    convolution_internal::radix_four_transform<MOD>(values, inverse);
 }
 
 } // namespace montgomery_ntt_internal
