@@ -43,8 +43,14 @@ class OfflinePersistentUnionFindQueries{
         return state_->version_at[static_cast<std::size_t>(base_operation + 1)];
     }
 
-    void append_operation(int version){
+    int prepare_operation(int base_operation){
+        check_capacity();
+        const int version = base_version(base_operation);
         state_->version_at.ensure(static_cast<std::size_t>(operation_count_) + 2);
+        return version;
+    }
+
+    void append_operation(int version){
         state_->version_at[static_cast<std::size_t>(operation_count_ + 1)] =
             version;
         ++operation_count_;
@@ -72,16 +78,14 @@ public:
     int query_count() const noexcept{ return dsu_.query_count(); }
 
     void merge(int base_operation, int left, int right){
-        check_capacity();
         const int version = dsu_.merge(
-            base_version(base_operation), left, right
+            prepare_operation(base_operation), left, right
         );
         append_operation(version);
     }
 
     int same(int base_operation, int left, int right){
-        check_capacity();
-        const int version = base_version(base_operation);
+        const int version = prepare_operation(base_operation);
         const int query = dsu_.query_same(version, left, right);
         append_operation(version);
         return query;
