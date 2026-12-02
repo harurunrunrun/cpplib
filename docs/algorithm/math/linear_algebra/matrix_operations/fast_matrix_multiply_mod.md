@@ -33,7 +33,7 @@ $r$ を `left_rows`、$k$ を `inner_size`、$c$ を `right_columns`、$D=\max(r
 ## 注意点
 
 - `modulus > 0` が必要であり、違反時は `std::invalid_argument` を送出する。
-- 法は正の `int64_t` 全域に対応する。積は `unsigned __int128` で計算し、Strassen 法の加減算も毎回法で正規化する。
+- 法は正の `int64_t` 全域に対応する。法が $2^{32}$ 以下なら積を `uint64_t`、それを超える場合は `unsigned __int128` で計算する。加減算の結果は法を高々一度加減して正規化する。
 - 配列の長さが指定した形と一致しない場合は `std::invalid_argument`、形の面積の計算がオーバーフローする場合は `std::length_error` を送出する。
 - 0 行・0 列を含む形にも対応する。
 - 小さい行列では通常の三重ループの行列積の方が速いことがある。

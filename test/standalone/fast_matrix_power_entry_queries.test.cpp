@@ -40,6 +40,16 @@ void self_check(){
         throw std::runtime_error("full-range modular product failed");
     }
 
+    constexpr std::int64_t narrow_limit = std::int64_t{1} << 32;
+    for(const std::int64_t modulus: {narrow_limit, narrow_limit + 1}){
+        const auto square = math::fast_matrix_multiply_mod(
+            {-1}, 1, 1, {-1}, 1, modulus
+        );
+        if(square != std::vector<std::int64_t>{1}){
+            throw std::runtime_error("modular product failed at 32-bit boundary");
+        }
+    }
+
     const auto zero_inner = math::fast_matrix_multiply_mod(
         std::vector<std::int64_t>{},
         3,
