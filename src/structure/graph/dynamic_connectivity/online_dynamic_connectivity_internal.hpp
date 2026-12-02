@@ -110,7 +110,7 @@ private:
         }
         pull(parent);
         pull(node);
-        if(grandparent != -1) pull(grandparent);
+        // The rotated subtree has the same vertices and flags at its new root.
     }
 
     int splay(int node){
@@ -196,8 +196,8 @@ private:
     }
 
     int materialize_vertex(int vertex){
-        auto iterator = vertex_node.find(vertex);
-        if(iterator != vertex_node.end()) return iterator->second;
+        auto iterator = vertex_node.lower_bound(vertex);
+        if(iterator != vertex_node.end() && iterator->first == vertex) return iterator->second;
 
         int index = allocate_node();
         Node& node = nodes[static_cast<std::size_t>(index)];
@@ -206,7 +206,7 @@ private:
         node.to = vertex;
         pull(index);
         try{
-            vertex_node.emplace(vertex, index);
+            vertex_node.emplace_hint(iterator, vertex, index);
         }catch(...){
             node = Node{};
             free_nodes.push_back(index);
@@ -231,12 +231,10 @@ private:
         free_nodes.push_back(node);
     }
 
-    void refresh_non_tree_flag(int vertex){
+    void set_non_tree_flag(int vertex, bool present){
         int node = materialize_vertex(vertex);
         splay(node);
-        auto iterator = non_tree_adjacent.find(vertex);
-        nodes[static_cast<std::size_t>(node)].own_non_tree =
-            iterator != non_tree_adjacent.end() && !iterator->second.empty();
+        nodes[static_cast<std::size_t>(node)].own_non_tree = present;
         pull(node);
     }
 
@@ -256,8 +254,9 @@ public:
     bool same(int left, int right){
         if(left == right) return true;
         int left_node = find_vertex_node(left);
+        if(left_node == -1) return false;
         int right_node = find_vertex_node(right);
-        if(left_node == -1 || right_node == -1) return false;
+        if(right_node == -1) return false;
         splay(left_node);
         splay(right_node);
         return nodes[static_cast<std::size_t>(left_node)].parent != -1;
@@ -275,8 +274,10 @@ public:
             throw std::runtime_error("library assertion fault: vertex weights are disabled.");
         }
         int node = materialize_vertex(vertex);
+        NodeWeight& current = (*node_weights)[static_cast<std::size_t>(node)];
+        if(current.weight == weight) return;
         splay(node);
-        (*node_weights)[static_cast<std::size_t>(node)].weight = weight;
+        current.weight = weight;
         pull(node);
     }
 
@@ -291,20 +292,28 @@ public:
 
     void link(int left, int right, bool exact){
         auto edge = normalize(left, right);
-        if(tree_edge.find(edge) != tree_edge.end())[[unlikely]]{
+        auto hint = tree_edge.lower_bound(edge);
+        if(hint != tree_edge.end() && hint->first == edge)[[unlikely]]{
             throw std::runtime_error("library assertion fault: duplicate Euler Tour Tree edge.");
         }
         int left_node = materialize_vertex(left);
         int right_node = materialize_vertex(right);
         int forward = allocate_edge_node(left, right, exact && left < right);
         int backward = allocate_edge_node(right, left, exact && right < left);
-        tree_edge.emplace(edge, std::pair<int, int>{
+        tree_edge.emplace_hint(hint, edge, std::pair<int, int>{
             left < right ? forward : backward,
             left < right ? backward : forward
         });
         int left_root = reroot(left_node);
         int right_root = reroot(right_node);
-        join(join(left_root, forward), join(right_root, backward));
+        // Concatenate the two cyclic tours with the two directed edge occurrences.
+        nodes[forward].left = left_root;
+        nodes[forward].right = right_root;
+        nodes[left_root].parent = nodes[right_root].parent = forward;
+        pull(forward);
+        nodes[backward].left = forward;
+        nodes[forward].parent = backward;
+        pull(backward);
     }
 
     void cut(int left, int right){
@@ -313,45 +322,30 @@ public:
         if(iterator == tree_edge.end())[[unlikely]]{
             throw std::runtime_error("library assertion fault: missing Euler Tour Tree edge.");
         }
-        int normalized_forward = iterator->second.first;
-        int normalized_backward = iterator->second.second;
-        int forward = left < right ? normalized_forward : normalized_backward;
-        int backward = left < right ? normalized_backward : normalized_forward;
-        int left_node = find_vertex_node(left);
-        if(left_node == -1)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: missing Euler Tour Tree vertex.");
-        }
-
-        reroot(left_node);
+        const auto [forward, backward] = iterator->second;
         splay(forward);
-        int first = nodes[static_cast<std::size_t>(forward)].left;
-        int remaining = nodes[static_cast<std::size_t>(forward)].right;
-        if(first != -1) nodes[static_cast<std::size_t>(first)].parent = -1;
-        if(remaining != -1) nodes[static_cast<std::size_t>(remaining)].parent = -1;
-        nodes[static_cast<std::size_t>(forward)].left = -1;
-        nodes[static_cast<std::size_t>(forward)].right = -1;
-        pull(forward);
-
+        const int prefix = nodes[forward].left, suffix = nodes[forward].right;
+        if(prefix != -1) nodes[prefix].parent = -1;
+        if(suffix != -1) nodes[suffix].parent = -1;
+        // Start immediately after the forward occurrence, which has been removed.
+        join(suffix, prefix);
         splay(backward);
-        int middle = nodes[static_cast<std::size_t>(backward)].left;
-        int last = nodes[static_cast<std::size_t>(backward)].right;
-        if(middle != -1) nodes[static_cast<std::size_t>(middle)].parent = -1;
-        if(last != -1) nodes[static_cast<std::size_t>(last)].parent = -1;
-        nodes[static_cast<std::size_t>(backward)].left = -1;
-        nodes[static_cast<std::size_t>(backward)].right = -1;
-        pull(backward);
-
-        join(first, last);
+        const int first = nodes[backward].left, second = nodes[backward].right;
+        if(first != -1) nodes[first].parent = -1;
+        if(second != -1) nodes[second].parent = -1;
         tree_edge.erase(iterator);
         release_edge_node(forward);
         release_edge_node(backward);
     }
 
     void add_non_tree(int left, int right){
-        non_tree_adjacent[left].insert(right);
-        non_tree_adjacent[right].insert(left);
-        refresh_non_tree_flag(left);
-        refresh_non_tree_flag(right);
+        auto& left_neighbors = non_tree_adjacent[left];
+        auto& right_neighbors = non_tree_adjacent[right];
+        const bool first_left = left_neighbors.empty(), first_right = right_neighbors.empty();
+        left_neighbors.insert(right);
+        right_neighbors.insert(left);
+        if(first_left) set_non_tree_flag(left, true);
+        if(first_right) set_non_tree_flag(right, true);
     }
 
     void erase_non_tree(int left, int right){
@@ -363,10 +357,14 @@ public:
         }
         left_iterator->second.erase(right);
         right_iterator->second.erase(left);
-        if(left_iterator->second.empty()) non_tree_adjacent.erase(left_iterator);
-        if(right_iterator->second.empty()) non_tree_adjacent.erase(right_iterator);
-        refresh_non_tree_flag(left);
-        refresh_non_tree_flag(right);
+        if(left_iterator->second.empty()){
+            non_tree_adjacent.erase(left_iterator);
+            set_non_tree_flag(left, false);
+        }
+        if(right_iterator->second.empty()){
+            non_tree_adjacent.erase(right_iterator);
+            set_non_tree_flag(right, false);
+        }
     }
 
     std::pair<int, int> pop_exact_tree(int component_vertex){
