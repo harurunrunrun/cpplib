@@ -16,11 +16,10 @@ class EulerTourForest{
         int left = -1, right = -1, parent = -1, size = 1, count = 0;
         std::uint64_t priority = 0;
         T value{}, sum{}, lazy{};
-        bool vertex = false;
     };
     int n;
     std::vector<Node> nodes;
-    std::vector<int> free_nodes;
+    int first_free = -1;
     std::unordered_map<std::uint64_t, std::pair<int, int>> edges;
     std::uint64_t state = 0x6a09e667f3bcc909ULL;
     std::uint64_t random(){
@@ -34,13 +33,13 @@ class EulerTourForest{
     T sum_of(int v) const{ return v == -1 ? T{} : nodes[v].sum; }
     void pull(int v){
         nodes[v].size = 1 + size_of(nodes[v].left) + size_of(nodes[v].right);
-        nodes[v].count = nodes[v].vertex + count_of(nodes[v].left) + count_of(nodes[v].right);
+        nodes[v].count = (v < n) + count_of(nodes[v].left) + count_of(nodes[v].right);
         nodes[v].sum = nodes[v].value + sum_of(nodes[v].left) + sum_of(nodes[v].right);
     }
     void apply(int v, const T& x){
         if(v == -1) return;
         nodes[v].sum += x * T(nodes[v].count);
-        if(nodes[v].vertex) nodes[v].value += x;
+        if(v < n) nodes[v].value += x;
         nodes[v].lazy += x;
     }
     void push(int v){
@@ -60,28 +59,82 @@ class EulerTourForest{
     }
     std::pair<int, int> split(int v, int count){
         if(v == -1) return {-1, -1};
+        nodes[v].parent = -1;
+        if(count == 0) return {-1, v};
+        if(count == nodes[v].size) return {v, -1};
         push(v);
-        if(count <= size_of(nodes[v].left)){
+        const int left_size = size_of(nodes[v].left);
+        if(count <= left_size){
             auto [a, b] = split(nodes[v].left, count); nodes[v].left = b;
             if(b != -1) nodes[b].parent = v;
-            nodes[v].parent = -1; pull(v); return {a, v};
+            pull(v); return {a, v};
         }
-        auto [a, b] = split(nodes[v].right, count - size_of(nodes[v].left) - 1); nodes[v].right = a;
+        auto [a, b] = split(nodes[v].right, count - left_size - 1); nodes[v].right = a;
         if(a != -1) nodes[a].parent = v;
-        nodes[v].parent = -1; pull(v); return {v, b};
+        pull(v); return {v, b};
     }
     int root(int v) const{ while(nodes[v].parent != -1) v = nodes[v].parent; return v; }
-    int position(int v) const{
+    std::pair<int, int> locate(int v) const{
         int p = size_of(nodes[v].left);
         while(nodes[v].parent != -1){ int u = nodes[v].parent; if(nodes[u].right == v) p += 1 + size_of(nodes[u].left); v = u; }
-        return p;
+        return {v, p};
     }
-    int reroot(int v){ int r = root(v); auto [a, b] = split(r, position(v)); return merge(b, a); }
+    int reroot(int root, int position){
+        auto [a, b] = split(root, position);
+        return merge(b, a);
+    }
+    T range_sum(int v, int left, int right){
+        if(left == right) return T{};
+        if(left == 0 && right == nodes[v].size) return nodes[v].sum;
+        push(v);
+        const auto& node = nodes[v];
+        const int mid = size_of(node.left);
+        T result{};
+        if(left < mid) result += range_sum(node.left, left, std::min(right, mid));
+        if(left <= mid && mid < right) result += node.value;
+        if(mid + 1 < right) result += range_sum(node.right, std::max(0, left - mid - 1), right - mid - 1);
+        return result;
+    }
+    void range_add(int v, int left, int right, const T& value){
+        if(left == right) return;
+        if(left == 0 && right == nodes[v].size){
+            apply(v, value);
+            return;
+        }
+        push(v);
+        auto& node = nodes[v];
+        const int mid = size_of(node.left);
+        if(left < mid) range_add(node.left, left, std::min(right, mid), value);
+        if(left <= mid && mid < right && v < n) node.value += value;
+        if(mid + 1 < right) range_add(node.right, std::max(0, left - mid - 1), right - mid - 1, value);
+        pull(v);
+    }
+    template<class Operation>
+    void visit_subtree_ranges(int v, int parent, Operation operation){
+        check(v);
+        check(parent);
+        const auto it = edges.find(key(v, parent));
+        if(it == edges.end()) throw std::invalid_argument("Euler tour subtree parent is not adjacent");
+        auto [enter, exit] = it->second;
+        if(parent > v) std::swap(enter, exit);
+        const auto [tree, first] = locate(enter);
+        const int last = locate(exit).second;
+        // 親から入る辺と親に戻る辺の間が、巡回順で見た部分木になる。
+        if(first < last) operation(tree, first + 1, last);
+        else{
+            operation(tree, first + 1, nodes[tree].size);
+            operation(tree, 0, last);
+        }
+    }
     int edge_node(){
         int v;
-        if(free_nodes.empty()){ v = static_cast<int>(nodes.size()); nodes.push_back({}); }
-        else{ v = free_nodes.back(); free_nodes.pop_back(); nodes[v] = Node{}; }
+        if(first_free == -1){ v = static_cast<int>(nodes.size()); nodes.push_back({}); }
+        else{ v = first_free; first_free = nodes[v].left; nodes[v] = Node{}; }
         nodes[v].priority = random(); return v;
+    }
+    void release(int v){
+        nodes[v].left = first_free;
+        first_free = v;
     }
     static std::uint64_t key(int u, int v){
         if(u > v) std::swap(u, v);
@@ -91,39 +144,53 @@ class EulerTourForest{
 public:
     explicit EulerTourForest(const std::vector<T>& values): n(static_cast<int>(values.size())), nodes(values.size()){
         nodes.reserve(3 * values.size()); edges.reserve(values.size());
-        for(int v = 0; v < n; ++v){ nodes[v].vertex = true; nodes[v].count = 1; nodes[v].value = nodes[v].sum = values[v]; nodes[v].priority = random(); }
+        for(int v = 0; v < n; ++v){ nodes[v].count = 1; nodes[v].value = nodes[v].sum = values[v]; nodes[v].priority = random(); }
     }
     int size() const{ return n; }
     bool connected(int u, int v) const{ check(u); check(v); return root(u) == root(v); }
     bool link(int u, int v){
-        check(u); check(v); if(root(u) == root(v)) return false;
-        int a = reroot(u), b = reroot(v), x = edge_node(), y = edge_node();
-        merge(merge(merge(a, x), b), y); edges.emplace(key(u, v), std::pair(x, y)); return true;
+        check(u); check(v);
+        const auto [u_root, u_position] = locate(u);
+        const auto [v_root, v_position] = locate(v);
+        if(u_root == v_root) return false;
+        auto edge = edges.try_emplace(key(u, v)).first;
+        int a = reroot(u_root, u_position), b = reroot(v_root, v_position);
+        int x = edge_node(), y = edge_node();
+        merge(merge(merge(a, x), b), y);
+        edge->second = u < v ? std::pair{x, y} : std::pair{y, x};
+        return true;
     }
     bool cut(int u, int v){
         check(u); check(v); auto it = edges.find(key(u, v)); if(it == edges.end()) return false;
         auto [x, y] = it->second; edges.erase(it);
-        int px = position(x), py = position(y); if(px > py){ std::swap(px, py); std::swap(x, y); }
-        auto [a, b] = split(root(x), px);
+        auto [tree, px] = locate(x);
+        int py = locate(y).second;
+        if(px > py){ std::swap(px, py); std::swap(x, y); }
+        auto [a, b] = split(tree, px);
         auto [discard_x, c] = split(b, 1); (void)discard_x;
         auto [middle, d] = split(c, py - px - 1); (void)middle;
         auto [discard_y, tail] = split(d, 1); (void)discard_y;
-        merge(tail, a); free_nodes.push_back(x); free_nodes.push_back(y); return true;
+        merge(tail, a); release(x); release(y); return true;
     }
     void vertex_add(int v, const T& x){
-        check(v); std::vector<int> path; for(int u = v; u != -1; u = nodes[u].parent) path.push_back(u);
-        for(auto it = path.rbegin(); it != path.rend(); ++it) push(*it);
-        nodes[v].value += x; for(int u: path) pull(u);
+        check(v);
+        nodes[v].value += x;
+        // 遅延加算と独立に、各祖先の和を同じ量だけ増やせる。
+        for(; v != -1; v = nodes[v].parent) nodes[v].sum += x;
     }
     T component_sum(int v) const{ check(v); return nodes[root(v)].sum; }
     void component_add(int v, const T& x){ check(v); apply(root(v), x); }
     T subtree_sum(int v, int parent){
-        if(!cut(v, parent)) throw std::invalid_argument("Euler tour subtree parent is not adjacent");
-        T answer = component_sum(v); link(v, parent); return answer;
+        T answer{};
+        visit_subtree_ranges(v, parent, [&](int tree, int left, int right){
+            answer += range_sum(tree, left, right);
+        });
+        return answer;
     }
     void subtree_add(int v, int parent, const T& x){
-        if(!cut(v, parent)) throw std::invalid_argument("Euler tour subtree parent is not adjacent");
-        component_add(v, x); link(v, parent);
+        visit_subtree_ranges(v, parent, [&](int tree, int left, int right){
+            range_add(tree, left, right, x);
+        });
     }
 };
 
