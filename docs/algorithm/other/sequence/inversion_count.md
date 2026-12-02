@@ -4,6 +4,7 @@ documentation_of: ../../../../src/algorithm/other/sequence/inversion_count.hpp
 ---
 
 比較関数で定まる順序について、列の転倒数を返す。
+マージしながら左右の部分列をまたぐ転倒を数える。小さい算術型では値を直接マージし、昇順と降順の入力は一度の走査で処理する。
 
 ## API
 
