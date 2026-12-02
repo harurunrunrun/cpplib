@@ -7,6 +7,8 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace suffix_array_internal{
@@ -450,15 +452,33 @@ std::vector<int> suffix_array(const std::vector<T>& s){
         return {};
     }
 
-    std::vector<T> values = s;
-    std::sort(values.begin(), values.end());
-    values.erase(std::unique(values.begin(), values.end()), values.end());
-
     std::vector<int> rank(n);
-    for(int i = 0; i < n; i++){
-        rank[i] = (int)(std::lower_bound(values.begin(), values.end(), s[i]) - values.begin());
+    if constexpr(std::is_integral_v<T>){
+        using Integral = std::conditional_t<std::is_same_v<T, bool>, unsigned char, T>;
+        using Unsigned = std::make_unsigned_t<Integral>;
+        const auto [minimum, maximum] = std::minmax_element(s.begin(), s.end());
+        const Unsigned minimum_value = static_cast<Unsigned>(*minimum);
+        const auto distance_from_min = [minimum_value](T value) -> Unsigned{
+            return static_cast<Unsigned>(value) - minimum_value;
+        };
+        const auto span = distance_from_min(*maximum);
+        if(span < s.size()){
+            for(int i = 0; i < n; ++i) rank[i] = static_cast<int>(distance_from_min(s[i]));
+            return suffix_array_internal::sa_is(rank, static_cast<int>(span));
+        }
     }
-    return suffix_array_internal::build_general(std::move(rank), (int)values.size());
+    int upper = 0;
+    {
+        std::vector<int> order(n);
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](int a, int b){ return s[a] < s[b]; });
+        for(int i = 1; i < n; ++i){
+            if(s[order[i - 1]] < s[order[i]]) ++upper;
+            rank[order[i]] = upper;
+        }
+        if(upper == n - 1) return order;
+    }
+    return suffix_array_internal::build_general(std::move(rank), upper + 1);
 }
 
 template<class Sequence>
