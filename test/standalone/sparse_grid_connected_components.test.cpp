@@ -20,6 +20,7 @@ void check_partition(int height, int width, unsigned mask){
     const SparseGridConnectedComponents result(height, width, obstacles);
 
     std::vector<int> expected(cell_count, -1);
+    std::vector<long long> expected_sizes;
     int component_count = 0;
     for(int start = 0; start < cell_count; ++start){
         if(blocked(start) || expected[start] != -1) continue;
@@ -42,6 +43,7 @@ void check_partition(int height, int width, unsigned mask){
                 queue.push_back(next);
             }
         }
+        expected_sizes.push_back(static_cast<long long>(queue.size()));
         ++component_count;
     }
 
@@ -64,6 +66,8 @@ void check_partition(int height, int width, unsigned mask){
     assert(unassigned == static_cast<std::size_t>(component_count));
     assert(sizes == result.component_sizes);
     for(int cell = 0; cell < cell_count; ++cell){
+        const long long area = blocked(cell) ? 0 : expected_sizes[expected[cell]];
+        assert(result.component_size_at(cell / width, cell % width) == area);
         if(blocked(cell)) continue;
         assert(actual[cell] != unassigned);
         for(int other = 0; other < cell; ++other){
@@ -89,6 +93,12 @@ void test_large_grid(){
     const SparseGridConnectedComponents empty(dimension, dimension, {});
     assert(empty.component_sizes == std::vector<long long>{area});
     assert(empty.rectangles.size() == 1);
+    assert(empty.component_size_at(0, 0) == area);
+    assert(empty.component_size_at(dimension - 1, dimension - 1) == area);
+    assert(empty.component_size_at(-1, 0) == 0);
+    assert(empty.component_size_at(0, -1) == 0);
+    assert(empty.component_size_at(dimension, 0) == 0);
+    assert(empty.component_size_at(0, dimension) == 0);
 
     std::vector<std::pair<int, int>> obstacles;
     constexpr int obstacle_count = 100'000;
@@ -97,6 +107,17 @@ void test_large_grid(){
     const SparseGridConnectedComponents sparse(dimension, dimension, std::move(obstacles));
     assert(sparse.component_sizes == std::vector<long long>{area - obstacle_count});
     assert(sparse.rectangles.size() <= 3 * obstacle_count + 1);
+    assert(sparse.component_size_at(1, 0) == area - obstacle_count);
+    assert(sparse.component_size_at(1, 1) == 0);
+    assert(sparse.component_size_at(1, 2) == area - obstacle_count);
+    assert(sparse.component_size_at(2 * obstacle_count - 1, 1) == 0);
+    assert(sparse.component_size_at(dimension / 2, 1) == area - obstacle_count);
+
+    constexpr int blocked_row = dimension / 2;
+    const SparseGridConnectedComponents split(dimension, 2, {{blocked_row, 0}, {blocked_row, 1}});
+    assert(split.component_size_at(blocked_row - 1, 1) == dimension);
+    assert(split.component_size_at(blocked_row, 1) == 0);
+    assert(split.component_size_at(blocked_row + 1, 1) == dimension - 2);
 }
 
 void test_invalid_input(){

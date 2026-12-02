@@ -105,6 +105,19 @@ struct SparseGridConnectedComponents{
             component_sizes.push_back(area);
         }
     }
+
+    long long component_size_at(int row, int col) const{
+        auto it = std::upper_bound(
+            rectangles.begin(), rectangles.end(), std::pair{row, col},
+            [](const auto& cell, const Rectangle& rectangle){
+                return cell < std::pair{rectangle.top, rectangle.left};
+            }
+        );
+        if(it == rectangles.begin()) return 0;
+        --it;
+        if(row >= it->bottom || col < it->left || col >= it->right) return 0;
+        return component_sizes[it->component_id];
+    }
 };
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_SPARSE_GRID_CONNECTED_COMPONENTS_HPP_INCLUDED
