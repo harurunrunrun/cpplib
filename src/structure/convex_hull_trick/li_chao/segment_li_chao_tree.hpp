@@ -39,40 +39,48 @@ private:
         return left.eval128(x) < right.eval128(x);
     }
 
-    void add_line_impl(int node, int left, int right, Line line){
-        auto& current = lines_[static_cast<std::size_t>(node)];
+    static std::size_t right_child(std::size_t node, int left, int middle){
+        return node + 2 * static_cast<std::size_t>(middle - left);
+    }
+
+    void add_line_impl(std::size_t node, int left, int right, Line line){
+        auto& current = lines_[node];
         if(!current){
             current = line;
             return;
         }
+        if(line.slope == current->slope){
+            if(line.intercept < current->intercept) *current = line;
+            return;
+        }
         const int middle = left + (right - left) / 2;
-        const bool left_better = less_at(line, *current, xs_[static_cast<std::size_t>(left)]);
-        const bool middle_better = less_at(line, *current, xs_[static_cast<std::size_t>(middle)]);
-        if(middle_better) std::swap(line, *current);
+        if(less_at(line, *current, xs_[middle])) std::swap(line, *current);
         if(right - left == 1) return;
-        if(left_better != middle_better){
-            add_line_impl(node * 2, left, middle, line);
-        }else{
-            add_line_impl(node * 2 + 1, middle, right, line);
+        // The line losing at the midpoint can improve only towards one end.
+        if(line.slope > current->slope){
+            if(less_at(line, *current, xs_[left])) add_line_impl(node + 1, left, middle, line);
+        }else if(less_at(line, *current, xs_[right - 1])){
+            add_line_impl(right_child(node, left, middle), middle, right, line);
         }
     }
 
     void add_segment_impl(
-        int node,
+        std::size_t node,
         int left,
         int right,
         int query_left,
         int query_right,
         const Line& line
     ){
-        if(right <= query_left || query_right <= left) return;
         if(query_left <= left && right <= query_right){
             add_line_impl(node, left, right, line);
             return;
         }
         const int middle = left + (right - left) / 2;
-        add_segment_impl(node * 2, left, middle, query_left, query_right, line);
-        add_segment_impl(node * 2 + 1, middle, right, query_left, query_right, line);
+        if(query_left < middle) add_segment_impl(node + 1, left, middle, query_left, query_right, line);
+        if(middle < query_right){
+            add_segment_impl(right_child(node, left, middle), middle, right, query_left, query_right, line);
+        }
     }
 
     int coordinate_index(long long x) const{
@@ -90,7 +98,7 @@ public:
         xs_(std::move(query_coordinates)){
         std::sort(xs_.begin(), xs_.end());
         xs_.erase(std::unique(xs_.begin(), xs_.end()), xs_.end());
-        lines_.resize(xs_.empty() ? 1 : xs_.size() * 4);
+        lines_.resize(xs_.empty() ? 0 : 2 * xs_.size() - 1);
     }
 
     int size() const noexcept{ return static_cast<int>(xs_.size()); }
@@ -103,7 +111,7 @@ public:
 
     void add_line(Line line){
         if(xs_.empty()) return;
-        add_line_impl(1, 0, size(), line);
+        add_line_impl(0, 0, size(), line);
         has_line_ = true;
     }
 
@@ -130,18 +138,19 @@ public:
             std::lower_bound(xs_.begin(), xs_.end(), right) - xs_.begin()
         );
         if(query_left == query_right) return;
-        add_segment_impl(1, 0, size(), query_left, query_right, line);
+        add_segment_impl(0, 0, size(), query_left, query_right, line);
         has_line_ = true;
     }
 
     std::optional<long long> query(long long x) const{
         int index = coordinate_index(x);
-        int node = 1;
+        if(!has_line_) return std::nullopt;
+        std::size_t node = 0;
         int left = 0;
         int right = size();
         std::optional<__int128_t> answer;
         while(true){
-            const auto& line = lines_[static_cast<std::size_t>(node)];
+            const auto& line = lines_[node];
             if(line){
                 const __int128_t value = line->eval128(x);
                 if(!answer || value < *answer) answer = value;
@@ -149,10 +158,10 @@ public:
             if(right - left == 1) break;
             const int middle = left + (right - left) / 2;
             if(index < middle){
-                node *= 2;
+                ++node;
                 right = middle;
             }else{
-                node = node * 2 + 1;
+                node = right_child(node, left, middle);
                 left = middle;
             }
         }
