@@ -5,12 +5,26 @@
 #include <array>
 #include "../../array/static_or_vector.hpp"
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <stdexcept>
 #include <utility>
 
 namespace top_tree_internal{
+
+inline std::uint64_t edge_key(int left, int right) noexcept{
+    if(left > right) std::swap(left, right);
+    return (static_cast<std::uint64_t>(left) << 32) | static_cast<std::uint32_t>(right);
+}
+
+struct EdgeKeyHash{
+    std::size_t operator()(std::uint64_t key) const noexcept{
+        key = (key ^ (key >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        key = (key ^ (key >> 27)) * 0x94d049bb133111ebULL;
+        return static_cast<std::size_t>(key ^ (key >> 31));
+    }
+};
 
 template<class Traits, int MAX_SIZE = -1>
 struct SelfAdjustingTopTree{

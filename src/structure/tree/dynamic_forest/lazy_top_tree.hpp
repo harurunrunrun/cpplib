@@ -5,10 +5,11 @@
 #include <array>
 #include "../../array/static_or_vector.hpp"
 #include <cstddef>
+#include <cstdint>
 #include <memory>
-#include <map>
 #include <stdexcept>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include "top_tree_internal.hpp"
@@ -52,12 +53,10 @@ private:
     struct State{
         Engine engine;
         cpplib_detail::StaticOrVector<Vertex*, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> vertex{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> free_edge{};
-        int free_edge_count = 0;
-        std::map<std::pair<int, int>, int> edge_index;
+        std::unordered_set<std::uint64_t, top_tree_internal::EdgeKeyHash> edge_index;
         explicit State(int n): engine(n){
             vertex.resize(static_cast<std::size_t>(n));
-            free_edge.resize(static_cast<std::size_t>(n));
+            if(n > 1) edge_index.reserve(static_cast<std::size_t>(n - 1));
         }
     };
 
@@ -89,9 +88,6 @@ public:
             throw std::runtime_error("library assertion fault: range violation (constructor).");
         }
         state = std::make_unique<State>(_n);
-        for(int index = 0; index < _n; ++index){
-            state->free_edge[state->free_edge_count++] = index;
-        }
         for(int vertex = 0; vertex < _n; ++vertex){
             state->vertex[vertex] = state->engine.create_vertex(MonoidActLen.e(), vertex);
         }
@@ -138,28 +134,27 @@ public:
         check_vertex(left, "library assertion fault: range violation (link).");
         check_vertex(right, "library assertion fault: range violation (link).");
         if(state->engine.connected(state->vertex[left], state->vertex[right])) return false;
-        if(state->free_edge_count == 0)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: top tree edge capacity exceeded.");
+        const auto entry = state->edge_index.insert(top_tree_internal::edge_key(left, right)).first;
+        try{
+            const int old_root = state->engine.represented_root(state->vertex[left]);
+            state->engine.set_represented_root(state->vertex[old_root], false);
+            state->engine.link(state->vertex[left], state->vertex[right]);
+        }catch(...){
+            state->edge_index.erase(entry);
+            throw;
         }
-        int slot = state->free_edge[--state->free_edge_count];
-        int old_root = state->engine.represented_root(state->vertex[left]);
-        state->engine.set_represented_root(state->vertex[old_root], false);
-        state->engine.link(state->vertex[left], state->vertex[right]);
-        state->edge_index.emplace(std::minmax(left, right), slot);
         return true;
     }
 
     bool cut(int left, int right){
         check_vertex(left, "library assertion fault: range violation (cut).");
         check_vertex(right, "library assertion fault: range violation (cut).");
-        auto iterator = state->edge_index.find(std::minmax(left, right));
+        auto iterator = state->edge_index.find(top_tree_internal::edge_key(left, right));
         if(iterator == state->edge_index.end()) return false;
-        int slot = iterator->second;
         int old_root = state->engine.represented_root(state->vertex[left]);
         state->engine.set_represented_root(state->vertex[old_root], false);
         state->engine.cut(state->vertex[left], state->vertex[right]);
         state->edge_index.erase(iterator);
-        state->free_edge[state->free_edge_count++] = slot;
         state->engine.set_represented_root(state->vertex[left], true);
         state->engine.set_represented_root(state->vertex[right], true);
         return true;
