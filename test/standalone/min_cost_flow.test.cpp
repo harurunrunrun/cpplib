@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <tuple>
@@ -90,6 +91,21 @@ void self_test(){
         auto result = graph.min_cost_flow(0, 1, 1);
         assert(result.flow == 1);
         assert(result.cost == large_cost);
+    }
+    {
+        constexpr auto low = std::numeric_limits<long long>::min();
+        constexpr auto high = std::numeric_limits<long long>::max();
+        MinCostFlow<long long> graph(6);
+        graph.add_edge(0, 1, 1, 0);
+        graph.add_edge(0, 2, 1, 0);
+        graph.add_edge(3, 5, 1, 0);
+        graph.add_edge(4, 5, 1, 0);
+        const int first = graph.add_edge(1, 3, 1, low);
+        graph.add_edge(1, 4, 1, high);
+        graph.add_edge(2, 3, 1, low + 1);
+        const auto result = graph.min_cost_flow(0, 5, 2);
+        assert(result.flow == 2 && result.cost == 0);
+        assert(graph.edges[first].flow == 0);
     }
     {
         MinCostFlow<long long> graph(1);
