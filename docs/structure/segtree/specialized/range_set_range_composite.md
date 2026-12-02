@@ -20,7 +20,7 @@ public:
 };
 ```
 
-内部では `LazySegtree` を使う。`MAX_SIZE` を省略すると可変長版になり、長さの上限がなくなる。
+区間代入専用の遅延セグメント木を使う。`MAX_SIZE` を省略すると可変長版になる。
 
 ## affine_type
 
@@ -40,7 +40,7 @@ $f(x) = \mathrm{multiplier} \cdot x + \mathrm{addend}$ を表す `MonoidAffine<T
 
 ## evaluate
 
-半開区間 $[left, right)$ の関数を、添字の昇順に `value` へ適用した結果を返す。空区間では `value` を返す。遅延作用を押し下げるため `const` ではない。
+半開区間 $[left, right)$ の関数を、添字の昇順に `value` へ適用した結果を返す。空区間では `value` を返す。一様代入された区間では、重なる部分の合成を直接求める。
 
 ## API 別の時間計算量・空間計算量
 
@@ -50,10 +50,10 @@ $f(x) = \mathrm{multiplier} \cdot x + \mathrm{addend}$ を表す `MonoidAffine<T
 | --- | --- | --- |
 | コンストラクタ | $O(\texttt{MAX_SIZE})$ | $O(\texttt{MAX_SIZE})$ |
 | `size()` | $O(1)$ | $O(1)$ |
-| `assign(...)` | $O(\log^2 \texttt{MAX_SIZE})$ | $O(1)$ |
-| `evaluate(...)` | $O(\log^2 \texttt{MAX_SIZE})$ | $O(1)$ |
+| `assign(...)` | $O(\log(\texttt{MAX_SIZE}+1))$ | $O(\log(\texttt{MAX_SIZE}+1))$ |
+| `evaluate(...)` | $O(\log(\texttt{MAX_SIZE}+1))$ | $O(\log(\texttt{MAX_SIZE}+1))$ |
 
-同じ関数を区間長の回数だけ合成した結果を二分累乗で求めるため、遅延作用 1 回の反映に $O(\log \texttt{MAX_SIZE})$ 時間を使う。
+代入で使う関数の累乗を操作ごとに求め、同じ代入が及ぶ節点で再利用する。
 
 ## 注意点
 
