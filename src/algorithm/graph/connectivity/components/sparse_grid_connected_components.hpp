@@ -67,7 +67,23 @@ struct SparseGridConnectedComponents{
         }
         add_clear_band(top, height);
 
-        std::vector<std::vector<std::size_t>> graph(rectangles.size());
+        std::vector<std::ptrdiff_t> parent_or_size(rectangles.size(), -1);
+        const auto leader = [&](std::size_t vertex){
+            while(parent_or_size[vertex] >= 0){
+                const auto parent = static_cast<std::size_t>(parent_or_size[vertex]);
+                if(parent_or_size[parent] >= 0) parent_or_size[vertex] = parent_or_size[parent];
+                vertex = parent;
+            }
+            return vertex;
+        };
+        const auto merge = [&](std::size_t left, std::size_t right){
+            left = leader(left);
+            right = leader(right);
+            if(left == right) return;
+            if(parent_or_size[left] > parent_or_size[right]) std::swap(left, right);
+            parent_or_size[left] += parent_or_size[right];
+            parent_or_size[right] = static_cast<std::ptrdiff_t>(left);
+        };
         for(std::size_t band = 1; band + 1 < band_offsets.size(); ++band){
             std::size_t upper = band_offsets[band - 1];
             std::size_t lower = band_offsets[band];
@@ -75,34 +91,23 @@ struct SparseGridConnectedComponents{
                 const auto& a = rectangles[upper];
                 const auto& b = rectangles[lower];
                 if(std::max(a.left, b.left) < std::min(a.right, b.right)){
-                    graph[upper].push_back(lower);
-                    graph[lower].push_back(upper);
+                    merge(upper, lower);
                 }
                 if(a.right <= b.right) ++upper;
                 if(b.right <= a.right) ++lower;
             }
         }
 
-        std::vector<std::size_t> stack;
-        for(std::size_t start = 0; start < rectangles.size(); ++start){
-            if(rectangles[start].component_id != unassigned) continue;
-            const std::size_t id = component_sizes.size();
-            long long area = 0;
-            rectangles[start].component_id = id;
-            stack.push_back(start);
-            while(!stack.empty()){
-                const std::size_t vertex = stack.back();
-                stack.pop_back();
-                const auto& rectangle = rectangles[vertex];
-                area += static_cast<long long>(rectangle.bottom - rectangle.top) *
-                        (rectangle.right - rectangle.left);
-                for(std::size_t next: graph[vertex]){
-                    if(rectangles[next].component_id != unassigned) continue;
-                    rectangles[next].component_id = id;
-                    stack.push_back(next);
-                }
+        for(std::size_t i = 0; i < rectangles.size(); ++i){
+            auto& id = rectangles[leader(i)].component_id;
+            if(id == unassigned){
+                id = component_sizes.size();
+                component_sizes.push_back(0);
             }
-            component_sizes.push_back(area);
+            auto& rectangle = rectangles[i];
+            rectangle.component_id = id;
+            component_sizes[id] += static_cast<long long>(rectangle.bottom - rectangle.top) *
+                                   (rectangle.right - rectangle.left);
         }
     }
 
