@@ -108,6 +108,29 @@ void self_test(){
         assert(graph.edges[first].flow == 0);
     }
     {
+        constexpr auto cost = std::numeric_limits<long long>::max() / 4 + 1;
+        MinCostFlow<long long> graph(8);
+        for(int vertex = 1; vertex < 7; ++vertex){
+            graph.add_edge(0, vertex, 1, 0);
+            graph.add_edge(vertex, 7, 1, cost);
+        }
+        bool threw = false;
+        try{
+            (void)graph.min_cost_flow(0, 7, 6);
+        }catch(const std::overflow_error&){
+            threw = true;
+        }
+        assert(threw);
+        long long sent = 0;
+        for(int edge = 0; edge < 12; edge += 2){
+            assert(graph.edges[edge].flow == graph.edges[edge + 1].flow);
+            sent += graph.edges[edge].flow;
+        }
+        assert(sent == 3);
+        const auto rest = graph.min_cost_flow(0, 7, 6);
+        assert(rest.flow == 3 && rest.cost == 3 * cost);
+    }
+    {
         MinCostFlow<long long> graph(1);
         bool threw = false;
         try{

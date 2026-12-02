@@ -69,6 +69,41 @@ public:
     }
 
 private:
+    struct ZeroCostSearch{
+        struct Step{
+            int from;
+            int edge;
+            T capacity;
+        };
+        std::vector<int> level;
+        std::vector<int> next;
+        std::vector<int> reached;
+        std::vector<Step> path;
+    };
+
+    void push_edge(int from, int edge_index, T add){
+        auto& edge = graph[from][edge_index];
+        edge.cap -= add;
+        graph[edge.to][edge.rev].cap += add;
+        auto& original = edges[edge.id];
+        if(original.from == from) original.flow += add;
+        else original.flow -= add;
+    }
+
+    static void add_path_cost(MinCostFlowResult<T>& result, T add, const Cost& path_cost){
+        if constexpr(exact_integer){
+            const Cost high = static_cast<Cost>(std::numeric_limits<T>::max()) - result.cost;
+            const Cost low = static_cast<Cost>(std::numeric_limits<T>::min()) - result.cost;
+            if((path_cost > 0 && path_cost > high / add)
+                || (path_cost < 0 && path_cost < low / add))[[unlikely]]{
+                throw std::overflow_error("minimum flow cost exceeds the result type");
+            }
+            result.cost = static_cast<T>(result.cost + add * path_cost);
+        }else{
+            result.cost += add * path_cost;
+        }
+    }
+
     Cost residual_cost(int from, const InternalEdge& edge) const{
         if constexpr(exact_integer){
             // The negation of the smallest T is represented only in the wider type.
@@ -77,6 +112,67 @@ private:
             }
         }
         return edge.cost;
+    }
+
+    void augment_equal_cost_paths(
+        int source, int sink, T limit, const Cost& path_cost,
+        const std::vector<Cost>& potential, ZeroCostSearch& work, MinCostFlowResult<T>& result
+    ) requires(exact_integer){
+        if(work.level.empty()){
+            work.level.resize(n, -1);
+            work.next.resize(n);
+        }
+        for(int vertex: work.reached) work.level[vertex] = -1;
+        work.reached.clear();
+        work.path.clear();
+        work.level[source] = work.next[source] = 0;
+        work.reached.push_back(source);
+        const auto admissible = [&](int from, const InternalEdge& edge){
+            return edge.cap > T(0) && residual_cost(from, edge) == potential[edge.to] - potential[from];
+        };
+        for(std::size_t i = 0; i < work.reached.size() && work.level[sink] == -1; ++i){
+            const int vertex = work.reached[i];
+            for(const auto& edge: graph[vertex]){
+                if(work.level[edge.to] != -1 || !admissible(vertex, edge)) continue;
+                work.level[edge.to] = work.level[vertex] + 1;
+                work.next[edge.to] = 0;
+                work.reached.push_back(edge.to);
+                if(edge.to == sink) break;
+            }
+        }
+        if(work.level[sink] == -1) return;
+
+        // All paths in this level graph have the same original cost.
+        int vertex = source;
+        while(result.flow < limit){
+            if(vertex == sink){
+                const T add = work.path.back().capacity;
+                add_path_cost(result, add, path_cost);
+                for(const auto& step: work.path) push_edge(step.from, step.edge, add);
+                result.flow += add;
+                work.path.clear();
+                vertex = source;
+                continue;
+            }
+            int& edge_index = work.next[vertex];
+            const auto& adjacent = graph[vertex];
+            while(edge_index < static_cast<int>(adjacent.size())){
+                const auto& edge = adjacent[edge_index];
+                if(work.level[edge.to] == work.level[vertex] + 1 && admissible(vertex, edge)) break;
+                ++edge_index;
+            }
+            if(edge_index == static_cast<int>(adjacent.size())){
+                if(work.path.empty()) break;
+                vertex = work.path.back().from;
+                ++work.next[vertex];
+                work.path.pop_back();
+                continue;
+            }
+            const auto& edge = adjacent[edge_index];
+            const T capacity = work.path.empty() ? limit - result.flow : work.path.back().capacity;
+            work.path.push_back({vertex, edge_index, std::min(capacity, edge.cap)});
+            vertex = edge.to;
+        }
     }
 
     std::vector<Cost> initial_potentials(int source) const{
@@ -157,6 +253,9 @@ public:
         using QueueEntry = std::pair<Cost, int>;
         std::vector<QueueEntry> queue;
         std::vector<int> touched, settled;
+        ZeroCostSearch zero_cost_search;
+        Cost previous_path_cost{};
+        int equal_cost_paths = 0;
         const std::greater<QueueEntry> farther;
         const auto enqueue = [&](const Cost& cost, int vertex){
             if constexpr(exact_integer){
@@ -237,34 +336,26 @@ public:
                     [static_cast<std::size_t>(edge_index)].cap);
             }
             const Cost path_cost = potential[sink] - potential[source];
-            if constexpr(exact_integer){
-                const Cost high = static_cast<Cost>(std::numeric_limits<T>::max()) - result.cost;
-                const Cost low = static_cast<Cost>(std::numeric_limits<T>::min()) - result.cost;
-                if((path_cost > 0 && path_cost > high / add)
-                    || (path_cost < 0 && path_cost < low / add))[[unlikely]]{
-                    throw std::overflow_error("minimum flow cost exceeds the result type");
-                }
-                result.cost = static_cast<T>(result.cost + add * path_cost);
-            }else{
-                result.cost += add * path_cost;
-            }
+            add_path_cost(result, add, path_cost);
             for(int vertex = sink; vertex != source;
                 vertex = parent_vertex[static_cast<std::size_t>(vertex)]){
                 const int previous =
                     parent_vertex[static_cast<std::size_t>(vertex)];
                 const int edge_index =
                     parent_edge[static_cast<std::size_t>(vertex)];
-                auto& e = graph[static_cast<std::size_t>(previous)]
-                    [static_cast<std::size_t>(edge_index)];
-                e.cap -= add;
-                graph[static_cast<std::size_t>(e.to)][static_cast<std::size_t>(e.rev)].cap += add;
-                if(edges[static_cast<std::size_t>(e.id)].from == previous){
-                    edges[static_cast<std::size_t>(e.id)].flow += add;
-                }else{
-                    edges[static_cast<std::size_t>(e.id)].flow -= add;
-                }
+                push_edge(previous, edge_index, add);
             }
             result.flow += add;
+            if constexpr(exact_integer){
+                if(path_cost != previous_path_cost) equal_cost_paths = 0;
+                previous_path_cost = path_cost;
+                equal_cost_paths = std::min(equal_cost_paths + 1, 3);
+                if(equal_cost_paths == 3 && result.flow < flow_limit){
+                    augment_equal_cost_paths(
+                        source, sink, flow_limit, path_cost, potential, zero_cost_search, result
+                    );
+                }
+            }
         }
         return result;
     }
