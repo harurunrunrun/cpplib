@@ -5,20 +5,7 @@ documentation_of: ../../../../src/algorithm/math/combinatorics/q_binomial_prime_
 
 素数 $p$ と $0 \leq q < p$ を固定し、Gauss の二項係数（$q$ 二項係数）$\binom{n}{k}_q$ を $p$ で割った余りを求める。
 
-$$
-[i]_q=1+q+\cdots+q^{i-1},\qquad
-[i]_q!=\prod_{j=1}^{i}[j]_q
-$$
-
-を前計算する。$[D]_q=0$ となる最小の正整数 $D$ が前計算範囲内に存在する場合は、$q$-Lucas の定理
-
-$$
-\binom{aD+b}{cD+d}_q=
-\binom{a}{c}\binom{b}{d}_q \pmod p
-\quad (0\leq b,d<D)
-$$
-
-を使う。
+$[i]_q=1+q+\cdots+q^{i-1}$ に対して、階乗 $[i]_q!=\prod_{j=1}^{i}[j]_q$ を前計算する。$[D]_q=0$ となる最小の正整数 $D$ が前計算範囲内に存在する場合は、$q$-Lucas の定理 $\binom{aD+b}{cD+d}_q=\binom{a}{c}\binom{b}{d}_q \pmod p$ を $0\leq b,d<D$ で使う。
 
 ## `QBinomialPrimeMod`
 
@@ -33,6 +20,8 @@ QBinomialPrimeMod(
 $0 \leq n \leq$ `maximum_n` のクエリに答えるための前計算を行う。`prime_modulus` は素数、`q < prime_modulus`、`maximum_n < prime_modulus` でなければならず、満たさない場合は `std::invalid_argument` を送出する。
 
 `maximum_n` を $L$ とする。構築時間は $O(\sqrt p + L)$（素数判定が試し割り）、空間計算量は $O(L)$ である。$D$ が範囲内にある場合、階乗表の要素数は実際には $O(D + L/D)$ となる。
+
+前計算の剰余には法の固定小数点逆数を再利用する。$q=0$ では表の構築を省略し、追加領域は $O(1)$ となる。$q=1$ では通常の階乗表を構築する。
 
 ### `modulus`
 
