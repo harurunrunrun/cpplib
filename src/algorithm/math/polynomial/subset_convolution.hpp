@@ -68,55 +68,58 @@ std::vector<T> subset_convolution(
         throw std::length_error("subset_convolution input is too large");
     }
 
-    std::vector<T> transformed_left(subset_count * rank_count);
-    std::vector<T> transformed_right(subset_count * rank_count);
-    std::vector<unsigned char> ranks;
-    ranks.reserve(subset_count);
-    ranks.push_back(0);
-    transformed_left[0] = left[0];
-    transformed_right[0] = right[0];
+    std::vector<unsigned char> ranks(subset_count);
+    std::vector<std::size_t> offsets(subset_count + 1);
+    offsets[1] = 1;
     for(std::size_t subset = 1; subset < subset_count; ++subset){
-        const std::size_t rank = ranks[subset >> 1] + (subset & 1);
-        ranks.push_back(static_cast<unsigned char>(rank));
-        transformed_left[subset * rank_count + rank] = left[subset];
-        transformed_right[subset * rank_count + rank] = right[subset];
+        ranks[subset] = static_cast<unsigned char>(ranks[subset >> 1] + (subset & 1));
+        offsets[subset + 1] = offsets[subset] + ranks[subset] + 1;
     }
-
-    for(std::size_t flag = 1; flag < subset_count; flag <<= 1){
-        for(std::size_t block = 0; block < subset_count; block += flag << 1){
-            for(std::size_t source = block; source < block + flag; ++source){
-                const auto first = source * rank_count;
-                const auto second = (source + flag) * rank_count;
-                for(std::size_t rank = 0; rank <= ranks[source]; ++rank){
-                    transformed_left[second + rank] += transformed_left[first + rank];
-                    transformed_right[second + rank] += transformed_right[first + rank];
+    std::vector<T> transformed_left(offsets.back());
+    {
+        std::vector<T> transformed_right(offsets.back());
+        for(std::size_t subset = 0; subset < subset_count; ++subset){
+            const auto index = offsets[subset] + ranks[subset];
+            transformed_left[index] = left[subset];
+            transformed_right[index] = right[subset];
+        }
+        for(std::size_t flag = 1; flag < subset_count; flag <<= 1){
+            for(std::size_t block = 0; block < subset_count; block += flag << 1){
+                for(std::size_t source = block; source < block + flag; ++source){
+                    const auto first = offsets[source];
+                    const auto second = offsets[source + flag];
+                    for(std::size_t rank = 0; rank <= ranks[source]; ++rank){
+                        transformed_left[second + rank] += transformed_left[first + rank];
+                        transformed_right[second + rank] += transformed_right[first + rank];
+                    }
                 }
             }
         }
-    }
 
-    std::vector<T> product(rank_count);
-    for(std::size_t subset = 0; subset < subset_count; ++subset){
-        const std::size_t subset_rank = ranks[subset];
-        const std::size_t rank_limit = std::min(bit_count, 2 * subset_rank);
-        auto* a = transformed_left.data() + subset * rank_count;
-        const auto* b = transformed_right.data() + subset * rank_count;
-        for(std::size_t rank = subset_rank; rank <= rank_limit; ++rank){
-            product[rank] = subset_convolution_detail::rank_product(a, b, rank, subset_rank);
+        std::vector<T> product(rank_count);
+        for(std::size_t subset = 0; subset < subset_count; ++subset){
+            const std::size_t subset_rank = ranks[subset];
+            const std::size_t rank_limit = std::min(bit_count, 2 * subset_rank);
+            auto* a = transformed_left.data() + offsets[subset];
+            const auto* b = transformed_right.data() + offsets[subset];
+            for(std::size_t rank = subset_rank; rank <= rank_limit; ++rank){
+                product[rank - subset_rank] = subset_convolution_detail::rank_product(a, b, rank, subset_rank);
+            }
+            // 積の有効な次数は subset_rank から始まり、同じ行に収まる。
+            std::copy_n(product.data(), rank_limit + 1 - subset_rank, a);
         }
-        std::copy_n(product.data() + subset_rank, rank_limit + 1 - subset_rank, a + subset_rank);
     }
 
     for(std::size_t flag = 1; flag < subset_count; flag <<= 1){
         for(std::size_t block = 0; block < subset_count; block += flag << 1){
             for(std::size_t source = block; source < block + flag; ++source){
                 const std::size_t subset_rank = ranks[source];
-                const std::size_t last = std::min(bit_count, 2 * subset_rank);
-                auto* from = transformed_left.data() + source * rank_count;
-                auto* to = from + flag * rank_count;
-                // 上位集合で使う次数に限って逆変換する。
-                for(std::size_t rank = subset_rank + 1; rank <= last; ++rank){
-                    to[rank] -= from[rank];
+                const std::size_t last = std::min(bit_count - subset_rank, subset_rank);
+                const auto* from = transformed_left.data() + offsets[source];
+                auto* to = transformed_left.data() + offsets[source + flag];
+                // 上位集合では最小の次数が 1 大きい。
+                for(std::size_t index = 1; index <= last; ++index){
+                    to[index - 1] -= from[index];
                 }
             }
         }
@@ -124,7 +127,7 @@ std::vector<T> subset_convolution(
 
     std::vector<T> result(subset_count);
     for(std::size_t subset = 0; subset < subset_count; ++subset){
-        result[subset] = transformed_left[subset * rank_count + ranks[subset]];
+        result[subset] = transformed_left[offsets[subset]];
     }
     return result;
 }
