@@ -3,7 +3,7 @@ title: 0/1 Knapsack Maximum Value with Minimum Cost (0/1ナップサックの最
 documentation_of: ../../../../../src/algorithm/other/dynamic_programming/resource/knapsack_max_value_min_cost.hpp
 ---
 
-合計コストが `capacity` 以下という条件で合計価値を最大化し、その最大値を達成する最小の合計コストもあわせて返す 0/1 ナップサック。
+合計コストが `capacity` 以下という条件で合計価値を最大化し、その最大値を達成する最小の合計コストもあわせて返す 0/1 ナップサック。候補のコストを公約数で縮約し、幅の小さい方の軸（コストまたは価値）で動的計画法を行う。
 
 ## API
 
@@ -21,14 +21,14 @@ KnapsackOptimum knapsack_max_value_min_cost(int capacity, const std::vector<Knap
 
 ## API別の時間計算量・空間計算量
 
-$N$ を `items.size()`、$C$ を `capacity` とする。
+$N$ を品物の個数、$C$ を容量、$G$ を利用できる正のコストの最大公約数、$V$ をその品物の価値の総和とする。すべての有益な品物が収まる場合は $O(N)$ 時間、$O(1)$ 追加領域で求める。それ以外では $D=\min(\lfloor C/G\rfloor,V)$ とする。
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
-| `knapsack_max_value_min_cost` | $O(NC)$ | $O(C)$ |
+| `knapsack_max_value_min_cost` | $O(N(1+D))$ | $O(1+D)$ |
 
 ## 注意点
 
 - `capacity` と各品物の `cost`, `value` は非負でなければならない。
 - 条件に違反した場合は `std::runtime_error` を送出する。
-- 価値の合計は `int` の範囲に収まらなければならない（オーバーフローは検査しない）。
+- 最適値が `int` の範囲を超える場合は `std::overflow_error` を送出する。
