@@ -50,6 +50,26 @@ Polynomial<MOD> naive_multiply(
     return result;
 }
 
+template<int MOD>
+Polynomial<MOD> batch_inverse(const Polynomial<MOD>& values){
+    using Mint = Modint<MOD>;
+    Polynomial<MOD> result(values.size());
+    Mint forward(1);
+    for(std::size_t i = 0; i < values.size(); ++i){
+        result[i] = forward;
+        if(values[i] != Mint(0)) forward *= values[i];
+    }
+    Mint reverse = forward.inv();
+    for(std::size_t i = values.size(); i-- > 0;){
+        if(values[i] == Mint(0)) result[i] = Mint(0);
+        else{
+            result[i] *= reverse;
+            reverse *= values[i];
+        }
+    }
+    return result;
+}
+
 } // namespace polynomial_internal
 
 template<int MOD>

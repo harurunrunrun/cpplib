@@ -5,6 +5,8 @@ documentation_of: ../../../../src/algorithm/math/polynomial/polynomial_interpola
 
 積の木（product tree）と高速な多項式の積を用いて、任意の点での値から係数の列を復元する。
 
+標本が多い場合は小さな区間ごとに組立除法で補間し、区間を順に結合する。対応する NTT 向きの素数を法とするときは、重みに必要な逆元を一括で計算する。
+
 ## API
 
 - `math::polynomial_interpolation<MOD>(points, values)`: $f(p_i) = v_i$（$p_i$ は `points[i]`、$v_i$ は `values[i]`）を満たす次数 $\lvert \mathrm{points} \rvert - 1$ 以下の多項式 $f$ を、定数項から次数の昇順の係数の列で返す。末尾の $0$ は取り除く。

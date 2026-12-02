@@ -11,22 +11,7 @@
 namespace math{
 namespace polynomial_geometric_internal{
 
-template<int MOD>
-Polynomial<MOD> batch_inverse(const Polynomial<MOD>& values){
-    using mint=Modint<MOD>;
-    Polynomial<MOD> prefix(values.size()+1,mint(1)),result(values.size());
-    for(std::size_t i=0;i<values.size();++i){
-        prefix[i+1]=prefix[i]*(values[i]==mint(0)?mint(1):values[i]);
-    }
-    mint suffix=prefix.back().inv();
-    for(std::size_t i=values.size();i-- >0;){
-        if(values[i]!=mint(0)){
-            result[i]=prefix[i]*suffix;
-            suffix*=values[i];
-        }
-    }
-    return result;
-}
+using polynomial_internal::batch_inverse;
 
 } // namespace polynomial_geometric_internal
 
