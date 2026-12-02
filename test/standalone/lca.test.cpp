@@ -130,9 +130,14 @@ void test_rebuild(){
     for(int v = 1; v < 9; v++){
         lca.add_edge(v - 1, v);
     }
+    lca.build(4);
+    assert(lca.lca(0, 8) == 4);
+    assert(lca.jump(8, 4) == 4);
+
     lca.build(0);
     assert(lca.lca(2, 7) == 2);
     assert(lca.jump(7, 5) == 2);
+    assert(lca.jump(8, 8) == 0);
 
     lca.build(8);
     assert(lca.lca(2, 7) == 7);

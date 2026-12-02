@@ -4,8 +4,8 @@ documentation_of: ../../../../src/algorithm/tree/query/lca.hpp
 ---
 
 根付き木上の最小共通祖先、頂点間距離、祖先方向への移動を扱う。
-Euler tour の深さ列に区間最小値クエリ（RMQ）用の Sparse Table を構築するため、最小共通祖先とそれを使う距離のクエリは最悪 $O(1)$ である。
-祖先方向への移動のために、ダブリングの表も保持する。
+DFS の先行順で各頂点の親の訪問番号を並べ、区間最小値クエリ（RMQ）用の Sparse Table を構築する。2頂点のうち先に訪れた頂点の直後から、後に訪れた頂点までの区間を取る。この区間で最も小さい親の訪問番号が最小共通祖先を指す。最小共通祖先と距離のクエリは最悪 $O(1)$ である。
+祖先方向への移動には、木の最大深さに応じた段数のダブリングの表を使う。
 
 ## API
 
@@ -23,7 +23,7 @@ Euler tour の深さ列に区間最小値クエリ（RMQ）用の Sparse Table �
 
 ### `build(root = 0)`
 
-追加済みの辺が連結な木をなすことを検査し、`root` を根として親、深さ、Euler tour 上の RMQ、ダブリングの表を構築する。
+追加済みの辺が連結な木をなすことを検査し、`root` を根として親、深さ、先行順に基づく RMQ、ダブリングの表を構築する。
 同じ木を別の根で再構築してもよい。空の木では何も構築せずに正常終了する。
 
 ### `parent(v)`
@@ -56,7 +56,7 @@ Euler tour の深さ列に区間最小値クエリ（RMQ）用の Sparse Table �
 
 ## 時間計算量
 
-- `LowestCommonAncestor(n)`: $O(N\log(N+1))$
+- `LowestCommonAncestor(n)` は $O(N)$。
 - `size()`: $O(1)$
 - `add_edge(u, v)`: 償却 $O(1)$
 - `build`: $O(N\log(N+1))$
@@ -66,7 +66,7 @@ Euler tour の深さ列に区間最小値クエリ（RMQ）用の Sparse Table �
 
 ## 空間計算量
 
-隣接リスト、Euler tour の Sparse Table、ダブリングの表を含めて $O(N\log(N+1))$ である。
+隣接リスト、$N-1$ 個の親の番号に対する Sparse Table、ダブリングの表を含めて $O(N\log(N+1))$ である。
 
 ## 注意点
 
