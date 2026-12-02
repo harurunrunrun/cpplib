@@ -4,6 +4,7 @@ documentation_of: ../../../../src/structure/segtree/basic/lazysegtree.hpp
 ---
 
 作用付きモノイドに対して、区間への作用と区間積を扱う遅延セグメント木である。
+保留中の作用を持つ節点だけで、子への伝播を行う。
 
 ## API
 

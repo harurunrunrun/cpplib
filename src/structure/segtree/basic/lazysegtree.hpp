@@ -37,20 +37,27 @@ struct LazySegtree{
 
         std::array<S, 2 * sz> data;
         std::array<T, sz> lazy;
+        std::array<unsigned char, sz> pending{};
 
         void update(int k){
             data[k] = Monoid_act.op(data[2 * k], data[2 * k + 1]);
         }
-        void all_apply(int k, T f){
+        void all_apply(int k, const T& f){
             data[k] = Monoid_act.mapping(f, data[k]);
             if(k < sz){
-                lazy[k] = Monoid_act.composition(f, lazy[k]);
+                if(pending[k]) lazy[k] = Monoid_act.composition(f, lazy[k]);
+                else{
+                    lazy[k] = f;
+                    pending[k] = true;
+                }
             }
         }
         void push(int k){
+            if(!pending[k]) return;
             all_apply(2 * k, lazy[k]);
             all_apply(2 * k + 1, lazy[k]);
-            lazy[k] = Monoid_act.id();
+            pending[k] = false;
+            if constexpr(!std::is_trivially_destructible_v<T>) lazy[k] = Monoid_act.id();
         }
 
     public:
@@ -267,6 +274,7 @@ struct LazySegtree<Monoid_act, -1>{
         while(sz < n){ sz <<= 1; ++height; }
         data.resize(2 * sz);
         lazy.resize(sz);
+        pending.resize(sz);
     }
 
     using S = typename std::remove_cvref_t<decltype(Monoid_act)>::S;
@@ -281,20 +289,27 @@ struct LazySegtree<Monoid_act, -1>{
 
         cpplib_detail::StaticOrVector<S, -1> data;
         cpplib_detail::StaticOrVector<T, -1> lazy;
+        cpplib_detail::StaticOrVector<unsigned char, -1> pending;
 
         void update(int k){
             data[k] = Monoid_act.op(data[2 * k], data[2 * k + 1]);
         }
-        void all_apply(int k, T f){
+        void all_apply(int k, const T& f){
             data[k] = Monoid_act.mapping(f, data[k]);
             if(k < sz){
-                lazy[k] = Monoid_act.composition(f, lazy[k]);
+                if(pending[k]) lazy[k] = Monoid_act.composition(f, lazy[k]);
+                else{
+                    lazy[k] = f;
+                    pending[k] = true;
+                }
             }
         }
         void push(int k){
+            if(!pending[k]) return;
             all_apply(2 * k, lazy[k]);
             all_apply(2 * k + 1, lazy[k]);
-            lazy[k] = Monoid_act.id();
+            pending[k] = false;
+            if constexpr(!std::is_trivially_destructible_v<T>) lazy[k] = Monoid_act.id();
         }
 
     public:
