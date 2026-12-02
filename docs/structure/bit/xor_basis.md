@@ -3,7 +3,7 @@ title: XOR Basis (XOR基底) [ABC283_G]
 documentation_of: ../../../src/structure/bit/xor_basis.hpp
 ---
 
-符号なし整数を $\mathbb{F}_2$ 上のベクトルとみなした線形基底。基底は行簡約した形で保持する。
+符号なし整数を $\mathbb{F}_2$ 上のベクトルとみなした線形基底。基底は行簡約した形で保持し、主成分のビットをマスクにまとめる。
 
 ```cpp
 template<class UInt, int BITS = std::numeric_limits<UInt>::digits>
@@ -40,11 +40,11 @@ basis.merge(other);
 | `XorBasis()` | $O(B)$ | $O(B)$ |
 | `clear()` | $O(B)$ | $O(1)$ |
 | `rank()`, `empty()` | $O(1)$ | $O(1)$ |
-| `insert(value)` | $O(B)$ | $O(1)$ |
-| `contains(value)` | $O(B)$ | $O(1)$ |
+| `insert(value)` | $O(1+R)$ | $O(1)$ |
+| `contains(value)` | $O(1+R)$ | $O(1)$ |
 | `maximize(seed)`, `minimize(seed)` | $O(B)$ | $O(1)$ |
-| `kth_smallest(k)` | $O(B)$ | $O(1)$ |
-| `vectors()` | $O(B)$ | 出力 $O(R)$ |
+| `kth_smallest(k)` | $O(1+R)$ | $O(1)$ |
+| `vectors()` | $O(1+R)$ | 出力 $O(R)$ |
 | `merge(other)` | $O(B^2)$ | $O(1)$ |
 
 ## 注意点
