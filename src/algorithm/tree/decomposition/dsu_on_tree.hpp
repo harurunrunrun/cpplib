@@ -21,6 +21,7 @@ class DsuOnTree{
     int _edge_count = 0;
     int _root = -1;
     bool built = false;
+    bool traversal_prepared = false;
 
     cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(EDGE_CAPACITY))> edge_u;
     cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(EDGE_CAPACITY))> edge_v;
@@ -34,12 +35,10 @@ class DsuOnTree{
     cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> tout_vertex;
     cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> preorder_vertices;
 
-    // build and callback traversal workspaces. Keeping these in the object avoids
-    // using the process call stack even for a path-shaped tree.
+    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> postorder_vertices;
+
+    // Scratch space for building without recursion, including on a path.
     cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack_vertex;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack_next;
-    cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack_phase;
-    cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack_keep;
 
     void check_vertex(int vertex, const char* message) const{
         if(vertex < 0 || _n <= vertex)[[unlikely]]{
@@ -58,9 +57,54 @@ class DsuOnTree{
         std::invoke(callback, vertex);
     }
 
-    template<class Callback>
-    static void call_reset(Callback& callback){
-        std::invoke(callback);
+    void prepare_traversal(){
+        if(traversal_prepared || _n == 0) return;
+        int light_edge_count = 0;
+        for(int vertex = 0; vertex < _n; ++vertex){
+            const int first = offset[vertex], last = offset[vertex + 1];
+            offset[vertex] = light_edge_count;
+            for(int edge = first; edge < last; ++edge){
+                const int child = adjacency[edge];
+                if(parent_vertex[child] == vertex && heavy_child_vertex[vertex] != child){
+                    adjacency[light_edge_count++] = child;
+                }
+            }
+        }
+        offset[_n] = light_edge_count;
+
+        // Reverse a heavy-first traversal to process light children before the heavy child.
+        int order_size = _n;
+        stack_vertex[0] = _root;
+        int stack_size = 1;
+        while(stack_size > 0){
+            const int vertex = stack_vertex[--stack_size];
+            postorder_vertices[--order_size] = vertex;
+            for(int edge = offset[vertex]; edge < offset[vertex + 1]; ++edge){
+                stack_vertex[stack_size++] = adjacency[edge];
+            }
+            const int heavy = heavy_child_vertex[vertex];
+            if(heavy != -1) stack_vertex[stack_size++] = heavy;
+        }
+        traversal_prepared = true;
+    }
+
+    template<class Add, class Finish, class Answer>
+    void visit_sacks(Add& add, Finish finish, Answer& answer) const{
+        for(int i = 0; i < _n; ++i){
+            const int vertex = postorder_vertices[i];
+            for(int edge = offset[vertex]; edge < offset[vertex + 1]; ++edge){
+                const int child = adjacency[edge];
+                for(int order = tin_vertex[child]; order < tout_vertex[child]; ++order){
+                    call_vertex(add, preorder_vertices[order]);
+                }
+            }
+            call_vertex(add, vertex);
+            call_vertex(answer, vertex);
+            const int parent = parent_vertex[vertex];
+            if(parent == -1 || heavy_child_vertex[parent] != vertex){
+                call_vertex(finish, vertex);
+            }
+        }
     }
 
 public:
@@ -83,9 +127,7 @@ public:
         tout_vertex.resize(static_cast<std::size_t>(_n));
         preorder_vertices.resize(static_cast<std::size_t>(_n));
         stack_vertex.resize(static_cast<std::size_t>(_n));
-        stack_next.resize(static_cast<std::size_t>(_n));
-        stack_phase.resize(static_cast<std::size_t>(_n));
-        stack_keep.resize(static_cast<std::size_t>(_n));
+        postorder_vertices.resize(static_cast<std::size_t>(_n));
     }
 
     int size() const{
@@ -118,6 +160,7 @@ public:
 
     void build(int root = 0){
         built = false;
+        traversal_prepared = false;
         if(_n == 0){
             if(_edge_count != 0)[[unlikely]]{
                 throw std::runtime_error(
@@ -153,15 +196,15 @@ public:
                 offset[static_cast<std::size_t>(vertex)];
         }
 
-        std::copy_n(offset.begin(), _n, stack_next.begin());
+        std::copy_n(offset.begin(), _n, stack_vertex.begin());
         for(int edge = 0; edge < _edge_count; ++edge){
             const int u = edge_u[static_cast<std::size_t>(edge)];
             const int v = edge_v[static_cast<std::size_t>(edge)];
             adjacency[static_cast<std::size_t>(
-                stack_next[static_cast<std::size_t>(u)]++
+                stack_vertex[static_cast<std::size_t>(u)]++
             )] = v;
             adjacency[static_cast<std::size_t>(
-                stack_next[static_cast<std::size_t>(v)]++
+                stack_vertex[static_cast<std::size_t>(v)]++
             )] = u;
         }
 
@@ -202,28 +245,17 @@ public:
         }
 
         for(int order = _n - 1; order >= 0; --order){
-            const int vertex = preorder_vertices[static_cast<std::size_t>(order)];
-            int largest_size = 0;
-            for(int index = offset[static_cast<std::size_t>(vertex)];
-                index < offset[static_cast<std::size_t>(vertex + 1)];
-                ++index){
-                const int to = adjacency[static_cast<std::size_t>(index)];
-                if(parent_vertex[static_cast<std::size_t>(to)] != vertex){
-                    continue;
-                }
-                subtree_size_vertex[static_cast<std::size_t>(vertex)] +=
-                    subtree_size_vertex[static_cast<std::size_t>(to)];
-                if(largest_size <
-                    subtree_size_vertex[static_cast<std::size_t>(to)]){
-                    largest_size =
-                        subtree_size_vertex[static_cast<std::size_t>(to)];
-                    heavy_child_vertex[static_cast<std::size_t>(vertex)] = to;
-                }
-            }
-            tout_vertex[static_cast<std::size_t>(vertex)] =
-                tin_vertex[static_cast<std::size_t>(vertex)] +
-                subtree_size_vertex[static_cast<std::size_t>(vertex)];
+            const int vertex = preorder_vertices[order];
+            const int size = subtree_size_vertex[vertex];
+            tout_vertex[vertex] = tin_vertex[vertex] + size;
+            const int parent = parent_vertex[vertex];
+            if(parent == -1) continue;
+            subtree_size_vertex[parent] += size;
+            int& heavy = heavy_child_vertex[parent];
+            // Reverse preorder visits siblings in their original adjacency order.
+            if(heavy == -1 || subtree_size_vertex[heavy] < size) heavy = vertex;
         }
+
         built = true;
     }
 
@@ -310,102 +342,12 @@ public:
         require_built(
             "library assertion fault: DsuOnTree is not built (run)."
         );
-        if(_n == 0){
-            return;
-        }
-
-        auto&& add_callback = add;
-        auto&& remove_callback = remove;
-        auto&& answer_callback = answer;
-
-        int stack_size = 1;
-        stack_vertex[0] = _root;
-        stack_next[0] = offset[static_cast<std::size_t>(_root)];
-        stack_phase[0] = 0;
-        stack_keep[0] = 0;
-
-        while(stack_size > 0){
-            const int top = stack_size - 1;
-            const int vertex = stack_vertex[static_cast<std::size_t>(top)];
-            unsigned char& phase = stack_phase[static_cast<std::size_t>(top)];
-
-            if(phase == 0){
-                int& next = stack_next[static_cast<std::size_t>(top)];
-                const int end = offset[static_cast<std::size_t>(vertex + 1)];
-                bool descended = false;
-                while(next < end){
-                    const int to = adjacency[static_cast<std::size_t>(next++)];
-                    if(parent_vertex[static_cast<std::size_t>(to)] == vertex &&
-                        to != heavy_child_vertex[static_cast<std::size_t>(vertex)]){
-                        stack_vertex[static_cast<std::size_t>(stack_size)] = to;
-                        stack_next[static_cast<std::size_t>(stack_size)] =
-                            offset[static_cast<std::size_t>(to)];
-                        stack_phase[static_cast<std::size_t>(stack_size)] = 0;
-                        stack_keep[static_cast<std::size_t>(stack_size)] = 0;
-                        ++stack_size;
-                        descended = true;
-                        break;
-                    }
-                }
-                if(!descended){
-                    phase = 1;
-                }
-                continue;
+        prepare_traversal();
+        visit_sacks(add, [&](int vertex){
+            for(int order = tin_vertex[vertex]; order < tout_vertex[vertex]; ++order){
+                call_vertex(remove, preorder_vertices[order]);
             }
-
-            if(phase == 1){
-                phase = 2;
-                const int heavy =
-                    heavy_child_vertex[static_cast<std::size_t>(vertex)];
-                if(heavy != -1){
-                    stack_vertex[static_cast<std::size_t>(stack_size)] = heavy;
-                    stack_next[static_cast<std::size_t>(stack_size)] =
-                        offset[static_cast<std::size_t>(heavy)];
-                    stack_phase[static_cast<std::size_t>(stack_size)] = 0;
-                    stack_keep[static_cast<std::size_t>(stack_size)] = 1;
-                    ++stack_size;
-                }
-                continue;
-            }
-
-            if(phase == 2){
-                const int heavy =
-                    heavy_child_vertex[static_cast<std::size_t>(vertex)];
-                for(int index = offset[static_cast<std::size_t>(vertex)];
-                    index < offset[static_cast<std::size_t>(vertex + 1)];
-                    ++index){
-                    const int child = adjacency[static_cast<std::size_t>(index)];
-                    if(parent_vertex[static_cast<std::size_t>(child)] != vertex ||
-                        child == heavy){
-                        continue;
-                    }
-                    for(int order = tin_vertex[static_cast<std::size_t>(child)];
-                        order < tout_vertex[static_cast<std::size_t>(child)];
-                        ++order){
-                        call_vertex(
-                            add_callback,
-                            preorder_vertices[static_cast<std::size_t>(order)]
-                        );
-                    }
-                }
-                call_vertex(add_callback, vertex);
-                call_vertex(answer_callback, vertex);
-                phase = 3;
-                continue;
-            }
-
-            if(stack_keep[static_cast<std::size_t>(top)] == 0){
-                for(int order = tin_vertex[static_cast<std::size_t>(vertex)];
-                    order < tout_vertex[static_cast<std::size_t>(vertex)];
-                    ++order){
-                    call_vertex(
-                        remove_callback,
-                        preorder_vertices[static_cast<std::size_t>(order)]
-                    );
-                }
-            }
-            --stack_size;
-        }
+        }, answer);
     }
 
     template<class Add, class Reset, class Answer>
@@ -413,98 +355,10 @@ public:
         require_built(
             "library assertion fault: DsuOnTree is not built (run_with_reset)."
         );
-        if(_n == 0){
-            return;
-        }
-
-        auto&& add_callback = add;
-        auto&& reset_callback = reset;
-        auto&& answer_callback = answer;
-
-        int stack_size = 1;
-        stack_vertex[0] = _root;
-        stack_next[0] = offset[static_cast<std::size_t>(_root)];
-        stack_phase[0] = 0;
-
-        while(stack_size > 0){
-            const int top = stack_size - 1;
-            const int vertex = stack_vertex[static_cast<std::size_t>(top)];
-            unsigned char& phase = stack_phase[static_cast<std::size_t>(top)];
-
-            if(phase == 0){
-                int& next = stack_next[static_cast<std::size_t>(top)];
-                const int end = offset[static_cast<std::size_t>(vertex + 1)];
-                bool descended = false;
-                while(next < end){
-                    const int to = adjacency[static_cast<std::size_t>(next++)];
-                    if(parent_vertex[static_cast<std::size_t>(to)] == vertex &&
-                        to != heavy_child_vertex[static_cast<std::size_t>(vertex)]){
-                        phase = 1;
-                        stack_vertex[static_cast<std::size_t>(stack_size)] = to;
-                        stack_next[static_cast<std::size_t>(stack_size)] =
-                            offset[static_cast<std::size_t>(to)];
-                        stack_phase[static_cast<std::size_t>(stack_size)] = 0;
-                        ++stack_size;
-                        descended = true;
-                        break;
-                    }
-                }
-                if(!descended){
-                    phase = 2;
-                }
-                continue;
-            }
-
-            if(phase == 1){
-                call_reset(reset_callback);
-                phase = 0;
-                continue;
-            }
-
-            if(phase == 2){
-                phase = 3;
-                const int heavy =
-                    heavy_child_vertex[static_cast<std::size_t>(vertex)];
-                if(heavy != -1){
-                    stack_vertex[static_cast<std::size_t>(stack_size)] = heavy;
-                    stack_next[static_cast<std::size_t>(stack_size)] =
-                        offset[static_cast<std::size_t>(heavy)];
-                    stack_phase[static_cast<std::size_t>(stack_size)] = 0;
-                    ++stack_size;
-                }
-                continue;
-            }
-
-            if(phase == 3){
-                const int heavy =
-                    heavy_child_vertex[static_cast<std::size_t>(vertex)];
-                for(int index = offset[static_cast<std::size_t>(vertex)];
-                    index < offset[static_cast<std::size_t>(vertex + 1)];
-                    ++index){
-                    const int child = adjacency[static_cast<std::size_t>(index)];
-                    if(parent_vertex[static_cast<std::size_t>(child)] != vertex ||
-                        child == heavy){
-                        continue;
-                    }
-                    for(int order = tin_vertex[static_cast<std::size_t>(child)];
-                        order < tout_vertex[static_cast<std::size_t>(child)];
-                        ++order){
-                        call_vertex(
-                            add_callback,
-                            preorder_vertices[static_cast<std::size_t>(order)]
-                        );
-                    }
-                }
-                call_vertex(add_callback, vertex);
-                call_vertex(answer_callback, vertex);
-                phase = 4;
-                continue;
-            }
-
-            --stack_size;
-        }
-        call_reset(reset_callback);
+        prepare_traversal();
+        visit_sacks(add, [&](int){ std::invoke(reset); }, answer);
     }
+
 };
 
 #endif  // CPPLIB_SRC_ALGORITHM_TREE_DECOMPOSITION_DSU_ON_TREE_HPP_INCLUDED
