@@ -1,0 +1,110 @@
+#ifndef CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_SPARSE_GRID_CONNECTED_COMPONENTS_HPP_INCLUDED
+#define CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_SPARSE_GRID_CONNECTED_COMPONENTS_HPP_INCLUDED
+
+#include <algorithm>
+#include <cstddef>
+#include <limits>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+struct SparseGridConnectedComponents{
+    struct Rectangle{
+        int top, bottom;
+        int left, right;
+        std::size_t component_id;
+    };
+
+    std::vector<Rectangle> rectangles;
+    std::vector<long long> component_sizes;
+
+    SparseGridConnectedComponents(
+        int height, int width, std::vector<std::pair<int, int>> obstacles
+    ){
+        if(height <= 0 || width <= 0)[[unlikely]]{
+            throw std::runtime_error(
+                "library assertion fault: range violation (SparseGridConnectedComponents dimensions)."
+            );
+        }
+        for(const auto& [row, column]: obstacles){
+            if(row < 0 || height <= row || column < 0 || width <= column)[[unlikely]]{
+                throw std::runtime_error(
+                    "library assertion fault: range violation (SparseGridConnectedComponents obstacle)."
+                );
+            }
+        }
+        std::sort(obstacles.begin(), obstacles.end());
+        obstacles.erase(std::unique(obstacles.begin(), obstacles.end()), obstacles.end());
+
+        const std::size_t unassigned = std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> band_offsets = {0};
+        auto add_clear_band = [&](int top, int bottom){
+            if(top == bottom) return;
+            rectangles.push_back({top, bottom, 0, width, unassigned});
+            band_offsets.push_back(rectangles.size());
+        };
+
+        int top = 0;
+        std::size_t obstacle = 0;
+        while(obstacle < obstacles.size()){
+            const int row = obstacles[obstacle].first;
+            add_clear_band(top, row);
+            int left = 0;
+            do{
+                const int column = obstacles[obstacle].second;
+                if(left < column){
+                    rectangles.push_back({row, row + 1, left, column, unassigned});
+                }
+                left = column + 1;
+                ++obstacle;
+            }while(obstacle < obstacles.size() && obstacles[obstacle].first == row);
+            if(left < width){
+                rectangles.push_back({row, row + 1, left, width, unassigned});
+            }
+            // Keep an empty band for a fully blocked row.
+            band_offsets.push_back(rectangles.size());
+            top = row + 1;
+        }
+        add_clear_band(top, height);
+
+        std::vector<std::vector<std::size_t>> graph(rectangles.size());
+        for(std::size_t band = 1; band + 1 < band_offsets.size(); ++band){
+            std::size_t upper = band_offsets[band - 1];
+            std::size_t lower = band_offsets[band];
+            while(upper < band_offsets[band] && lower < band_offsets[band + 1]){
+                const auto& a = rectangles[upper];
+                const auto& b = rectangles[lower];
+                if(std::max(a.left, b.left) < std::min(a.right, b.right)){
+                    graph[upper].push_back(lower);
+                    graph[lower].push_back(upper);
+                }
+                if(a.right <= b.right) ++upper;
+                if(b.right <= a.right) ++lower;
+            }
+        }
+
+        std::vector<std::size_t> stack;
+        for(std::size_t start = 0; start < rectangles.size(); ++start){
+            if(rectangles[start].component_id != unassigned) continue;
+            const std::size_t id = component_sizes.size();
+            long long area = 0;
+            rectangles[start].component_id = id;
+            stack.push_back(start);
+            while(!stack.empty()){
+                const std::size_t vertex = stack.back();
+                stack.pop_back();
+                const auto& rectangle = rectangles[vertex];
+                area += static_cast<long long>(rectangle.bottom - rectangle.top) *
+                        (rectangle.right - rectangle.left);
+                for(std::size_t next: graph[vertex]){
+                    if(rectangles[next].component_id != unassigned) continue;
+                    rectangles[next].component_id = id;
+                    stack.push_back(next);
+                }
+            }
+            component_sizes.push_back(area);
+        }
+    }
+};
+
+#endif  // CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_SPARSE_GRID_CONNECTED_COMPONENTS_HPP_INCLUDED
