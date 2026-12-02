@@ -1,7 +1,6 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_COMPLEMENT_SHORTEST_PATH_COUNT_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_COMPLEMENT_SHORTEST_PATH_COUNT_HPP_INCLUDED
 
-#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -27,7 +26,7 @@ inline long long complement_shortest_path_count(
     std::vector<std::vector<int>> excluded(
         static_cast<std::size_t>(vertex_count)
     );
-    for(const auto [first, second]: excluded_edges){
+    for(const auto& [first, second]: excluded_edges){
         if(first < 0 || vertex_count <= first ||
            second < 0 || vertex_count <= second){
             throw std::runtime_error(
@@ -39,16 +38,10 @@ inline long long complement_shortest_path_count(
         excluded[static_cast<std::size_t>(first)].push_back(second);
         excluded[static_cast<std::size_t>(second)].push_back(first);
     }
-    for(auto& adjacency: excluded){
-        std::sort(adjacency.begin(), adjacency.end());
-        adjacency.erase(
-            std::unique(adjacency.begin(), adjacency.end()), adjacency.end()
-        );
-    }
-
     const auto shortest = complement_shortest_path(excluded, source);
     const int target_distance = shortest.dist[static_cast<std::size_t>(target)];
     if(target_distance == -1) return -1;
+    if(target_distance <= 1) return 1 % modulus;
 
     std::vector<std::vector<int>> levels(
         static_cast<std::size_t>(target_distance + 1)
@@ -70,6 +63,7 @@ inline long long complement_shortest_path_count(
     };
 
     std::vector<long long> ways(static_cast<std::size_t>(vertex_count), 0);
+    std::vector<int> last_counted_for(static_cast<std::size_t>(vertex_count), -1);
     ways[static_cast<std::size_t>(source)] = 1 % modulus;
     for(int distance = 1; distance <= target_distance; ++distance){
         long long total = 0;
@@ -79,12 +73,11 @@ inline long long complement_shortest_path_count(
         for(int vertex: levels[static_cast<std::size_t>(distance)]){
             long long count = total;
             for(int previous: excluded[static_cast<std::size_t>(vertex)]){
-                if(shortest.dist[static_cast<std::size_t>(previous)] ==
-                   distance - 1){
-                    count = subtract_mod(
-                        count, ways[static_cast<std::size_t>(previous)]
-                    );
-                }
+                const auto index = static_cast<std::size_t>(previous);
+                if(shortest.dist[index] != distance - 1 ||
+                   last_counted_for[index] == vertex) continue;
+                last_counted_for[index] = vertex;
+                count = subtract_mod(count, ways[index]);
             }
             ways[static_cast<std::size_t>(vertex)] = count;
         }

@@ -114,11 +114,8 @@ std::vector<Modint<MOD>> fast_convolution_ntt(
 ){
     if(a.empty() || b.empty()) return {};
     const std::size_t length=a.size()+b.size()-1;
-    if(std::min(a.size(),b.size())<=32){
-        std::vector<Modint<MOD>> result(length);
-        for(std::size_t i=0;i<a.size();++i)
-            for(std::size_t j=0;j<b.size();++j) result[i+j]+=a[i]*b[j];
-        return result;
+    if(std::min(a.size(),b.size())<=convolution_internal::direct_convolution_threshold){
+        return convolution_internal::direct_convolution(a,b);
     }
     const auto size=std::bit_ceil(length);
     if((MOD-1)%size!=0) throw std::length_error("convolution exceeds NTT root order");
