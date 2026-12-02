@@ -5,6 +5,7 @@ documentation_of: ../../../../src/algorithm/tree/decomposition/centroid_decompos
 
 木の重心分解を行う。
 元の木から重心を取り除く操作を再帰的に繰り返し、重心木を作る。
+元の木の隣接辺は連続した配列に格納する。元の木がパスの場合は頂点をパス順に並べ、各区間の中央から重心を選ぶ。
 
 ## API
 
@@ -21,6 +22,8 @@ documentation_of: ../../../../src/algorithm/tree/decomposition/centroid_decompos
 - `CentroidDecomposition(graph)`: `build` を含めて $O(N\log(N+1))$
 - `build`: $O(N\log(N+1))$
 - `size`, `root`, `parent`, `depth`, `tree`: $O(1)$
+
+パスでは構築と `build` がいずれも $O(N)$。
 
 ## 空間計算量
 
