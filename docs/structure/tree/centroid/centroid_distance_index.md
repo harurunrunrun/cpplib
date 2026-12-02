@@ -20,8 +20,8 @@ static constexpr int MAX_LOG
 static constexpr int MAX_BRANCH
 ```
 
-`MAX_LOG` は 1 頂点に保存できる重心祖先のエントリ数、`MAX_BRANCH` はブランチ数の容量である。
-どちらも `MAX_SIZE` からコンパイル時に決まる。
+`MAX_LOG` は 1 頂点あたりの重心祖先エントリ数の上限である。`MAX_BRANCH` はブランチ数の上限である。
+両方とも `MAX_SIZE` からコンパイル時に決まる。可変長版では実際の頂点数のビット幅に合わせてエントリ配列を確保する。
 
 ## `Entry`
 
@@ -99,7 +99,7 @@ $O(\log(N+1))$ である。返した `span` は、オブジェクトの再構築
 
 $N$ を頂点数とする。
 
-- コンストラクタ: 固定長版は $O(\texttt{MAX_SIZE}\log(\texttt{MAX_SIZE}+1))$、可変長版は $O(N)$
+- コンストラクタ: 固定長版は $O(\texttt{MAX_SIZE}\log(\texttt{MAX_SIZE}+1))$、可変長版は $O(N\log(N+1))$
 - `size`: $O(1)$
 - `add_edge`: $O(1)$
 - `build`: $O(N\log(N+1))$
@@ -110,7 +110,7 @@ $N$ を頂点数とする。
 
 固定長版は、固定容量の辺配列と重心祖先の索引を含めて
 $O(\texttt{MAX_SIZE}\log(\texttt{MAX_SIZE}+1))$ である。
-可変長版は実行時の頂点数に応じて配列を確保する（頂点ごとの祖先配列は `MAX_LOG` 要素の固定長である）。
+可変長版は実行時の頂点数に応じて $O(N\log(N+1))$ の領域を確保する。
 
 ## 注意点
 

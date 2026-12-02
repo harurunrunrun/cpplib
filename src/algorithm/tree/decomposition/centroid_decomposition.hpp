@@ -2,10 +2,13 @@
 #define CPPLIB_SRC_ALGORITHM_TREE_DECOMPOSITION_CENTROID_DECOMPOSITION_HPP_INCLUDED
 
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#include "tree_centroid.hpp"
 
 struct CentroidDecomposition{
 private:
@@ -40,14 +43,15 @@ private:
         }
     }
 
-    std::vector<int> collect_component(int start){
-        std::vector<int> nodes;
-        std::vector<int> stack = {start};
+    void collect_component(int start, std::vector<int>& nodes, std::vector<int>& stack){
+        nodes.clear();
+        stack.push_back(start);
         component_parent[start] = -2;
         while(!stack.empty()){
             int v = stack.back();
             stack.pop_back();
             nodes.push_back(v);
+            subtree_size[v] = 1;
             for(int to: graph[v]){
                 if(removed[to] || to == component_parent[v]){
                     continue;
@@ -59,35 +63,6 @@ private:
                 stack.push_back(to);
             }
         }
-        return nodes;
-    }
-
-    int find_centroid(const std::vector<int>& nodes){
-        for(auto it = nodes.rbegin(); it != nodes.rend(); ++it){
-            int v = *it;
-            subtree_size[v] = 1;
-            for(int to: graph[v]){
-                if(!removed[to] && component_parent[to] == v){
-                    subtree_size[v] += subtree_size[to];
-                }
-            }
-        }
-
-        const int component_size = (int)nodes.size();
-        int centroid = nodes[0];
-        for(int v: nodes){
-            int largest = component_size - subtree_size[v];
-            for(int to: graph[v]){
-                if(!removed[to] && component_parent[to] == v){
-                    largest = std::max(largest, subtree_size[to]);
-                }
-            }
-            if(largest * 2 <= component_size){
-                centroid = v;
-                break;
-            }
-        }
-        return centroid;
     }
 
 public:
@@ -113,7 +88,6 @@ public:
         std::fill(centroid_graph.begin(), centroid_graph.end(), std::vector<int>{});
         std::fill(centroid_parent.begin(), centroid_parent.end(), -1);
         std::fill(centroid_depth.begin(), centroid_depth.end(), -1);
-        std::fill(subtree_size.begin(), subtree_size.end(), 0);
         std::fill(component_parent.begin(), component_parent.end(), -1);
         std::fill(removed.begin(), removed.end(), false);
         root_centroid = -1;
@@ -123,6 +97,9 @@ public:
         }
 
         std::vector<std::tuple<int, int, int>> stack = {{0, -1, 0}};
+        std::vector<int> nodes;
+        nodes.reserve(static_cast<std::size_t>(_n));
+        std::vector<int> traversal_stack;
         int processed = 0;
         while(!stack.empty()){
             auto [start, parent, depth] = stack.back();
@@ -131,8 +108,10 @@ public:
                 continue;
             }
 
-            auto nodes = collect_component(start);
-            int centroid = find_centroid(nodes);
+            collect_component(start, nodes, traversal_stack);
+            const int centroid = tree_centroid_detail::find_rooted_centroids(
+                nodes, component_parent, subtree_size
+            ).first;
             removed[centroid] = true;
             processed++;
 
