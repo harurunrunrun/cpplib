@@ -33,6 +33,14 @@ void test_basic(){
             > descending_with_duplicates[strict[index]]);
     }
     assert(longest_increasing_subsequence(std::vector<int>{}).empty());
+
+    const std::vector<int> nearly_sorted = {-1, 0, 1, 3, 5, 2, 7};
+    assert(longest_increasing_subsequence_length(nearly_sorted) == 6);
+    assert((longest_increasing_subsequence(nearly_sorted) == std::vector<int>{0, 1, 2, 3, 4, 6}));
+    const std::vector<bool> bits = {false, false, true, false, true};
+    assert(longest_increasing_subsequence_length(bits, false) == 4);
+    assert((longest_increasing_subsequence(bits, false) == std::vector<int>{0, 1, 3, 4}));
+    assert((longest_increasing_subsequence(std::vector<int>{3, 3, 2, 1}) == std::vector<int>{3}));
 }
 
 int main(){
