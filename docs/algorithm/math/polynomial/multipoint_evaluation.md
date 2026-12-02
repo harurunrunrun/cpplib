@@ -3,7 +3,7 @@ title: Multipoint Evaluation (多点評価) [multipoint_evaluation]
 documentation_of: ../../../../src/algorithm/math/polynomial/multipoint_evaluation.hpp
 ---
 
-積の木（product tree）と剰余の木を使い、1 個の多項式を多数の点でまとめて評価する。評価点は重複していてもよい。
+積の木（product tree）を使い、1 個の多項式を多数の点でまとめて評価する。評価点は重複していてもよい。
 
 ## API
 
@@ -19,7 +19,7 @@ std::vector<Modint<MOD>> math::multipoint_evaluation(
 
 戻り値の $i$ 番目は `polynomial(points[i])` である。評価点が空なら空の列を返し、零多項式はすべての点で $0$ になる。
 
-内部では葉に $(X-p_i)$ を置いた積の木を作り、根から各部分木の積で割った余りを伝播させる。各葉に残る定数が評価値になる。
+葉に $(X-p_i)$ を置いた積の木を作る。素数法で変換長が足りる場合は根で逆級数を求め、各節点で片方の子の積を使う循環畳み込みにより評価係数をもう片方の子へ渡す。条件に応じて、剰余の木による評価も使う。次数が小さい場合は各点を Horner 法で評価する。
 
 ## 時間計算量・空間計算量
 
@@ -41,7 +41,6 @@ std::vector<Modint<MOD>> math::multipoint_evaluation(
 - `ProductTree<MOD>(points)`: 各部分木の $\prod(X-p_i)$ を構築する。
 - `point_count()`, `leaf_count()`: 評価点の個数と、それを 2 の冪に切り上げた葉の個数を返す。
 - `operator[](node)`: 節点 `node` が表す積の多項式への `const&` を返す。
-- `evaluate_product_tree_node(...)`: 剰余の木を再帰的に評価する。
 - `evaluate_with_product_tree(polynomial, tree)`: 構築済みの積の木を再利用して全点を評価する。
 
 | 内部API | 時間計算量 | 空間計算量 |
