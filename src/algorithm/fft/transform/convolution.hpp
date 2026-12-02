@@ -154,26 +154,54 @@ void radix_four_transform(std::vector<Ring>& values, bool inverse){
         const auto& roots = inverse ? transform_roots<MOD, Ring, true>()
                                     : transform_roots<MOD, Ring, false>();
         const Ring imaginary = roots[2];
+        struct Twiddles{
+            Ring first;
+            Ring squared;
+            Ring imaginary;
+        };
+        constexpr std::size_t cache_limit = 4096;
+        std::vector<Twiddles> cache;
+        if(size >= 32) cache.reserve(std::min(size / 16, cache_limit));
         for(; half < size; half *= 4){
             const std::size_t length = half * 2;
             const std::size_t quarter = half / 2;
             const Ring root = roots[std::countr_zero(length)];
-            for(std::size_t block = 0; block < size; block += length){
-                Ring factor(1);
-                for(std::size_t j = 0; j < quarter; ++j){
-                    const Ring square = factor * factor;
-                    const Ring a = values[block + j];
-                    const Ring b = values[block + quarter + j] * square;
-                    const Ring c = values[block + half + j];
-                    const Ring d = values[block + half + quarter + j] * square;
-                    const Ring low_sum = a + b, low_difference = a - b;
-                    const Ring high_sum = (c + d) * factor;
-                    const Ring high_difference = (c - d) * imaginary * factor;
-                    values[block + j] = low_sum + high_sum;
-                    values[block + half + j] = low_sum - high_sum;
-                    values[block + quarter + j] = low_difference + high_difference;
-                    values[block + half + quarter + j] = low_difference - high_difference;
+            const bool cached = length < size && quarter > 1 && quarter <= cache_limit;
+            if(cached){
+                cache.clear();
+                Ring factor = root;
+                for(std::size_t j = 1; j < quarter; ++j){
+                    cache.push_back({factor, factor * factor, factor * imaginary});
                     factor *= root;
+                }
+            }
+            const auto store = [quarter, half](Ring* group, const Ring& low_sum,
+                const Ring& low_difference, const Ring& high_sum, const Ring& high_difference){
+                group[0] = low_sum + high_sum;
+                group[half] = low_sum - high_sum;
+                group[quarter] = low_difference + high_difference;
+                group[half + quarter] = low_difference - high_difference;
+            };
+            for(std::size_t block = 0; block < size; block += length){
+                Ring* const group = values.data() + block;
+                const Ring a = group[0], b = group[quarter];
+                const Ring c = group[half], d = group[half + quarter];
+                store(group, a + b, a - b, c + d, (c - d) * imaginary);
+                Ring factor = root;
+                for(std::size_t j = 1; j < quarter; ++j){
+                    Twiddles weight;
+                    if(cached){
+                        weight = cache[j - 1];
+                    }else{
+                        weight = {factor, factor * factor, factor * imaginary};
+                        factor *= root;
+                    }
+                    const Ring a = group[j];
+                    const Ring b = group[quarter + j] * weight.squared;
+                    const Ring c = group[half + j];
+                    const Ring d = group[half + quarter + j] * weight.squared;
+                    store(group + j, a + b, a - b,
+                          (c + d) * weight.first, (c - d) * weight.imaginary);
                 }
             }
         }
