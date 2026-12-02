@@ -44,6 +44,7 @@ DirectedShortestPathRouteResult<T> directed_shortest_path_route(
 ```
 
 `source` から `target` への最短距離と最短路を返す。
+入力の辺を始点ごとの連続した区間に格納し、`target` の最短距離が確定した時点で探索を終える。
 
 ## 時間計算量
 

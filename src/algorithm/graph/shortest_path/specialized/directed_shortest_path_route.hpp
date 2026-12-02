@@ -2,6 +2,9 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SPECIALIZED_DIRECTED_SHORTEST_PATH_ROUTE_HPP_INCLUDED
 
 #include <algorithm>
+#include <limits>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -36,9 +39,7 @@ DirectedShortestPathRouteResult<T> directed_shortest_path_route(
         );
     }
 
-    std::vector<std::vector<DijkstraEdge<T>>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
+    std::vector<std::size_t> offsets(static_cast<std::size_t>(vertex_count) + 1);
     for(const auto& edge: edges){
         if(edge.from < 0 || vertex_count <= edge.from ||
            edge.to < 0 || vertex_count <= edge.to || edge.cost < T(0))[[unlikely]]{
@@ -46,11 +47,30 @@ DirectedShortestPathRouteResult<T> directed_shortest_path_route(
                 "library assertion fault: invalid edge (directed_shortest_path_route)."
             );
         }
-        graph[static_cast<std::size_t>(edge.from)].push_back({edge.to, edge.cost});
+        ++offsets[static_cast<std::size_t>(edge.from) + 1];
     }
 
-    const auto shortest = dijkstra(graph, source);
+    if(source == target) return {true, T(0), {}};
     DirectedShortestPathRouteResult<T> result{false, T(0), {}};
+    if(offsets[static_cast<std::size_t>(source) + 1] == 0) return result;
+
+    std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+    std::vector<DijkstraEdge<T>> adjacency(edges.size(), DijkstraEdge<T>{0, T(0)});
+    {
+        auto next = offsets;
+        for(const auto& edge: edges){
+            adjacency[next[static_cast<std::size_t>(edge.from)]++] = {edge.to, edge.cost};
+        }
+    }
+    const auto outgoing = [&](int v){
+        const auto vertex = static_cast<std::size_t>(v);
+        return std::span<const DijkstraEdge<T>>(adjacency).subspan(
+            offsets[vertex], offsets[vertex + 1] - offsets[vertex]
+        );
+    };
+    const auto shortest = dijkstra_detail::search<T>(
+        vertex_count, outgoing, source, target, std::numeric_limits<T>::max() / 4
+    );
     if(!shortest.reachable[static_cast<std::size_t>(target)]) return result;
 
     result.reachable = true;
