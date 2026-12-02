@@ -112,55 +112,27 @@ private:
         return node == -1 ? -1 : nodes[node].right;
     }
 
-    int new_node(int source, int tree_index){
-        if(static_cast<std::size_t>(node_count) >= node_capacity)[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: node capacity exceeded (set)."
-            );
-        }
-
-        int res = node_count++;
-        if(source == -1){
-            nodes[res] = {-1, -1};
-        }else{
-            nodes[res] = nodes[source];
-        }
-        values[res].emplace(value_at(source, tree_index));
-        return res;
+    int make_node(int left, int right, const S& value){
+        const int index = node_count;
+        nodes[index] = {left, right};
+        values[index].emplace(value);
+        return node_count++;
     }
 
-    int set_impl(
-        int source,
-        int tree_index,
-        int l,
-        int r,
-        int k,
-        const S& x
-    ){
-        int current = new_node(source, tree_index);
-
+    template<class Change>
+    int build_update(int source, int tree_index, int l, int r, int k, const Change& change){
         if(r - l == 1){
-            *values[current] = x;
-            return current;
+            return make_node(-1, -1, change(value_at(source, tree_index)));
         }
-
-        int mid = l + (r - l) / 2;
+        const int mid = l + (r - l) / 2;
+        int left = left_child(source), right = right_child(source);
         if(k < mid){
-            nodes[current].left = set_impl(
-                left_child(source), 2 * tree_index, l, mid, k, x
-            );
+            left = build_update(left, 2 * tree_index, l, mid, k, change);
         }else{
-            nodes[current].right = set_impl(
-                right_child(source), 2 * tree_index + 1, mid, r, k, x
-            );
+            right = build_update(right, 2 * tree_index + 1, mid, r, k, change);
         }
-
-        S merged = Monoid.op(
-            value_at(nodes[current].left, 2 * tree_index),
-            value_at(nodes[current].right, 2 * tree_index + 1)
-        );
-        *values[current] = merged;
-        return current;
+        return make_node(left, right,
+            Monoid.op(value_at(left, 2 * tree_index), value_at(right, 2 * tree_index + 1)));
     }
 
     S prod_impl(
@@ -322,7 +294,12 @@ public:
         return version_count - 1;
     }
 
-    int set(int version, int k, const S& x){
+private:
+    template<class, int, int>
+    friend class PersistentPointAddRangeSum;
+
+    template<class Change>
+    int update_point(int version, int k, const Change& change){
         check_version(
             version,
             "library assertion fault: range violation (set)."
@@ -338,18 +315,30 @@ public:
             );
         }
 
-        int snapshot = node_count;
+        const std::size_t needed = static_cast<std::size_t>(node_count) + nodes_per_update;
+        if(needed > node_capacity)[[unlikely]]{
+            throw std::runtime_error(
+                "library assertion fault: node capacity exceeded (set)."
+            );
+        }
+
+        const int snapshot = node_count;
         int new_root;
         try{
-            new_root = set_impl(root[version], 1, 0, sz, k, x);
+            new_root = build_update(root[version], 1, 0, sz, k, change);
         }catch(...){
             reset_nodes(snapshot);
             throw;
         }
 
-        int new_version = version_count++;
+        const int new_version = version_count++;
         root[new_version] = new_root;
         return new_version;
+    }
+
+public:
+    int set(int version, int k, const S& x){
+        return update_point(version, k, [&](const S&) -> const S&{ return x; });
     }
 
     int fork(int version){
@@ -573,57 +562,27 @@ private:
         return node == -1 ? -1 : nodes[node].right;
     }
 
-    int new_node(int source, int tree_index){
-        nodes.ensure(static_cast<std::size_t>(node_count) + 1);
-        values.ensure(static_cast<std::size_t>(node_count) + 1);
-        if(static_cast<std::size_t>(node_count) >= node_capacity)[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: node capacity exceeded (set)."
-            );
-        }
-
-        int res = node_count++;
-        if(source == -1){
-            nodes[res] = {-1, -1};
-        }else{
-            nodes[res] = nodes[source];
-        }
-        values[res].emplace(value_at(source, tree_index));
-        return res;
+    int make_node(int left, int right, const S& value){
+        const int index = node_count;
+        nodes[index] = {left, right};
+        values[index].emplace(value);
+        return node_count++;
     }
 
-    int set_impl(
-        int source,
-        int tree_index,
-        int l,
-        int r,
-        int k,
-        const S& x
-    ){
-        int current = new_node(source, tree_index);
-
+    template<class Change>
+    int build_update(int source, int tree_index, int l, int r, int k, const Change& change){
         if(r - l == 1){
-            *values[current] = x;
-            return current;
+            return make_node(-1, -1, change(value_at(source, tree_index)));
         }
-
-        int mid = l + (r - l) / 2;
+        const int mid = l + (r - l) / 2;
+        int left = left_child(source), right = right_child(source);
         if(k < mid){
-            nodes[current].left = set_impl(
-                left_child(source), 2 * tree_index, l, mid, k, x
-            );
+            left = build_update(left, 2 * tree_index, l, mid, k, change);
         }else{
-            nodes[current].right = set_impl(
-                right_child(source), 2 * tree_index + 1, mid, r, k, x
-            );
+            right = build_update(right, 2 * tree_index + 1, mid, r, k, change);
         }
-
-        S merged = Monoid.op(
-            value_at(nodes[current].left, 2 * tree_index),
-            value_at(nodes[current].right, 2 * tree_index + 1)
-        );
-        *values[current] = merged;
-        return current;
+        return make_node(left, right,
+            Monoid.op(value_at(left, 2 * tree_index), value_at(right, 2 * tree_index + 1)));
     }
 
     S prod_impl(
@@ -785,8 +744,12 @@ public:
         return version_count - 1;
     }
 
-    int set(int version, int k, const S& x){
-        root.ensure(static_cast<std::size_t>(version_count) + 1);
+private:
+    template<class, int, int>
+    friend class PersistentPointAddRangeSum;
+
+    template<class Change>
+    int update_point(int version, int k, const Change& change){
         check_version(
             version,
             "library assertion fault: range violation (set)."
@@ -802,18 +765,33 @@ public:
             );
         }
 
-        int snapshot = node_count;
+        const std::size_t needed = static_cast<std::size_t>(node_count) + nodes_per_update;
+        if(needed > node_capacity)[[unlikely]]{
+            throw std::runtime_error(
+                "library assertion fault: node capacity exceeded (set)."
+            );
+        }
+        root.ensure(static_cast<std::size_t>(version_count) + 1);
+        nodes.ensure(needed);
+        values.ensure(needed);
+
+        const int snapshot = node_count;
         int new_root;
         try{
-            new_root = set_impl(root[version], 1, 0, sz, k, x);
+            new_root = build_update(root[version], 1, 0, sz, k, change);
         }catch(...){
             reset_nodes(snapshot);
             throw;
         }
 
-        int new_version = version_count++;
+        const int new_version = version_count++;
         root[new_version] = new_root;
         return new_version;
+    }
+
+public:
+    int set(int version, int k, const S& x){
+        return update_point(version, k, [&](const S&) -> const S&{ return x; });
     }
 
     int fork(int version){
