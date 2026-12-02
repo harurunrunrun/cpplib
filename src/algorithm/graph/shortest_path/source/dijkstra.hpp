@@ -46,6 +46,17 @@ class IntegerQueue{
     }
 
 public:
+    IntegerQueue() = default;
+
+    explicit IntegerQueue(std::vector<int> zero_vertices) : tied(std::move(zero_vertices)){
+        if(tied.size() == 1){
+            single_vertex = tied.front();
+            tied.clear();
+        }else{
+            std::make_heap(tied.begin(), tied.end(), std::greater<int>{});
+        }
+    }
+
     bool empty() const{ return single_vertex == -1 && tied.empty() && later.empty(); }
 
     void emplace(T distance, int vertex){
