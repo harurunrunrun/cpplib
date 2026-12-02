@@ -121,9 +121,35 @@ std::uint64_t count_component_spanning_trees(
     std::vector<int>& position
 ){
     const int vertex_count = static_cast<int>(vertices.size());
-    if(vertex_count <= 1) return 1 % MOD;
+    if(edges.size() == vertices.size() - 1) return 1;
+    if(vertex_count == 2) return edges.size() % MOD;
     for(int index = 0; index < vertex_count; ++index){
         position[vertices[index]] = index;
+    }
+    if(edges.size() == vertices.size()){
+        // A connected component with one cycle has one spanning tree per
+        // cycle edge. Peel the leaves, retaining parallel edges in the degree.
+        std::vector<int> degree(vertex_count);
+        std::vector<int> neighbor_xor(vertex_count);
+        for(const auto& [first_vertex, second_vertex]: edges){
+            const int first = position[first_vertex];
+            const int second = position[second_vertex];
+            ++degree[first];
+            ++degree[second];
+            neighbor_xor[first] ^= second;
+            neighbor_xor[second] ^= first;
+        }
+        std::vector<int> leaves;
+        for(int vertex = 0; vertex < vertex_count; ++vertex){
+            if(degree[vertex] == 1) leaves.push_back(vertex);
+        }
+        for(std::size_t i = 0; i < leaves.size(); ++i){
+            const int leaf = leaves[i];
+            const int neighbor = neighbor_xor[leaf];
+            neighbor_xor[neighbor] ^= leaf;
+            if(--degree[neighbor] == 1) leaves.push_back(neighbor);
+        }
+        return (vertices.size() - leaves.size()) % MOD;
     }
 
     const int minor_size = vertex_count - 1;
@@ -146,7 +172,6 @@ std::uint64_t count_component_spanning_trees(
         }
     }
 
-    for(const int vertex: vertices) position[vertex] = -1;
     return determinant_mod<MOD>(std::move(laplacian_minor));
 }
 
@@ -183,20 +208,18 @@ MinimumSpanningTreeCountResult<Weight> count_minimum_spanning_trees(
     using count_minimum_spanning_trees_internal::DisjointSetUnion;
     DisjointSetUnion components(vertex_count);
     Weight minimum_weight{};
-    std::uint64_t count = 1 % MOD;
+    std::uint64_t count = 1;
     std::vector<int> root_to_local(vertex_count, -1);
 
-    for(std::size_t group_begin = 0; group_begin < edges.size();){
-        std::size_t group_end = group_begin + 1;
-        while(group_end < edges.size() &&
-              !(edges[group_begin].weight < edges[group_end].weight) &&
-              !(edges[group_end].weight < edges[group_begin].weight)){
-            ++group_end;
-        }
-
-        std::vector<int> touched_roots;
-        std::vector<std::pair<int, int>> local_edges;
-        touched_roots.reserve(2 * (group_end - group_begin));
+    using count_minimum_spanning_trees_internal::multiply_mod;
+    std::vector<int> touched_roots;
+    std::vector<std::pair<int, int>> local_edges;
+    const auto count_group = [&](std::size_t group_begin, std::size_t group_end){
+        touched_roots.clear();
+        local_edges.clear();
+        touched_roots.reserve(std::min(
+            static_cast<std::size_t>(vertex_count), 2 * (group_end - group_begin)
+        ));
         local_edges.reserve(group_end - group_begin);
         for(std::size_t index = group_begin; index < group_end; ++index){
             const int first_root = components.leader(edges[index].from);
@@ -215,11 +238,14 @@ MinimumSpanningTreeCountResult<Weight> count_minimum_spanning_trees(
                 root_to_local[second_root]
             });
         }
+        for(const int root: touched_roots) root_to_local[root] = -1;
 
         DisjointSetUnion local_components(static_cast<int>(touched_roots.size()));
         for(const auto& [first, second]: local_edges){
             local_components.merge(first, second);
         }
+        if(local_edges.size() == touched_roots.size() - local_components.component_count) return;
+
         std::vector<int> component_index(touched_roots.size(), -1);
         std::vector<std::vector<int>> component_vertices;
         for(int vertex = 0; vertex < static_cast<int>(touched_roots.size()); ++vertex){
@@ -237,8 +263,8 @@ MinimumSpanningTreeCountResult<Weight> count_minimum_spanning_trees(
             const int root = local_components.leader(edge.first);
             component_edges[component_index[root]].push_back(edge);
         }
-        std::vector<int> position(touched_roots.size(), -1);
-        for(std::size_t index = 0; index < component_vertices.size(); ++index){
+        std::vector<int> position(touched_roots.size());
+        for(std::size_t index = 0; index < component_vertices.size() && count != 0; ++index){
             const std::uint64_t choices =
                 count_minimum_spanning_trees_internal::
                     count_component_spanning_trees<MOD>(
@@ -246,13 +272,19 @@ MinimumSpanningTreeCountResult<Weight> count_minimum_spanning_trees(
                         component_edges[index],
                         position
                     );
-            count = count_minimum_spanning_trees_internal::multiply_mod<MOD>(
-                count,
-                choices
-            );
+            count = multiply_mod<MOD>(count, choices);
         }
-        for(const int root: touched_roots) root_to_local[root] = -1;
+    };
 
+    for(std::size_t group_begin = 0;
+        group_begin < edges.size() && components.component_count != 1;){
+        std::size_t group_end = group_begin + 1;
+        while(group_end < edges.size() &&
+              !(edges[group_begin].weight < edges[group_end].weight) &&
+              !(edges[group_end].weight < edges[group_begin].weight)){
+            ++group_end;
+        }
+        if(count != 0 && group_end - group_begin > 1) count_group(group_begin, group_end);
         for(std::size_t index = group_begin; index < group_end; ++index){
             if(components.merge(edges[index].from, edges[index].to)){
                 minimum_weight = minimum_weight + edges[index].weight;
