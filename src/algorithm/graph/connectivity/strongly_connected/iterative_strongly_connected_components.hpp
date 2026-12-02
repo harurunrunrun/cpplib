@@ -20,19 +20,11 @@ iterative_strongly_connected_components(
         throw std::length_error("iterative SCC graph is too large");
     }
     const int size = static_cast<int>(graph.size());
-    std::vector<std::vector<int>> reverse_graph(
-        static_cast<std::size_t>(size)
-    );
-    for(int vertex = 0; vertex < size; ++vertex){
-        for(const int to: graph[static_cast<std::size_t>(vertex)]){
-            if(to < 0 || size <= to)[[unlikely]]{
-                throw std::out_of_range(
-                    "iterative SCC edge endpoint is out of range"
-                );
-            }
-            reverse_graph[static_cast<std::size_t>(to)].push_back(vertex);
+    const strongly_connected_components_detail::ReverseAdjacency reverse_graph(graph, [size](int to){
+        if(to < 0 || size <= to)[[unlikely]]{
+            throw std::out_of_range("iterative SCC edge endpoint is out of range");
         }
-    }
+    });
 
     std::vector<unsigned char> seen(static_cast<std::size_t>(size));
     std::vector<int> order;

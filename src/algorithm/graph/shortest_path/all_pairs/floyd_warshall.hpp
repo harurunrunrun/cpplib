@@ -52,11 +52,14 @@ FloydWarshallResult<T> floyd_warshall(std::vector<std::vector<T>> dist, T inf){
     result.reachable.assign(
         static_cast<std::size_t>(n),
         std::vector<char>(static_cast<std::size_t>(n), 0));
+    bool complete = true;
     for(int i = 0; i < n; i++){
         for(int j = 0; j < n; j++){
             if(result.dist[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] != inf){
                 result.next[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = j;
                 result.reachable[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = 1;
+            }else if(i != j){
+                complete = false;
             }
         }
         if(T(0) < result.dist[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)]){
@@ -66,23 +69,34 @@ FloydWarshallResult<T> floyd_warshall(std::vector<std::vector<T>> dist, T inf){
         result.reachable[static_cast<std::size_t>(i)][static_cast<std::size_t>(i)] = 1;
     }
 
-    for(int k = 0; k < n; k++){
-        for(int i = 0; i < n; i++){
-            if(!result.reachable[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)]) continue;
-            for(int j = 0; j < n; j++){
-                if(!result.reachable[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)]) continue;
-                T nd = result.dist[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] +
-                       result.dist[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)];
-                if(!result.reachable[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] ||
-                   nd < result.dist[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)]){
-                    result.dist[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = nd;
-                    result.reachable[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = 1;
-                    result.next[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
-                        result.next[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
+    const auto relax = [&]<bool CheckReachability>(){
+        for(int k = 0; k < n; ++k){
+            auto& pivot_dist = result.dist[k];
+            const auto& pivot_reachable = result.reachable[k];
+            for(int i = 0; i < n; ++i){
+                auto& reachable_row = result.reachable[i];
+                if constexpr(CheckReachability){
+                    if(!reachable_row[k]) continue;
+                }
+                auto& dist_row = result.dist[i];
+                auto& next_row = result.next[i];
+                const int first_step = next_row[k];
+                for(int j = 0; j < n; ++j){
+                    if constexpr(CheckReachability){
+                        if(!pivot_reachable[j]) continue;
+                    }
+                    T candidate = dist_row[k] + pivot_dist[j];
+                    if((CheckReachability && !reachable_row[j]) || candidate < dist_row[j]){
+                        dist_row[j] = candidate;
+                        next_row[j] = first_step;
+                        if constexpr(CheckReachability) reachable_row[j] = 1;
+                    }
                 }
             }
         }
-    }
+    };
+    if(complete) relax.template operator()<false>();
+    else relax.template operator()<true>();
 
     result.negative.assign(static_cast<std::size_t>(n), 0);
     for(int v = 0; v < n; v++){

@@ -78,6 +78,17 @@ void self_test(){
         assert(res.negative[0] && res.negative[1]);
         assert(res.path(0, 1).empty());
     }
+    {
+        const auto res = floyd_warshall<long long>({
+            {INF, 2, 9},
+            {4, INF, -1},
+            {6, 8, INF},
+        }, INF);
+        assert(res.dist[0][2] == 1);
+        assert(res.reachable == std::vector<std::vector<char>>(3, std::vector<char>(3, 1)));
+        assert((res.path(0, 2) == std::vector<int>{0, 1, 2}));
+        assert(!res.has_negative_cycle);
+    }
 }
 
 int main(){
