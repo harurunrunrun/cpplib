@@ -3,7 +3,7 @@ title: Edit Distance (編集距離) [DPL_1_E] [EDIST]
 documentation_of: ../../../../src/algorithm/string/sequence/edit_distance.hpp
 ---
 
-2 つの列の最小編集距離（重み付き）を DP で求める。
+2 つの列の最小編集距離を求める。重み付きの編集距離は DP を使う。すべての操作のコストが1のバイト文字列では、入力サイズに応じて Myers のビット並列法を使う。
 
 ## 関数
 
@@ -20,10 +20,12 @@ int edit_distance(const Sequence& a, const Sequence& b,
 ## 時間計算量・空間計算量
 
 $N=\lvert a\rvert$、$M=\lvert b\rvert$ とする。
+$P=\min(N,M)$、$Q=\max(N,M)$、$B=\lceil P/64\rceil$ とする。
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
-| `edit_distance(a, b, ...)` | $O(NM)$ | $O(M)$ |
+| DP | $O(NM)$ | $O(M)$ |
+| `std::string` または `std::string_view` でビット並列法を選んだ場合 | $O(P + QB)$ | $O(B)$ |
 
 ## 注意点
 
