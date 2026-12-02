@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_MATH_NUMBER_THEORY_MULTIPLICATIVE_SUM_OF_MULTIPLICATIVE_FUNCTION_LARGE_HPP_INCLUDED
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -80,6 +81,11 @@ private:
     struct PrimePrefixPair{
         mint count;
         mint sum;
+
+        void subtract(const PrimePrefixPair& other){
+            count -= other.count;
+            sum -= other.sum;
+        }
     };
 
     std::uint64_t n_ = 0;
@@ -88,23 +94,12 @@ private:
     std::size_t table_size_ = 0;
     std::vector<std::uint32_t> primes_;
 
-    static mint triangular(std::uint64_t value){
-        std::uint64_t left = value;
-        std::uint64_t right = value + 1;
-        if((left & 1U) == 0) left /= 2;
-        else right /= 2;
-        return mint(static_cast<long long>(left % MOD)) *
-            mint(static_cast<long long>(right % MOD));
-    }
-
-    std::size_t index_of(std::uint64_t value) const{
-        if(value == 0 || value > n_)[[unlikely]]{
-            throw std::logic_error("invalid quotient-table lookup");
+    std::size_t quotient_index(std::uint64_t quotient, std::uint64_t divisor) const{
+        if(quotient <= square_root_){
+            return table_size_ - static_cast<std::size_t>(quotient);
         }
-        if(value <= square_root_){
-            return table_size_ - static_cast<std::size_t>(value);
-        }
-        return static_cast<std::size_t>(n_ / value);
+        // sqrt(n) を超える商は除数が一意なので、n / quotient を計算し直さない。
+        return static_cast<std::size_t>(divisor);
     }
 
     template<class PrimePowerFunction>
@@ -140,26 +135,30 @@ private:
 
             current *= prime_power(prime, exponent);
             answer_ += current * (
-                prime_prefix_[owner_.index_of(limit)] -
-                prime_prefix_[owner_.index_of(prime)]
+                prime_prefix_[owner_.quotient_index(limit, product)] -
+                prime_prefix_[owner_.table_size_ - prime]
             );
 
-            for(std::size_t next = prime_index + 1;
-                next < owner_.primes_.size();
-                ++next){
+            std::size_t next = prime_index + 1;
+            for(; next < owner_.primes_.size(); ++next){
                 const std::uint64_t next_prime = owner_.primes_[next];
-                const std::uint64_t next_square = next_prime * next_prime;
-                if(next_square > limit) break;
-                if(next_prime <= limit / next_square){
-                    dfs(next, 1, product * next_prime, current);
-                }else{
-                    mint contribution = prime_power(next_prime, 2);
-                    contribution += prime_power(next_prime, 1) * (
-                        prime_prefix_[owner_.index_of(limit / next_prime)] -
-                        prime_prefix_[owner_.index_of(next_prime)]
-                    );
-                    answer_ += current * contribution;
-                }
+                // (2^21)^3 は対応する n の上限より大きい。
+                if(next_prime >= (1ULL << 21) ||
+                    next_prime * next_prime * next_prime > limit) break;
+                dfs(next, 1, product * next_prime, current);
+            }
+            for(; next < owner_.primes_.size(); ++next){
+                const std::uint64_t next_prime = owner_.primes_[next];
+                if(next_prime * next_prime > limit) break;
+                const std::size_t index = owner_.quotient_index(
+                    limit / next_prime, product * next_prime
+                );
+                mint contribution = prime_power(next_prime, 2);
+                contribution += prime_power(next_prime, 1) * (
+                    prime_prefix_[index] -
+                    prime_prefix_[owner_.table_size_ - next_prime]
+                );
+                answer_ += current * contribution;
             }
         }
 
@@ -176,7 +175,7 @@ private:
 
         mint run(){
             if(owner_.n_ == 0) return mint(0);
-            answer_ = prime_prefix_[owner_.index_of(owner_.n_)] + mint(1);
+            answer_ = prime_prefix_[1] + mint(1);
             for(std::size_t index = 0; index < owner_.primes_.size(); ++index){
                 dfs(index, 1, owner_.primes_[index], mint(1));
             }
@@ -227,76 +226,94 @@ public:
     Components prime_prefix_components() const{
         if(n_ == 0) return {};
 
+        const auto odd_index = [](std::uint64_t value){
+            return static_cast<std::size_t>((value - 1) / 2);
+        };
+        const auto initial_odd_prefix = [](std::size_t index){
+            const mint terms(static_cast<long long>(index + 1));
+            return PrimePrefixPair{
+                mint(static_cast<long long>(index)), terms * terms - mint(1)
+            };
+        };
+
         std::vector<PrimePrefixPair> high(high_length_);
         for(std::size_t index = 1; index < high_length_; ++index){
-            const std::uint64_t value = n_ / index;
-            high[index].count = mint(static_cast<long long>((value - 1) % MOD));
-            high[index].sum = triangular(value) - mint(1);
+            high[index] = initial_odd_prefix(odd_index(n_ / index));
         }
 
-        std::vector<PrimePrefixPair> low(
-            static_cast<std::size_t>(square_root_ + 1)
-        );
-        for(std::uint64_t value = 1; value <= square_root_; ++value){
-            low[static_cast<std::size_t>(value)].count =
-                mint(static_cast<long long>((value - 1) % MOD));
-            low[static_cast<std::size_t>(value)].sum =
-                triangular(value) - mint(1);
+        std::vector<PrimePrefixPair> low(odd_index(square_root_) + 1);
+        for(std::size_t index = 0; index < low.size(); ++index){
+            low[index] = initial_odd_prefix(index);
         }
 
-        for(std::size_t prime_index = 0;
+        // 奇数だけを篩い、素数 2 は結果を復元するときに加える。
+        for(std::size_t prime_index = 1;
             prime_index < primes_.size();
             ++prime_index){
             const std::uint64_t prime = primes_[prime_index];
             const std::uint64_t square = prime * prime;
-            const mint primes_before_count(
-                static_cast<long long>(prime_index % MOD)
-            );
-            const mint primes_before_sum =
-                low[static_cast<std::size_t>(prime - 1)].sum;
-            const mint prime_value(static_cast<long long>(prime % MOD));
+            const PrimePrefixPair before = low[odd_index(prime - 1)];
+            const mint prime_value(static_cast<long long>(prime));
+            const auto removed = [&](const PrimePrefixPair& source){
+                return PrimePrefixPair{
+                    source.count - before.count,
+                    (source.sum - before.sum) * prime_value
+                };
+            };
 
-            const std::size_t high_end = std::min<std::size_t>(
-                high_length_,
-                static_cast<std::size_t>(n_ / square + 1)
+            const std::uint64_t high_end = std::min<std::uint64_t>(
+                high_length_ - 1, n_ / square
             );
-            std::uint64_t multiplied_index = prime;
-            for(std::size_t index = 1;
-                index < high_end;
-                ++index, multiplied_index += prime){
-                const PrimePrefixPair& source =
-                    multiplied_index < high_length_
-                    ? high[static_cast<std::size_t>(multiplied_index)]
-                    : low[static_cast<std::size_t>(n_ / multiplied_index)];
-                high[index].count -= source.count - primes_before_count;
-                high[index].sum -=
-                    (source.sum - primes_before_sum) * prime_value;
+            const std::uint64_t last_high_source = std::min<std::uint64_t>(
+                high_end, (high_length_ - 1) / prime
+            );
+            std::uint64_t index = 1;
+            for(; index <= last_high_source; ++index){
+                high[index].subtract(removed(high[index * prime]));
+            }
+            const std::uint64_t divided = n_ / prime;
+            const std::uint64_t direct_end = std::min(high_end,
+                2 * static_cast<std::uint64_t>(std::sqrt(static_cast<double>(divided)))
+            );
+            for(; index <= direct_end; ++index){
+                high[index].subtract(removed(low[odd_index(divided / index)]));
+            }
+            // 同じ奇数上限を参照する連続区間で、除算と減算量の計算を共有する。
+            while(index <= high_end){
+                const std::size_t source = odd_index(divided / index);
+                const std::uint64_t last = std::min(high_end, divided / (2 * source + 1));
+                const PrimePrefixPair decrease = removed(low[source]);
+                for(; index <= last; ++index) high[index].subtract(decrease);
             }
 
-            for(std::uint64_t value = square_root_ + 1;
-                value-- > square;){
-                const PrimePrefixPair& source =
-                    low[static_cast<std::size_t>(value / prime)];
-                low[static_cast<std::size_t>(value)].count -=
-                    source.count - primes_before_count;
-                low[static_cast<std::size_t>(value)].sum -=
-                    (source.sum - primes_before_sum) * prime_value;
+            const std::size_t square_index = odd_index(square);
+            std::size_t low_index = low.size() - 1;
+            while(low_index >= square_index){
+                const std::size_t source = odd_index((2 * low_index + 1) / prime);
+                const std::size_t first = std::max(square_index,
+                    odd_index((2 * source + 1) * prime));
+                const PrimePrefixPair decrease = removed(low[source]);
+                for(; low_index >= first; --low_index) low[low_index].subtract(decrease);
             }
         }
 
         Components result;
         result.prime_count.reserve(table_size_);
         result.prime_sum.reserve(table_size_);
-        for(const PrimePrefixPair& value: high){
-            result.prime_count.push_back(value.count);
-            result.prime_sum.push_back(value.sum);
+        result.prime_count.emplace_back(0);
+        result.prime_sum.emplace_back(0);
+        const auto append_with_two = [&](const PrimePrefixPair& prefix){
+            result.prime_count.push_back(prefix.count + mint(1));
+            result.prime_sum.push_back(prefix.sum + mint(2));
+        };
+        for(std::size_t index = 1; index < high.size(); ++index){
+            append_with_two(high[index]);
         }
-        for(std::uint64_t value = square_root_ + 1; value-- > 1;){
-            const PrimePrefixPair& pair =
-                low[static_cast<std::size_t>(value)];
-            result.prime_count.push_back(pair.count);
-            result.prime_sum.push_back(pair.sum);
+        for(std::uint64_t value = square_root_; value >= 2; --value){
+            append_with_two(low[odd_index(value)]);
         }
+        result.prime_count.emplace_back(0);
+        result.prime_sum.emplace_back(0);
         return result;
     }
 
