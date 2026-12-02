@@ -10,21 +10,37 @@
 
 #include "../../array/static_or_vector.hpp"
 
+namespace link_cut_tree_internal{
+
+template<class Monoid>
+inline constexpr bool stores_reverse_aggregate = true;
+
+} // namespace link_cut_tree_internal
+
 template<auto Monoid, int MAX_SIZE = -1>
 struct LinkCutTree{
     static_assert(MAX_SIZE == -1 || MAX_SIZE > 0);
     using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
 
 private:
+    template<class Weight, int MAX_VERTICES, int MAX_EDGES>
+    friend class IncrementalMinimumSpanningForest;
+
+    static constexpr bool stores_reverse =
+        link_cut_tree_internal::stores_reverse_aggregate<std::remove_cvref_t<decltype(Monoid)>>;
+    struct EmptyStorage{};
+    using ValueStorage = cpplib_detail::StaticOrVector<S,
+        (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
+
     struct State{
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> left{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> right{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> parent{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> size{};
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> reversed{};
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> value;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> aggregate;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> rev_aggregate;
+        ValueStorage value;
+        ValueStorage aggregate;
+        [[no_unique_address]] std::conditional_t<stores_reverse, ValueStorage, EmptyStorage> rev_aggregate;
         explicit State(int n){
             left.resize(static_cast<std::size_t>(n));
             right.resize(static_cast<std::size_t>(n));
@@ -33,7 +49,7 @@ private:
             reversed.resize(static_cast<std::size_t>(n));
             value.resize(static_cast<std::size_t>(n));
             aggregate.resize(static_cast<std::size_t>(n));
-            rev_aggregate.resize(static_cast<std::size_t>(n));
+            if constexpr(stores_reverse) rev_aggregate.resize(static_cast<std::size_t>(n));
         }
     };
 
@@ -63,16 +79,20 @@ private:
             aggregate_or_e(state->left[v]),
             Monoid.op(state->value[v], aggregate_or_e(state->right[v]))
         );
-        state->rev_aggregate[v] = Monoid.op(
-            rev_aggregate_or_e(state->right[v]),
-            Monoid.op(state->value[v], rev_aggregate_or_e(state->left[v]))
-        );
+        if constexpr(stores_reverse){
+            state->rev_aggregate[v] = Monoid.op(
+                rev_aggregate_or_e(state->right[v]),
+                Monoid.op(state->value[v], rev_aggregate_or_e(state->left[v]))
+            );
+        }
     }
     void toggle(int v){
         if(v == -1) return;
         std::swap(state->left[v], state->right[v]);
-        using std::swap;
-        swap(state->aggregate[v], state->rev_aggregate[v]);
+        if constexpr(stores_reverse){
+            using std::swap;
+            swap(state->aggregate[v], state->rev_aggregate[v]);
+        }
         state->reversed[v] = !state->reversed[v];
     }
     void push(int v){
@@ -163,6 +183,26 @@ private:
         // u は根にした直後は親を持たない。連結なら v の補助木に移る。
         return u == v || state->parent[u] != -1;
     }
+    void link_through_isolated_vertex(int first, int middle, int second, const S& value){
+        make_root_unchecked(first);
+        state->value[middle] = state->aggregate[middle] = value;
+        if constexpr(stores_reverse) state->rev_aggregate[middle] = value;
+        state->parent[first] = middle;
+        state->parent[middle] = second;
+    }
+    bool replace_exposed_middle_vertex(int middle, int second, const S& value){
+        splay(middle);
+        const int left = state->left[middle], right = state->right[middle];
+        if(left == -1 || right == -1) return false;
+        // The left path keeps its path-parent through the isolated edge vertex.
+        state->left[middle] = state->right[middle] = -1;
+        state->parent[right] = -1;
+        state->parent[middle] = second;
+        state->size[middle] = 1;
+        state->value[middle] = state->aggregate[middle] = value;
+        if constexpr(stores_reverse) state->rev_aggregate[middle] = value;
+        return true;
+    }
     int kth_in_auxiliary_tree(int v, int k){
         while(true){
             push(v);
@@ -191,7 +231,7 @@ public:
             state->reversed[k] = false;
             state->value[k] = Monoid.e();
             state->aggregate[k] = Monoid.e();
-            state->rev_aggregate[k] = Monoid.e();
+            if constexpr(stores_reverse) state->rev_aggregate[k] = Monoid.e();
         }
     }
     explicit LinkCutTree(const std::vector<S>& values):
@@ -202,7 +242,7 @@ public:
         for(int k = 0; k < _n; k++){
             state->value[k] = values[static_cast<std::size_t>(k)];
             state->aggregate[k] = state->value[k];
-            state->rev_aggregate[k] = state->value[k];
+            if constexpr(stores_reverse) state->rev_aggregate[k] = state->value[k];
         }
     }
 
@@ -221,12 +261,13 @@ public:
         state->reversed.ensure(static_cast<std::size_t>(next_size));
         state->value.ensure(static_cast<std::size_t>(next_size));
         state->aggregate.ensure(static_cast<std::size_t>(next_size));
-        state->rev_aggregate.ensure(static_cast<std::size_t>(next_size));
+        if constexpr(stores_reverse) state->rev_aggregate.ensure(static_cast<std::size_t>(next_size));
         const int vertex = _n;
         state->left[vertex] = state->right[vertex] = state->parent[vertex] = -1;
         state->size[vertex] = 1;
         state->reversed[vertex] = false;
-        state->value[vertex] = state->aggregate[vertex] = state->rev_aggregate[vertex] = initial;
+        state->value[vertex] = state->aggregate[vertex] = initial;
+        if constexpr(stores_reverse) state->rev_aggregate[vertex] = initial;
         _n = next_size;
         return vertex;
     }
