@@ -1,8 +1,11 @@
 #ifndef CPPLIB_SRC_ALGORITHM_MATH_NUMBER_THEORY_PRIME_PRIME_COUNTING_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_MATH_NUMBER_THEORY_PRIME_PRIME_COUNTING_HPP_INCLUDED
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -20,34 +23,59 @@ inline long long prime_count(long long n){
     while((__int128)(root + 1) * (root + 1) <= n) ++root;
     while((__int128)root * root > n) --root;
 
-    std::vector<long long> values;
-    std::vector<long long> counts;
-    values.reserve(static_cast<std::size_t>(root) * 2);
-    counts.reserve(static_cast<std::size_t>(root) * 2);
-
-    for(long long left = 1; left <= n;){
-        const long long value = n / left;
-        values.push_back(value);
-        counts.push_back(value - 1);
-        const long long right = n / value;
-        if(right == n) break;
-        left = right + 1;
+    // Count surviving odd integers above one. The prime 2 is added at the end.
+    const auto odd_index = [](long long value){
+        return static_cast<std::size_t>((value - 1) / 2);
+    };
+    const std::size_t last_odd = odd_index(root);
+    std::vector<int> small(last_odd + 1);
+    std::iota(small.begin(), small.end(), 0);
+    const long long large_count = n / (root + 1);
+    std::vector<long long> large(static_cast<std::size_t>(large_count) + 1);
+    for(long long i = 1; i <= large_count; ++i){
+        large[i] = (n / i - 1) / 2;
     }
 
-    const auto index_of = [&](long long value) -> std::size_t{
-        if(value <= root) return values.size() - static_cast<std::size_t>(value);
-        return static_cast<std::size_t>(n / value - 1);
-    };
-
-    for(long long prime = 2; prime <= root; ++prime){
-        if(counts[index_of(prime)] == counts[index_of(prime - 1)]) continue;
-        const long long primes_before = counts[index_of(prime - 1)];
+    for(long long prime = 3; prime <= root; prime += 2){
+        const std::size_t prime_index = odd_index(prime);
+        const int primes_before = small[prime_index - 1];
+        if(small[prime_index] == primes_before) continue;
         const long long square = prime * prime;
-        for(std::size_t index = 0; index < values.size() && values[index] >= square; ++index){
-            counts[index] -= counts[index_of(values[index] / prime)] - primes_before;
+        const long long limit = std::min(large_count, n / square);
+        const long long last_large_source = std::min(limit, large_count / prime);
+        // floor(floor(n / i) / prime) = floor(n / (i * prime)).
+        for(long long i = 1; i <= last_large_source; ++i){
+            large[i] -= large[i * prime] - primes_before;
+        }
+        const long long divided = n / prime;
+        const long long direct_limit = std::min(
+            limit, 2 * static_cast<long long>(std::sqrt(static_cast<double>(divided)))
+        );
+        long long i = last_large_source + 1;
+        for(; i <= direct_limit; ++i){
+            large[i] -= small[odd_index(divided / i)] - primes_before;
+        }
+        // Beyond the direct loop, many consecutive denominators use the same odd bound.
+        while(i <= limit){
+            const std::size_t source = odd_index(divided / i);
+            const long long source_odd = 2 * static_cast<long long>(source) + 1;
+            const long long end = std::min(limit, divided / source_odd);
+            const int decrease = small[source] - primes_before;
+            for(; i <= end; ++i) large[i] -= decrease;
+        }
+
+        const std::size_t square_index = odd_index(square);
+        std::size_t j = last_odd;
+        while(j >= square_index){
+            const long long odd = 2 * static_cast<long long>(j) + 1;
+            const std::size_t source = odd_index(odd / prime);
+            const long long source_odd = 2 * static_cast<long long>(source) + 1;
+            const std::size_t begin = std::max(square_index, odd_index(source_odd * prime));
+            const int decrease = small[source] - primes_before;
+            for(; j >= begin; --j) small[j] -= decrease;
         }
     }
-    return counts[0];
+    return large[1] + 1;
 }
 
 inline long long count_primes(long long n){
