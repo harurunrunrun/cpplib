@@ -10,72 +10,148 @@
 #include <vector>
 
 class RangeLinearAddMin{
-    struct Block{ int l, r; std::int64_t slope = 0, offset = 0; std::vector<int> hull; };
+    struct HullVertex{ int index, points_from_previous; };
+    struct Block{
+        int l, r;
+        int hull_size = 0;
+        std::int64_t slope = 0, offset = 0;
+    };
     std::vector<std::int64_t> values;
+    std::vector<HullVertex> hull_vertices;
     std::vector<Block> blocks;
     int width;
-    void rebuild(Block& b){
-        b.hull.clear();
-        for(int i = b.l; i < b.r; ++i){
-            while(b.hull.size() >= 2){
-                int a = b.hull[b.hull.size() - 2], c = b.hull.back();
-                if(static_cast<__int128>(c - a) * (static_cast<__int128>(values[i]) - values[a])
-                    >= static_cast<__int128>(i - a) * (static_cast<__int128>(values[c]) - values[a])) break;
-                b.hull.pop_back();
+
+    void rebuild(Block& block){
+        auto* hull = hull_vertices.data() + block.l;
+        int used = 0;
+        for(int i = block.l; i < block.r; ++i){
+            int points = 1;
+            while(used >= 2){
+                const int first = hull[used - 2].index, middle = hull[used - 1].index;
+                const __int128 cross =
+                    (middle - first) * (static_cast<__int128>(values[i]) - values[first])
+                    - (i - first) * (static_cast<__int128>(values[middle]) - values[first]);
+                if(cross > 0) break;
+                // 同一直線上の点を除き、辺に含まれる点の数だけを持つ。
+                if(cross == 0) points += hull[used - 1].points_from_previous;
+                else points = 1;
+                --used;
             }
-            b.hull.push_back(i);
+            hull[used++] = {i, points};
         }
+        block.hull_size = used;
     }
-    void push(Block& b){
-        for(int i = b.l; i < b.r; ++i) values[i] += b.slope * i + b.offset;
-        b.slope = b.offset = 0;
+
+    static std::int64_t shifted(std::int64_t value, int index, std::int64_t slope, std::int64_t offset){
+        return static_cast<std::int64_t>(value + static_cast<__int128>(slope) * index + offset);
     }
-    std::int64_t at(const Block& b, int i) const{ return values[i] + b.slope * i + b.offset; }
-    void check(int l, int r) const{ if(l < 0 || l > r || r > size()) throw std::out_of_range("linear minimum interval"); }
-public:
-    explicit RangeLinearAddMin(const std::vector<std::int64_t>& a): values(a),
-        width(std::max(1, static_cast<int>(std::sqrt(a.size())))){
-        for(int l = 0; l < size(); l += width){
-            blocks.push_back({l, std::min(size(), l + width), 0, 0, {}});
-            rebuild(blocks.back());
+
+    std::int64_t at(const Block& block, int i) const{
+        return shifted(values[i], i, block.slope, block.offset);
+    }
+
+    void push(Block& block){
+        if(block.slope == 0 && block.offset == 0) return;
+        for(int i = block.l; i < block.r; ++i) values[i] = at(block, i);
+        block.slope = block.offset = 0;
+    }
+
+    void check(int l, int r) const{
+        if(l < 0 || l > r || r > size()) throw std::out_of_range("linear minimum interval");
+    }
+
+    template<class Blocks, class Full, class Partial>
+    static void visit_blocks(Blocks& blocks, int width, int l, int r, Full full, Partial partial){
+        int first = l / width;
+        if(l != blocks[first].l){
+            const int end = std::min(r, blocks[first].r);
+            partial(blocks[first], l, end);
+            if(end == r) return;
+            ++first;
         }
+        const int last = (r - 1) / width;
+        const bool tail = r != blocks[last].r;
+        const int end = last + !tail;
+        for(int id = first; id < end; ++id) full(blocks[id]);
+        if(tail) partial(blocks[last], blocks[last].l, r);
     }
-    int size() const{ return static_cast<int>(values.size()); }
-    void add(int l, int r, std::int64_t slope, std::int64_t offset){
-        check(l, r);
-        if(l == r) return;
-        for(int id = l / width; id < static_cast<int>(blocks.size()) && blocks[id].l < r; ++id){
-            auto& b = blocks[id];
-            if(l <= b.l && b.r <= r){ b.slope += slope; b.offset += offset; }
-            else{
-                push(b);
-                for(int i = std::max(l, b.l); i < std::min(r, b.r); ++i) values[i] += slope * i + offset;
-                rebuild(b);
-            }
+
+    int hull_minimum(const Block& block, const HullVertex* hull) const{
+        int lo = 0, hi = block.hull_size - 1;
+        while(lo < hi){
+            const int mid = lo + (hi - lo) / 2;
+            const int a = hull[mid].index, b = hull[mid + 1].index;
+            const __int128 difference = static_cast<__int128>(values[b]) - values[a]
+                + static_cast<__int128>(block.slope) * (b - a);
+            if(difference >= 0) hi = mid;
+            else lo = mid + 1;
         }
+        return lo;
     }
-    std::pair<std::int64_t,int> minimum_with_count(int l, int r) const{
+
+    template<bool Count>
+    std::pair<std::int64_t, int> query(int l, int r) const{
         check(l, r);
         if(l == r) throw std::invalid_argument("empty linear minimum interval");
         std::int64_t answer = std::numeric_limits<std::int64_t>::max();
-        int count=0;
-        auto accept=[&](std::int64_t value,int multiplicity){
-            if(value<answer){answer=value;count=multiplicity;}
-            else if(value==answer)count+=multiplicity;
+        int count = 0;
+        const auto accept = [&](std::int64_t value, int multiplicity){
+            if constexpr(Count){
+                if(value < answer){
+                    answer = value;
+                    count = multiplicity;
+                }else if(value == answer) count += multiplicity;
+            }else answer = std::min(answer, value);
         };
-        for(int id = l / width; id < static_cast<int>(blocks.size()) && blocks[id].l < r; ++id){
-            const auto& b = blocks[id];
-            if(l <= b.l && b.r <= r){
-                int lo = 0, hi = static_cast<int>(b.hull.size()) - 1;
-                while(lo < hi){ int mid = (lo + hi) / 2; if(at(b, b.hull[mid]) <= at(b, b.hull[mid + 1])) hi = mid; else lo = mid + 1; }
-                const int first=lo;const auto value=at(b,b.hull[lo]);hi=static_cast<int>(b.hull.size());
-                while(lo<hi){int mid=(lo+hi)/2;if(at(b,b.hull[mid])==value)lo=mid+1;else hi=mid;}
-                accept(value,lo-first);
-            }else for(int i = std::max(l, b.l); i < std::min(r, b.r); ++i) accept(at(b,i),1);
-        }
-        return {answer,count};
+        visit_blocks(blocks, width, l, r, [&](const Block& block){
+            const auto* hull = hull_vertices.data() + block.l;
+            const int best = hull_minimum(block, hull);
+            const auto value = at(block, hull[best].index);
+            int multiplicity = 1;
+            if constexpr(Count){
+                const int next = best + 1;
+                if(next < block.hull_size && at(block, hull[next].index) == value){
+                    multiplicity += hull[next].points_from_previous;
+                }
+            }
+            accept(value, multiplicity);
+        }, [&](const Block& block, int begin, int end){
+            for(int i = begin; i < end; ++i) accept(at(block, i), 1);
+        });
+        return {answer, count};
     }
-    std::int64_t minimum(int l,int r) const{ return minimum_with_count(l,r).first; }
+
+public:
+    explicit RangeLinearAddMin(const std::vector<std::int64_t>& a): values(a), hull_vertices(a.size()),
+        width(std::max(1, static_cast<int>(std::sqrt(a.size())))){
+        for(int l = 0; l < size();){
+            const int r = l + std::min(width, size() - l);
+            blocks.push_back({l, r});
+            rebuild(blocks.back());
+            l = r;
+        }
+    }
+
+    int size() const{ return static_cast<int>(values.size()); }
+
+    void add(int l, int r, std::int64_t slope, std::int64_t offset){
+        check(l, r);
+        if(l == r) return;
+        visit_blocks(blocks, width, l, r, [&](Block& block){
+            block.slope += slope;
+            block.offset += offset;
+        }, [&](Block& block, int begin, int end){
+            push(block);
+            for(int i = begin; i < end; ++i) values[i] = shifted(values[i], i, slope, offset);
+            rebuild(block);
+        });
+    }
+
+    std::pair<std::int64_t, int> minimum_with_count(int l, int r) const{
+        return query<true>(l, r);
+    }
+
+    std::int64_t minimum(int l, int r) const{ return query<false>(l, r).first; }
 };
 
 #endif  // CPPLIB_SRC_STRUCTURE_RANGE_QUERY_EXTREMA_RANGE_LINEAR_ADD_MIN_HPP_INCLUDED

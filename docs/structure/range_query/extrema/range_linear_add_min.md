@@ -29,7 +29,7 @@ pair<int64_t, int> minimum_with_count(int l, int r) const
 - `add`: $O(\sqrt N)$（`l == r` のときは $O(1)$ で何もしない）
 - `minimum`, `minimum_with_count`: $O(\sqrt N\log(N+1))$
 
-空間計算量は $O(N)$。凸包の辺上にある点も残し、最小値を共有する区間（plateau）は二分探索で数える。
+空間計算量は $O(N)$。凸包の同一直線上の点をまとめ、辺ごとに点数を保持する。隣接する頂点が同じ最小値を持つ場合は、その辺の点数から出現回数を求める。
 
 ## 注意点
 
