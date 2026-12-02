@@ -6,12 +6,12 @@
 // Copyright upstream contributors. SPDX-License-Identifier: Apache-2.0.
 // Full license text appears at the end of this header.
 // Changes: exact edge IDs,
-// signed 64-bit arithmetic, disconnected inputs, half-integral center certificate.
+// signed 64-bit arithmetic, disconnected inputs, half-integral center certificate,
+// linear-time tree case and shortest-path finalization order.
 
 #include <algorithm>
 #include <functional>
 #include <limits>
-#include <numeric>
 #include <queue>
 #include <stdexcept>
 #include <utility>
@@ -32,30 +32,93 @@ struct MinimumDiameterSpanningTreeResult{
     long long center_offset_twice;
 };
 
+namespace minimum_diameter_spanning_tree_internal{
+
+using Graph = std::vector<std::vector<std::pair<int, int>>>;
+constexpr long long infinity = std::numeric_limits<long long>::max() / 4;
+
+inline MinimumDiameterSpanningTreeResult tree_diameter(
+    const Graph& graph,
+    const std::vector<DiameterSpanningTreeEdge>& edges
+){
+    const auto n = graph.size();
+    std::vector<long long> distance(n);
+    std::vector<int> parent(n), order;
+    order.reserve(n);
+    const auto farthest_from = [&](int source){
+        std::fill(distance.begin(), distance.end(), infinity);
+        int farthest = source;
+        distance[source] = 0;
+        order.clear();
+        order.push_back(source);
+        for(std::size_t i = 0; i < order.size(); ++i){
+            const int vertex = order[i];
+            if(distance[vertex] > distance[farthest]) farthest = vertex;
+            for(const auto& [next, index]: graph[vertex]){
+                if(distance[next] != infinity) continue;
+                distance[next] = distance[vertex] + edges[index].weight;
+                parent[next] = index;
+                order.push_back(next);
+            }
+        }
+        return farthest;
+    };
+    const int end = farthest_from(0);
+    if(order.size() != n) return {false, 0, {}, -1, -1, 0};
+    int center = farthest_from(end);
+    MinimumDiameterSpanningTreeResult result{true, distance[center], {}, -1, -1, 0};
+    result.edge_indices.reserve(n - 1);
+    for(int i = 0; i < static_cast<int>(edges.size()); ++i){
+        if(edges[i].from != edges[i].to) result.edge_indices.push_back(i);
+    }
+    while(2 * distance[center] > result.diameter){
+        const auto& edge = edges[parent[center]];
+        const int previous = edge.from == center ? edge.to : edge.from;
+        if(2 * distance[previous] < result.diameter){
+            result.center_edge = parent[center];
+            const auto offset = result.diameter - 2 * distance[previous];
+            result.center_offset_twice = edge.from == previous ? offset : 2 * edge.weight - offset;
+            return result;
+        }
+        center = previous;
+    }
+    result.center_vertex = center;
+    return result;
+}
+
+} // namespace minimum_diameter_spanning_tree_internal
+
 inline MinimumDiameterSpanningTreeResult minimum_diameter_spanning_tree(
     int vertex_count,
     const std::vector<DiameterSpanningTreeEdge>& edges
 ){
+    using namespace minimum_diameter_spanning_tree_internal;
     if(vertex_count <= 0) throw std::invalid_argument("minimum_diameter_spanning_tree: empty graph");
     const int n = vertex_count;
-    const long long infinity = std::numeric_limits<long long>::max() / 4;
-    std::vector<std::vector<std::pair<int, int>>> graph(static_cast<std::size_t>(n));
+    Graph graph(static_cast<std::size_t>(n));
     __int128 total = 0;
+    int edge_count = 0;
     for(int index = 0; index < static_cast<int>(edges.size()); ++index){
         const auto& edge = edges[index];
         if(edge.from < 0 || edge.from >= n || edge.to < 0 || edge.to >= n || edge.weight < 0){
             throw std::invalid_argument("minimum_diameter_spanning_tree: invalid edge");
         }
         if(edge.from == edge.to) continue;
+        ++edge_count;
         total += edge.weight;
         if(total >= infinity / 2) throw std::overflow_error("minimum_diameter_spanning_tree: distance overflow");
         graph[edge.from].push_back({edge.to, index});
         graph[edge.to].push_back({edge.from, index});
     }
-    const auto shortest_paths = [&](const std::vector<std::pair<int, long long>>& sources,
-                                    long long multiplier){
+    if(edge_count == n - 1) return tree_diameter(graph, edges);
+
+    const auto shortest_paths = [&]<bool TrackParents>(
+        const std::vector<std::pair<int, long long>>& sources, std::vector<int>& trace
+    ){
+        constexpr long long multiplier = TrackParents ? 2 : 1;
         std::vector<long long> distance(static_cast<std::size_t>(n), infinity);
-        std::vector<int> parent_edge(static_cast<std::size_t>(n), -1);
+        if constexpr(TrackParents) trace.assign(static_cast<std::size_t>(n), -1);
+        else trace.reserve(static_cast<std::size_t>(n));
         using Entry = std::pair<long long, int>;
         std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
         for(const auto& [source, initial]: sources){
@@ -66,36 +129,39 @@ inline MinimumDiameterSpanningTreeResult minimum_diameter_spanning_tree(
             const auto [length, vertex] = queue.top();
             queue.pop();
             if(length != distance[vertex]) continue;
+            if constexpr(!TrackParents) trace.push_back(vertex);
             for(const auto& [next, index]: graph[vertex]){
                 const long long candidate = length + multiplier * edges[index].weight;
                 if(candidate < distance[next]){
                     distance[next] = candidate;
-                    parent_edge[next] = index;
+                    if constexpr(TrackParents) trace[next] = index;
                     queue.push({candidate, next});
                 }
             }
         }
-        return std::pair{std::move(distance), std::move(parent_edge)};
+        return distance;
     };
     MinimumDiameterSpanningTreeResult result{true, infinity, {}, -1, -1, 0};
     std::vector<std::vector<long long>> distance(static_cast<std::size_t>(n));
     std::vector<std::vector<int>> order(static_cast<std::size_t>(n));
+    std::vector<int> tie_group(n), position(n);
     for(int source = 0; source < n; ++source){
-        distance[source] = shortest_paths({{source, 0}}, 1).first;
-        if(*std::max_element(distance[source].begin(), distance[source].end()) == infinity){
+        auto& row = order[source];
+        distance[source] = shortest_paths.template operator()<false>({{source, 0}}, row);
+        if(static_cast<int>(row.size()) != n){
             result.exists = false;
             result.diameter = 0;
             return result;
         }
-        order[source].resize(static_cast<std::size_t>(n));
-        std::iota(order[source].begin(), order[source].end(), 0);
-        std::sort(order[source].begin(), order[source].end(), [&](int first, int second){
-            if(distance[source][first] != distance[source][second]){
-                return distance[source][first] > distance[source][second];
-            }
-            return first < second;
-        });
-        const long long diameter = 2 * distance[source][order[source][0]];
+        // 確定順を逆にし、同じ距離の区間には頂点番号順に詰め直す。
+        int group = 0;
+        for(int i = n - 1; i >= 0; --i){
+            if(i < n - 1 && distance[source][row[i]] != distance[source][row[i + 1]]) group = n - 1 - i;
+            tie_group[row[i]] = group;
+            position[group] = group;
+        }
+        for(int vertex = 0; vertex < n; ++vertex) row[position[tie_group[vertex]]++] = vertex;
+        const long long diameter = 2 * distance[source][row[0]];
         if(diameter < result.diameter){
             result.diameter = diameter;
             result.center_vertex = source;
@@ -127,7 +193,8 @@ inline MinimumDiameterSpanningTreeResult minimum_diameter_spanning_tree(
         sources.push_back({center.from, result.center_offset_twice});
         sources.push_back({center.to, 2 * center.weight - result.center_offset_twice});
     }
-    const auto parent = shortest_paths(sources, 2).second;
+    std::vector<int> parent;
+    shortest_paths.template operator()<true>(sources, parent);
     for(int vertex = 0; vertex < n; ++vertex){
         if(result.center_edge == -1){
             if(vertex == result.center_vertex) continue;
