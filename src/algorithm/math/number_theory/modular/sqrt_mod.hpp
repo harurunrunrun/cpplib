@@ -36,6 +36,17 @@ inline std::optional<std::uint64_t> sqrt_mod(
         if(ring.multiply(root, root) != encoded) return std::nullopt;
         return smaller_root(root);
     }
+    if(prime % 8 == 5){
+        // For a quadratic residue, twist = (2 * value)^((prime - 1) / 4)
+        // satisfies twist^2 = -1 because 2 is a nonresidue in this case.
+        const Word doubled = ring.add(encoded, encoded);
+        const Word power = ring.pow(doubled, (prime - 5) / 8);
+        const Word twist = ring.multiply(doubled, ring.multiply(power, power));
+        const Word minus_one = prime - one;
+        if(twist == one || twist == minus_one) return std::nullopt;
+        const Word root = ring.multiply(ring.multiply(encoded, power), ring.add(twist, minus_one));
+        return smaller_root(root);
+    }
 
     const int exponent_of_two = std::countr_zero(prime - 1);
     const Word odd_part = (prime - 1) >> exponent_of_two;
