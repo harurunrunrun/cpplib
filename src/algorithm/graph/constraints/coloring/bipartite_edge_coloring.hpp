@@ -41,7 +41,7 @@ inline PackedVertices pack_vertices(
     for(int vertex = 0; vertex < static_cast<int>(degree.size()); ++vertex){
         const int value = degree[static_cast<std::size_t>(vertex)];
         if(value == 0) continue;
-        if(current == -1 || current_degree + value > capacity){
+        if(current == -1 || current_degree > capacity - value){
             current = result.count++;
             current_degree = 0;
         }
@@ -62,108 +62,51 @@ class RegularBipartiteEdgeColoring{
         int degree
     ) const{
         const int vertex_count = 2 * part_size;
-        if(static_cast<long long>(vertex_count) * degree !=
-           static_cast<long long>(2 * edge_ids.size()))[[unlikely]]{
-            throw std::logic_error(
-                "library internal fault: non-regular bipartite graph."
-            );
+        if(static_cast<std::size_t>(part_size) * degree != edge_ids.size())[[unlikely]]{
+            throw std::logic_error("library internal fault: non-regular bipartite graph.");
         }
-        std::vector<int> adjacency(2 * edge_ids.size(), -1);
-        std::vector<int> filled(static_cast<std::size_t>(vertex_count));
-        for(int local_edge = 0;
-            local_edge < static_cast<int>(edge_ids.size()); ++local_edge){
-            const RegularEdge& edge = edges[static_cast<std::size_t>(
-                edge_ids[static_cast<std::size_t>(local_edge)]
-            )];
+        std::vector<int> adjacency(2 * edge_ids.size());
+        std::vector<int> position(static_cast<std::size_t>(vertex_count));
+        for(int local = 0; local < static_cast<int>(edge_ids.size()); ++local){
+            const auto& edge = edges[edge_ids[local]];
             const int right = part_size + edge.right;
-            adjacency[static_cast<std::size_t>(
-                edge.left * degree +
-                filled[static_cast<std::size_t>(edge.left)]++
-            )] = local_edge;
-            adjacency[static_cast<std::size_t>(
-                right * degree + filled[static_cast<std::size_t>(right)]++
-            )] = local_edge;
+            adjacency[static_cast<std::size_t>(edge.left) * degree + position[edge.left]++] = local;
+            adjacency[static_cast<std::size_t>(right) * degree + position[right]++] = local;
         }
-        for(int value: filled){
+        for(int value: position){
             if(value != degree)[[unlikely]]{
-                throw std::logic_error(
-                    "library internal fault: non-regular bipartite graph."
-                );
+                throw std::logic_error("library internal fault: non-regular bipartite graph.");
             }
         }
+        std::fill(position.begin(), position.end(), 0);
 
-        std::vector<int> next_edge(static_cast<std::size_t>(vertex_count));
         std::vector<unsigned char> used(edge_ids.size());
-        std::vector<int> first;
-        std::vector<int> second;
+        std::vector<int> first, second;
         first.reserve(edge_ids.size() / 2);
         second.reserve(edge_ids.size() / 2);
-        std::vector<int> vertex_stack;
-        std::vector<int> edge_stack;
-        std::vector<int> tour;
-
         for(int start = 0; start < vertex_count; ++start){
-            while(next_edge[static_cast<std::size_t>(start)] < degree &&
-                  used[static_cast<std::size_t>(adjacency[
-                      static_cast<std::size_t>(
-                          start * degree +
-                          next_edge[static_cast<std::size_t>(start)]
-                      )
-                  ])]){
-                ++next_edge[static_cast<std::size_t>(start)];
-            }
-            if(next_edge[static_cast<std::size_t>(start)] == degree) continue;
-
-            vertex_stack.push_back(start);
-            tour.clear();
-            while(!vertex_stack.empty()){
-                const int vertex = vertex_stack.back();
-                int& position = next_edge[static_cast<std::size_t>(vertex)];
-                while(position < degree &&
-                      used[static_cast<std::size_t>(adjacency[
-                          static_cast<std::size_t>(vertex * degree + position)
-                      ])]){
-                    ++position;
-                }
-                if(position == degree){
-                    vertex_stack.pop_back();
-                    if(!edge_stack.empty()){
-                        tour.push_back(edge_stack.back());
-                        edge_stack.pop_back();
+            int vertex = start;
+            bool odd = false;
+            while(true){
+                const auto base = static_cast<std::size_t>(vertex) * degree;
+                int& next = position[vertex];
+                while(next < degree && used[adjacency[base + next]]) ++next;
+                if(next == degree){
+                    if(vertex != start || odd)[[unlikely]]{
+                        throw std::logic_error("library internal fault: invalid Euler circuit.");
                     }
-                    continue;
+                    break;
                 }
-                const int local_edge = adjacency[static_cast<std::size_t>(
-                    vertex * degree + position++
-                )];
-                if(used[static_cast<std::size_t>(local_edge)]) continue;
-                used[static_cast<std::size_t>(local_edge)] = 1;
-                const RegularEdge& edge = edges[static_cast<std::size_t>(
-                    edge_ids[static_cast<std::size_t>(local_edge)]
-                )];
-                const int to = vertex == edge.left
-                    ? part_size + edge.right : edge.left;
-                vertex_stack.push_back(to);
-                edge_stack.push_back(local_edge);
+
+                const int local = adjacency[base + next++];
+                used[local] = 1;
+                const int id = edge_ids[local];
+                // Every maximal walk closes at its start and has even length.
+                (odd ? second : first).push_back(id);
+                odd = !odd;
+                const auto& edge = edges[id];
+                vertex = vertex == edge.left ? part_size + edge.right : edge.left;
             }
-            if(tour.size() % 2 != 0)[[unlikely]]{
-                throw std::logic_error(
-                    "library internal fault: odd Euler circuit."
-                );
-            }
-            for(std::size_t index = 0; index < tour.size(); ++index){
-                const int global_edge = edge_ids[
-                    static_cast<std::size_t>(tour[index])
-                ];
-                if(index % 2 == 0) first.push_back(global_edge);
-                else second.push_back(global_edge);
-            }
-        }
-        if(first.size() != edge_ids.size() / 2 ||
-           second.size() != edge_ids.size() / 2)[[unlikely]]{
-            throw std::logic_error(
-                "library internal fault: Euler split failed."
-            );
         }
         return {std::move(first), std::move(second)};
     }
@@ -172,7 +115,7 @@ class RegularBipartiteEdgeColoring{
         const std::vector<int>& edge_ids,
         int degree
     ) const{
-        std::vector<int> adjacency(edge_ids.size(), -1);
+        std::vector<int> adjacency(edge_ids.size());
         std::vector<int> filled(static_cast<std::size_t>(part_size));
         for(int local_edge = 0;
             local_edge < static_cast<int>(edge_ids.size()); ++local_edge){
@@ -180,7 +123,7 @@ class RegularBipartiteEdgeColoring{
             const int left = edges[static_cast<std::size_t>(global_edge)].left;
             adjacency[static_cast<std::size_t>(
                 left * degree + filled[static_cast<std::size_t>(left)]++
-            )] = local_edge;
+            )] = global_edge;
         }
         for(int value: filled){
             if(value != degree)[[unlikely]]{
@@ -195,6 +138,21 @@ class RegularBipartiteEdgeColoring{
         std::vector<int> matching_edge(
             static_cast<std::size_t>(part_size), -1
         );
+        int matching_size = 0;
+        for(int left = 0; left < part_size; ++left){
+            for(int position = 0; position < degree; ++position){
+                const int id = adjacency[left * degree + position];
+                const int right = edges[id].right;
+                if(right_match[right] != -1) continue;
+                left_match[left] = right;
+                right_match[right] = left;
+                matching_edge[left] = id;
+                ++matching_size;
+                break;
+            }
+        }
+        if(matching_size == part_size) return matching_edge;
+
         std::vector<int> distance(static_cast<std::size_t>(part_size));
         std::vector<int> queue;
         queue.reserve(static_cast<std::size_t>(part_size));
@@ -202,7 +160,6 @@ class RegularBipartiteEdgeColoring{
         std::vector<int> left_stack;
         std::vector<int> transition_edge;
 
-        int matching_size = 0;
         while(matching_size < part_size){
             std::fill(distance.begin(), distance.end(), -1);
             queue.clear();
@@ -219,12 +176,7 @@ class RegularBipartiteEdgeColoring{
                     continue;
                 }
                 for(int position = 0; position < degree; ++position){
-                    const int local_edge = adjacency[static_cast<std::size_t>(
-                        left * degree + position
-                    )];
-                    const int global_edge = edge_ids[
-                        static_cast<std::size_t>(local_edge)
-                    ];
+                    const int global_edge = adjacency[left * degree + position];
                     const int right = edges[
                         static_cast<std::size_t>(global_edge)
                     ].right;
@@ -264,12 +216,7 @@ class RegularBipartiteEdgeColoring{
                     bool advanced = false;
                     int& position = next_edge[static_cast<std::size_t>(left)];
                     while(position < degree){
-                        const int local_edge = adjacency[
-                            static_cast<std::size_t>(left * degree + position++)
-                        ];
-                        const int global_edge = edge_ids[
-                            static_cast<std::size_t>(local_edge)
-                        ];
+                        const int global_edge = adjacency[left * degree + position++];
                         const int right = edges[
                             static_cast<std::size_t>(global_edge)
                         ].right;
@@ -365,20 +312,12 @@ class RegularBipartiteEdgeColoring{
                 answer[static_cast<std::size_t>(original)] = offset;
             }
         }
-        std::vector<int> remaining;
-        remaining.reserve(
-            edge_ids.size() - static_cast<std::size_t>(part_size)
-        );
-        for(int edge_id: edge_ids){
-            if(!selected[static_cast<std::size_t>(edge_id)]){
-                remaining.push_back(edge_id);
-            }
-        }
-        for(int edge_id: matching){
-            selected[static_cast<std::size_t>(edge_id)] = 0;
-        }
-        std::vector<int>().swap(edge_ids);
-        color_regular(std::move(remaining), degree - 1, offset + 1);
+        const auto remaining = std::remove_if(edge_ids.begin(), edge_ids.end(), [&](int id){
+            return selected[id] != 0;
+        });
+        edge_ids.erase(remaining, edge_ids.end());
+        for(int edge_id: matching) selected[static_cast<std::size_t>(edge_id)] = 0;
+        color_regular(std::move(edge_ids), degree - 1, offset + 1);
     }
 
 public:
@@ -407,7 +346,8 @@ inline BipartiteEdgeColoringResult bipartite_edge_coloring(
     constexpr const char* message =
         "library assertion fault: range violation "
         "(bipartite_edge_coloring).";
-    if(left_size < 0 || right_size < 0)[[unlikely]]{
+    if(left_size < 0 || right_size < 0
+        || input_edges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
         throw std::runtime_error(message);
     }
     std::vector<int> left_degree(static_cast<std::size_t>(left_size));
@@ -432,6 +372,14 @@ inline BipartiteEdgeColoringResult bipartite_edge_coloring(
         maximum_degree, std::vector<int>(input_edges.size(), -1)
     };
     if(maximum_degree == 0) return result;
+    if(maximum_degree == 1){
+        std::fill(result.color.begin(), result.color.end(), 0);
+        return result;
+    }
+    if(input_edges.size() == static_cast<std::size_t>(maximum_degree)){
+        std::iota(result.color.begin(), result.color.end(), 0);
+        return result;
+    }
 
     auto packed_left = bipartite_edge_coloring_internal::pack_vertices(
         left_degree, maximum_degree
