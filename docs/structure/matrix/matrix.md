@@ -74,6 +74,7 @@ A += B, A -= B, A *= scalar, A /= scalar
 
 値を返す演算は新しい `Matrix` を返し、複合代入演算は `*this` への参照を返す。
 行列積 `A * B` の結果の型は `Matrix<T, MAX_ROW, RHS_MAX_COL>`（`RHS_MAX_COL` は右辺の列数の上限）である。
+`Modint<MOD>` の大きな行列積は、64 ビットに収まる項数ごとに積をまとめて剰余を取る。
 
 ## transposed
 
@@ -141,7 +142,7 @@ $C=\texttt{MAX_ROW}\cdot\texttt{MAX_COL}$（可変長版では実際の要素数
 | `rows`、`cols`、`empty`、`operator()` | $O(1)$ |
 | 比較、`+=`、`-=`、スカラーの `*=`、`/=` | $O(1)$ |
 | 値を返す加減算・スカラー演算・単項演算・`zero`・`transposed` | 戻り値に $O(C)$ |
-| 行列積 | 戻り値に $O(\texttt{MAX_ROW}\cdot \texttt{RHS_MAX_COL})$ |
+| 行列積 | 戻り値に $O(\texttt{MAX_ROW}\cdot \texttt{RHS_MAX_COL})$。`Modint` のブロック処理は右辺の列数に比例する作業領域を使う |
 | `pow_entry_bmbm` | $O(n+d)$ |
 
 ## 注意点

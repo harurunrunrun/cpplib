@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "modint_product.hpp"
+
 template<class T, int MAX_ROW = -1, int MAX_COL = -1>
 struct Matrix{
     static_assert(MAX_ROW >= -1);
@@ -386,6 +388,16 @@ public:
         Matrix<T, MAX_ROW, RHS_MAX_COL> res(_rows, rhs.cols());
         const int rhs_cols = rhs._cols;
         if(_rows == 0 || _cols == 0 || rhs_cols == 0) return res;
+        constexpr int modulus = matrix_detail::modint_modulus<T>::value;
+        if constexpr(modulus != 0){
+            if(matrix_detail::use_modint_product(_rows, _cols, rhs_cols)){
+                matrix_detail::multiply_modint<modulus>(
+                    data.data(), stride(), rhs.data.data(), rhs.stride(),
+                    res.data.data(), res.stride(), _rows, _cols, rhs_cols
+                );
+                return res;
+            }
+        }
         if constexpr(std::is_same_v<T, bool>){
             for(int i = 0; i < _rows; i++){
                 for(int k = 0; k < _cols; k++){

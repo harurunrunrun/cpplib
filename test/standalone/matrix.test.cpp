@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include "../../src/structure/matrix/matrix.hpp"
+#include "../../src/structure/matrix/modint_product.hpp"
 #include "../../src/structure/modint/modint.hpp"
 
 
@@ -33,6 +34,21 @@ Matrix<T, N, N> matrix_pow(Matrix<T, N, N> base, long long exponent){
 }
 
 int main(){
+    {
+        using mint = Modint<2147483647>;
+        Matrix<mint, 24, 48> left(17, 41);
+        Matrix<mint, -1, 21> right(41, 17);
+        for(int i = 0; i < left.rows(); ++i){
+            for(int j = 0; j < left.cols(); ++j) left(i, j) = mint(-1);
+        }
+        for(int i = 0; i < right.rows(); ++i){
+            for(int j = 1; j < right.cols(); ++j) right(i, j) = mint(-1);
+        }
+        const auto product = left * right;
+        for(int i = 0; i < product.rows(); ++i){
+            for(int j = 0; j < product.cols(); ++j) assert(product(i, j) == mint(j == 0 ? 0 : 41));
+        }
+    }
     {
         Matrix<bool> matrix(std::vector<std::vector<bool>>{{true, false}, {false, true}});
         static_assert(std::is_same_v<decltype(matrix(0, 0)), bool&>);
