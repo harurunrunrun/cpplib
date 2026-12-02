@@ -3,7 +3,7 @@ title: Strongly Connected Components (強連結成分分解) [GRL_3_C] [scc]
 documentation_of: ../../../../../src/algorithm/graph/connectivity/strongly_connected/strongly_connected_components.hpp
 ---
 
-有向グラフの強連結成分分解を Kosaraju 法で行う。逆グラフは1本の辺配列と、各頂点の範囲を示すオフセットで保持する。
+有向グラフの強連結成分分解を、明示的なスタックを使う Kosaraju 法で行う。最初の探索で自己ループ以外の閉路が検出された場合は、逆グラフを1本の辺配列と各頂点のオフセットで保持する。
 
 ## 関数
 
@@ -37,11 +37,11 @@ bool same_component(int first, int second) const;
 
 ## 空間計算量
 
-- 戻り値と逆グラフを含めて $O(N + M)$
+- 戻り値と逆グラフを含めて $O(N + M)$。自己ループを除いて閉路がない場合は $O(N)$。
 - `StronglyConnectedComponentsResult::same_component`: 追加領域 $O(1)$
 
 ## 注意点
 
 - 各辺の行き先は $[0, N)$ でなければならない。違反時は `std::runtime_error` を送出する。記載した計算量には引数の検査と戻り値の構築を含む。
 - `same_component` は、`id` の範囲外の頂点に対して `std::runtime_error` を送出する。
-- DFS は再帰で実装されており、再帰の深さは最大 $N$ になる。深いグラフでは `iterative_strongly_connected_components` を使う。
+- 頂点数が `int` の最大値を超える場合は `std::length_error` を送出する。
