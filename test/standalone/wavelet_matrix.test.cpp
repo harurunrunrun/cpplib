@@ -31,6 +31,37 @@ void check_narrow_bit_width(){
     assert(fixed.rank(11u, 0, 6) == 0);
 }
 
+void check_common_prefix(){
+    std::vector<int> values(130, -7);
+    values[64] = values[129] = -5;
+    const WaveletMatrix<int, 192> matrix(values);
+    assert(matrix.access(64) == -5);
+    assert(matrix.rank(-7, 63, 66) == 2);
+    assert(matrix.rank(-9, 130) == 0);
+    assert(matrix.range_freq(0, 130, -9) == 0);
+    assert(matrix.range_freq(0, 130, -5) == 128);
+    assert(matrix.range_freq(0, 130, 0) == 130);
+    assert(matrix.kth_smallest(0, 130, 127) == -7);
+    assert(matrix.kth_largest(0, 130, 0) == -5);
+    assert(matrix.select(-5, 0) == 64);
+    assert(matrix.select(-5, 1) == 129);
+    assert(matrix.select(-5, 2) == 130);
+    assert(matrix.select(-7, 64) == 65);
+
+    const WaveletMatrix<int> constant(std::vector<int>(65, -5));
+    assert(constant.access(0) == -5);
+    assert(constant.rank(-5, 15, 65) == 50);
+    assert(constant.select(-5, 64) == 64);
+    assert(constant.select(-4, 0) == 65);
+    assert(constant.kth_smallest(0, 65, 0) == -5);
+    assert(constant.range_freq(0, 65, -5) == 0);
+    assert(constant.range_freq(0, 65, -4) == 65);
+
+    const WaveletMatrix<int, 0> empty(std::vector<int>{});
+    assert(empty.select(0, 0) == 0);
+    assert(empty.rank(0, 0) == 0);
+}
+
 int main(){
     int input_n, q;
     if(std::cin >> input_n >> q){
@@ -80,6 +111,7 @@ int main(){
     }
 
     check_narrow_bit_width();
+    check_common_prefix();
     constexpr int n = 173;
     std::mt19937 rng(918273);
     std::vector<int> values(n);

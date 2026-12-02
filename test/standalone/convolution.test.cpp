@@ -81,6 +81,12 @@ void test_ntt(){
             assert_equal(convolution_ntt(a, b), naive_convolution(a, b));
         }
     }
+    for(int n: {32, 33}){
+        a.assign(n, 998244352);
+        b.assign(65, 998244351);
+        assert_equal(convolution_ntt(a, b), naive_convolution(a, b));
+        assert_equal(fast_convolution_ntt(a, b), naive_convolution(a, b));
+    }
 }
 
 void test_arbitrary_mod(){
@@ -96,6 +102,10 @@ void test_arbitrary_mod(){
             }
             assert_equal(arbitrary_mod_convolution(a, b), naive_convolution(a, b));
         }
+    }
+    for(int n: {32, 33}){
+        const std::vector<mint> a(n, 1000000006), b(65, 1000000005);
+        assert_equal(arbitrary_mod_convolution(a, b), naive_convolution(a, b));
     }
 }
 
@@ -120,6 +130,13 @@ void test_exceptions(){
     try{
         std::vector<mint> a = {1, 2, 3};
         number_theoretic_transform(a);
+    }catch(const std::runtime_error&){
+        thrown = true;
+    }
+    assert(thrown);
+    thrown = false;
+    try{
+        convolution_ntt(std::vector<Modint<17>>(1, 1), std::vector<Modint<17>>(17, 1));
     }catch(const std::runtime_error&){
         thrown = true;
     }

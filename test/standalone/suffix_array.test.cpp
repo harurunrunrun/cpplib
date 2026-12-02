@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -77,6 +78,24 @@ int main(){
         const auto expected = naive_suffix_array(bytes);
         assert(suffix_array(bytes) == expected);
         assert(lcp_array(bytes) == naive_lcp_array(bytes, expected));
+    }
+
+    {
+        std::string text;
+        for(int i = 0; i < 9; ++i) text += "banana";
+        const auto expected = naive_suffix_array(text);
+        std::vector<short> narrow;
+        std::vector<long long> wide;
+        std::vector<std::string> tokens;
+        for(char c: text){
+            narrow.push_back(c == 'a' ? -3 : c == 'b' ? 0 : 5);
+            wide.push_back(c == 'a' ? std::numeric_limits<long long>::min()
+                : c == 'b' ? 0 : std::numeric_limits<long long>::max());
+            tokens.emplace_back(2, c);
+        }
+        assert(suffix_array(narrow) == expected);
+        assert(suffix_array(wide) == expected);
+        assert(suffix_array(tokens) == expected);
     }
 
     std::mt19937 rng(20260720);

@@ -74,6 +74,17 @@ struct FenwickTree{
         if(k < 0 || _n <= k) [[unlikely]] {
             throw std::runtime_error("library assertion fault: range violation (get).");
         }
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            using Unsigned = std::make_unsigned_t<T>;
+            const int end = k + 1;
+            const int block_begin = end - (end & -end);
+            // Subtract the earlier parts of the node's interval using unsigned arithmetic.
+            Unsigned value = static_cast<Unsigned>(data[end]);
+            for(int i = k; i > block_begin; i -= i & -i){
+                value -= static_cast<Unsigned>(data[i]);
+            }
+            return static_cast<T>(value);
+        }
         return sum(k, k + 1);
     }
 

@@ -2,14 +2,17 @@
 #define CPPLIB_SRC_STRUCTURE_WAVELET_MATRIX_STATIC_WAVELET_MATRIX_HPP_INCLUDED
 
 #include <array>
-#include "../../array/static_or_vector.hpp"
+#include <bit>
 #include <cstddef>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
+
+#include "../../array/static_or_vector.hpp"
 #include "fully_indexable_dictionary.hpp"
 
 template<
@@ -27,22 +30,18 @@ struct WaveletMatrix{
 
 private:
     struct State{
-        std::array<FullyIndexableDictionary<MAX_SIZE>, BIT_WIDTH> matrix;
         std::array<int, BIT_WIDTH> middle{};
-        cpplib_detail::StaticOrVector<U, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> current{};
-        cpplib_detail::StaticOrVector<U, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> next{};
+        std::array<std::optional<FullyIndexableDictionary<MAX_SIZE>>, BIT_WIDTH> matrix;
 
-        explicit State(int n){
-            current.resize(static_cast<std::size_t>(n));
-            next.resize(static_cast<std::size_t>(n));
-
-            for(auto& dictionary: matrix){
-                dictionary = FullyIndexableDictionary<MAX_SIZE>(n);
-            }
+        State(int n, int bit_count){
+            for(int bit = 0; bit < bit_count; ++bit) matrix[bit].emplace(n);
         }
     };
 
     int _n = 0;
+    int bit_count = 0;
+    U prefix_mask = 0;
+    U prefix = 0;
     std::unique_ptr<State> state;
 
     static constexpr U sign_mask = std::is_signed_v<T>
@@ -55,19 +54,18 @@ private:
     }
 
     int count_less_encoded(int l, int r, U upper) const{
-        if constexpr(BIT_WIDTH < digits){
-            if((upper >> BIT_WIDTH) != 0) return r - l;
-        }
+        const U upper_prefix = upper & prefix_mask;
+        if(upper_prefix != prefix) return upper_prefix > prefix ? r - l : 0;
+
         int result = 0;
-        for(int level = 0; level < BIT_WIDTH; level++){
-            int bit_index = BIT_WIDTH - 1 - level;
-            bool value = (upper >> bit_index) & 1;
-            int left_l = state->matrix[level].rank(false, l);
-            int left_r = state->matrix[level].rank(false, r);
-            if(value){
+        for(int bit = bit_count - 1; bit >= 0 && l != r; --bit){
+            const auto& dictionary = *state->matrix[bit];
+            const int left_l = dictionary.rank(false, l);
+            const int left_r = dictionary.rank(false, r);
+            if((upper >> bit) & 1){
                 result += left_r - left_l;
-                l = state->middle[level] + state->matrix[level].rank(true, l);
-                r = state->middle[level] + state->matrix[level].rank(true, r);
+                l = state->middle[bit] + (l - left_l);
+                r = state->middle[bit] + (r - left_r);
             }else{
                 l = left_l;
                 r = left_r;
@@ -76,39 +74,66 @@ private:
         return result;
     }
 
+    std::pair<int, int> rank_range(U key, int l, int r) const{
+        if((key & prefix_mask) != prefix) return {0, 0};
+        for(int bit = bit_count - 1; bit >= 0 && l != r; --bit){
+            const bool value = (key >> bit) & 1;
+            const int offset = value ? state->middle[bit] : 0;
+            const auto& dictionary = *state->matrix[bit];
+            l = offset + dictionary.rank(value, l);
+            r = offset + dictionary.rank(value, r);
+        }
+        return {l, r};
+    }
+
 public:
     explicit WaveletMatrix(const std::vector<T>& values):
-        _n(cpplib_detail::checked_int_size(values.size())), state(nullptr){
+        _n(cpplib_detail::checked_int_size(values.size())){
         if(values.size() > static_cast<std::size_t>(MAX_SIZE))[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (constructor).");
         }
-        state = std::make_unique<State>(_n);
-        for(int k = 0; k < _n; k++){
-            U value = encode(values[static_cast<std::size_t>(k)]);
+        const U first = values.empty() ? U{0} : encode(values.front());
+        U differing_bits = 0;
+        std::vector<U> current;
+        current.reserve(values.size());
+        for(T input: values){
+            const U value = encode(input);
             if constexpr(BIT_WIDTH < digits){
                 if((value >> BIT_WIDTH) != 0)[[unlikely]]{
                     throw std::runtime_error("library assertion fault: bit width violation (constructor).");
                 }
             }
-            state->current[k] = value;
+            differing_bits |= value ^ first;
+            current.push_back(value);
         }
-        for(int level = 0; level < BIT_WIDTH; level++){
-            int bit_index = BIT_WIDTH - 1 - level;
+
+        bit_count = std::bit_width(differing_bits);
+        if(bit_count < digits){
+            prefix_mask = static_cast<U>(std::numeric_limits<U>::max() << bit_count);
+        }
+        prefix = first & prefix_mask;
+        if(bit_count == 0) return;
+
+        state = std::make_unique<State>(_n, bit_count);
+        std::vector<U> next(values.size());
+        for(int bit = bit_count - 1; bit >= 0; --bit){
+            auto& dictionary = *state->matrix[bit];
             for(int k = 0; k < _n; k++){
-                if((state->current[k] >> bit_index) & 1) state->matrix[level].set(k);
+                if((current[k] >> bit) & 1) dictionary.set(k);
             }
-            state->matrix[level].build();
-            int zero = state->matrix[level].rank(false, _n);
-            state->middle[level] = zero;
-            int left = 0, right = zero;
+            dictionary.build();
+            state->middle[bit] = dictionary.rank(false, _n);
+            if(bit == 0) break;
+
+            int left = 0, right = state->middle[bit];
             for(int k = 0; k < _n; k++){
-                if((state->current[k] >> bit_index) & 1){
-                    state->next[right++] = state->current[k];
+                if((current[k] >> bit) & 1){
+                    next[right++] = current[k];
                 }else{
-                    state->next[left++] = state->current[k];
+                    next[left++] = current[k];
                 }
             }
-            for(int k = 0; k < _n; k++) state->current[k] = state->next[k];
+            current.swap(next);
         }
     }
 
@@ -129,15 +154,12 @@ public:
         if(k < 0 || _n <= k)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (access).");
         }
-        U value = 0;
-        for(int level = 0; level < BIT_WIDTH; level++){
-            bool bit = state->matrix[level][k];
-            if(bit){
-                value |= U{1} << (BIT_WIDTH - 1 - level);
-                k = state->middle[level] + state->matrix[level].rank(true, k);
-            }else{
-                k = state->matrix[level].rank(false, k);
-            }
+        U value = prefix;
+        for(int bit = bit_count - 1; bit >= 0; --bit){
+            const auto& dictionary = *state->matrix[bit];
+            const bool one = dictionary[k];
+            if(one) value |= U{1} << bit;
+            k = (one ? state->middle[bit] : 0) + dictionary.rank(one, k);
         }
         return decode(value);
     }
@@ -146,35 +168,26 @@ public:
     int rank(T value, int r) const{ return rank(value, 0, r); }
     int rank(T value, int l, int r) const{
         check_range(l, r, "library assertion fault: range violation (rank).");
-        U key = encode(value);
-        if constexpr(BIT_WIDTH < digits){
-            if((key >> BIT_WIDTH) != 0) return 0;
-        }
-        for(int level = 0; level < BIT_WIDTH; level++){
-            bool bit = (key >> (BIT_WIDTH - 1 - level)) & 1;
-            if(bit){
-                l = state->middle[level] + state->matrix[level].rank(true, l);
-                r = state->middle[level] + state->matrix[level].rank(true, r);
-            }else{
-                l = state->matrix[level].rank(false, l);
-                r = state->matrix[level].rank(false, r);
-            }
-        }
-        return r - l;
+        const auto [first, last] = rank_range(encode(value), l, r);
+        return last - first;
     }
 
     int select(T value, int k) const{
         if(k < 0)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (select).");
         }
-        if(rank(value, _n) <= k) return _n;
-        int low = 0, high = _n;
-        while(low < high){
-            int mid = low + (high - low) / 2;
-            if(rank(value, mid + 1) <= k) low = mid + 1;
-            else high = mid;
+        const U key = encode(value);
+        const auto [first, last] = rank_range(key, 0, _n);
+        if(last - first <= k) return _n;
+
+        int position = first + k;
+        // Invert each stable partition, from the lowest bit back to the highest.
+        for(int bit = 0; bit < bit_count; ++bit){
+            const bool one = (key >> bit) & 1;
+            if(one) position -= state->middle[bit];
+            position = state->matrix[bit]->select(one, position);
         }
-        return low;
+        return position;
     }
 
     T kth_smallest(int l, int r, int k) const{
@@ -182,19 +195,20 @@ public:
         if(k < 0 || r - l <= k)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (kth_smallest).");
         }
-        U value = 0;
-        for(int level = 0; level < BIT_WIDTH; level++){
-            int left_l = state->matrix[level].rank(false, l);
-            int left_r = state->matrix[level].rank(false, r);
-            int zero = left_r - left_l;
+        U value = prefix;
+        for(int bit = bit_count - 1; bit >= 0; --bit){
+            const auto& dictionary = *state->matrix[bit];
+            const int left_l = dictionary.rank(false, l);
+            const int left_r = dictionary.rank(false, r);
+            const int zero = left_r - left_l;
             if(k < zero){
                 l = left_l;
                 r = left_r;
             }else{
-                value |= U{1} << (BIT_WIDTH - 1 - level);
+                value |= U{1} << bit;
                 k -= zero;
-                l = state->middle[level] + state->matrix[level].rank(true, l);
-                r = state->middle[level] + state->matrix[level].rank(true, r);
+                l = state->middle[bit] + (l - left_l);
+                r = state->middle[bit] + (r - left_r);
             }
         }
         return decode(value);

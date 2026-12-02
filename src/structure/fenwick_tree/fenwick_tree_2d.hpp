@@ -99,6 +99,24 @@ struct FenwickTree2D{
         if(y < 0 || _h <= y || x < 0 || _w <= x) [[unlikely]] {
             throw std::runtime_error("library assertion fault: range violation (get).");
         }
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            using Unsigned = std::make_unsigned_t<T>;
+            const int row_end = y + 1, column_end = x + 1;
+            const int row_begin = row_end - (row_end & -row_end);
+            const int column_begin = column_end - (column_end & -column_end);
+            const auto column_value = [&](int row){
+                Unsigned value = static_cast<Unsigned>(data[index(row, column_end)]);
+                for(int column = x; column > column_begin; column -= column & -column){
+                    value -= static_cast<Unsigned>(data[index(row, column)]);
+                }
+                return value;
+            };
+            Unsigned value = column_value(row_end);
+            for(int row = y; row > row_begin; row -= row & -row){
+                value -= column_value(row);
+            }
+            return static_cast<T>(value);
+        }
         return sum(y, x, y + 1, x + 1);
     }
 

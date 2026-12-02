@@ -38,6 +38,13 @@ public:
         value_(modulus == 0 ? 0 : value % modulus),
         modulus_(modulus){}
 
+    static ModularValue from_reduced(std::uint64_t value, std::uint64_t modulus){
+        ModularValue result;
+        result.value_ = value;
+        result.modulus_ = modulus;
+        return result;
+    }
+
     [[nodiscard]] std::uint64_t value() const{
         return value_;
     }
@@ -49,10 +56,7 @@ public:
         const std::uint64_t modulus = common_modulus(left, right);
         if(modulus == 0) return {};
         const std::uint64_t sum = left.value_ + right.value_;
-        return {
-            sum >= modulus ? sum - modulus : sum,
-            modulus,
-        };
+        return from_reduced(sum >= modulus ? sum - modulus : sum, modulus);
     }
 
     friend ModularValue operator-(
@@ -61,12 +65,12 @@ public:
     ){
         const std::uint64_t modulus = common_modulus(left, right);
         if(modulus == 0) return {};
-        return {
+        return from_reduced(
             left.value_ >= right.value_
                 ? left.value_ - right.value_
                 : modulus - (right.value_ - left.value_),
-            modulus,
-        };
+            modulus
+        );
     }
 
     friend ModularValue operator*(
@@ -75,12 +79,12 @@ public:
     ){
         const std::uint64_t modulus = common_modulus(left, right);
         if(modulus == 0) return {};
+        if(modulus <= (std::uint64_t{1} << 32)){
+            return from_reduced(left.value_ * right.value_ % modulus, modulus);
+        }
         const auto product =
             static_cast<unsigned __int128>(left.value_) * right.value_;
-        return {
-            static_cast<std::uint64_t>(product % modulus),
-            modulus,
-        };
+        return from_reduced(static_cast<std::uint64_t>(product % modulus), modulus);
     }
 
     ModularValue& operator+=(const ModularValue& other){
@@ -122,7 +126,9 @@ inline std::vector<ModularValue> encode(
     const std::int64_t signed_modulus =
         static_cast<std::int64_t>(modulus);
     for(const std::int64_t value: values){
-        result.emplace_back(normalize(value, signed_modulus), modulus);
+        result.push_back(ModularValue::from_reduced(
+            normalize(value, signed_modulus), modulus
+        ));
     }
     return result;
 }

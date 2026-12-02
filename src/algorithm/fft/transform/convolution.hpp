@@ -1,6 +1,8 @@
 #ifndef CPPLIB_SRC_ALGORITHM_FFT_TRANSFORM_CONVOLUTION_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_FFT_TRANSFORM_CONVOLUTION_HPP_INCLUDED
 
+#include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -9,6 +11,22 @@
 #include "../../../structure/modint/modint.hpp"
 
 namespace convolution_internal{
+
+inline constexpr std::size_t direct_convolution_threshold = 32;
+
+template<int MOD>
+std::vector<Modint<MOD>> direct_convolution(
+    const std::vector<Modint<MOD>>& a,
+    const std::vector<Modint<MOD>>& b
+){
+    std::vector<Modint<MOD>> result(a.size() + b.size() - 1);
+    for(std::size_t i = 0; i < a.size(); ++i){
+        for(std::size_t j = 0; j < b.size(); ++j){
+            result[i + j] += a[i] * b[j];
+        }
+    }
+    return result;
+}
 
 inline bool is_power_of_two(std::size_t n){
     return n > 0 && (n & (n - 1)) == 0;
@@ -144,20 +162,20 @@ std::vector<Modint<MOD>> convolution_ntt(std::vector<Modint<MOD>> a, std::vector
     if(a.empty() || b.empty()){
         return {};
     }
-    const int need = (int)a.size() + (int)b.size() - 1;
-    int n = 1;
-    while(n < need){
-        n <<= 1;
-    }
-    if((MOD - 1) % n != 0)[[unlikely]]{
+    const std::size_t need = a.size() + b.size() - 1;
+    const std::size_t n = need <= static_cast<std::size_t>(MOD - 1) ? std::bit_ceil(need) : 0;
+    if(n == 0 || (MOD - 1) % n != 0)[[unlikely]]{
         throw std::runtime_error("library assertion fault: transform size is too large (convolution_ntt).");
+    }
+    if(std::min(a.size(), b.size()) <= convolution_internal::direct_convolution_threshold){
+        return convolution_internal::direct_convolution(a, b);
     }
 
     a.resize(n);
     b.resize(n);
     number_theoretic_transform(a);
     number_theoretic_transform(b);
-    for(int i = 0; i < n; i++){
+    for(std::size_t i = 0; i < n; i++){
         a[i] *= b[i];
     }
     number_theoretic_transform(a, true);
@@ -177,6 +195,13 @@ std::vector<Modint<MOD>> arbitrary_mod_convolution(const std::vector<Modint<MOD>
         constexpr int M1 = 754974721;
         constexpr int M2 = 167772161;
         constexpr int M3 = 469762049;
+        constexpr std::size_t max_transform_length =
+            std::size_t{1} << std::countr_zero(static_cast<unsigned>(M2 - 1));
+        if(std::min(a.size(), b.size()) <= convolution_internal::direct_convolution_threshold &&
+           a.size() + b.size() - 1 <= max_transform_length){
+            return convolution_internal::direct_convolution(a, b);
+        }
+
         using mint1 = Modint<M1>;
         using mint2 = Modint<M2>;
         using mint3 = Modint<M3>;
