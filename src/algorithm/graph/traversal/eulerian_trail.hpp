@@ -2,6 +2,9 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_TRAVERSAL_EULERIAN_TRAIL_HPP_INCLUDED
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -14,50 +17,59 @@ struct EulerianTrailResult{
 
 namespace eulerian_trail_internal{
 
-inline std::optional<EulerianTrailResult> hierholzer(
-    const std::vector<std::vector<std::pair<int, int>>>& graph,
-    int edge_count,
+inline EulerianTrailResult empty_trail(int n, int start){
+    EulerianTrailResult result;
+    if(n != 0) result.vertices.push_back(std::max(start, 0));
+    return result;
+}
+
+template<bool Directed>
+std::optional<EulerianTrailResult> hierholzer(
+    const std::vector<std::pair<int, int>>& edges,
+    std::vector<std::uint32_t> cursor,
     int start
 ){
-    if(edge_count == 0){
-        EulerianTrailResult result;
-        if(start != -1) result.vertices.push_back(start);
-        return result;
+    const int count = static_cast<int>(edges.size());
+    // With at most INT_MAX edges, even both incidences fit in uint32_t.
+    std::vector<std::uint32_t> offset(cursor.size() + 1);
+    std::partial_sum(cursor.begin(), cursor.end(), offset.begin() + 1);
+    std::vector<std::pair<int, int>> adjacent(offset.back());
+    std::copy_n(offset.begin(), cursor.size(), cursor.begin());
+    for(int id = 0; id < count; ++id){
+        const auto [from, to] = edges[id];
+        adjacent[cursor[from]++] = {to, id};
+        if constexpr(!Directed) adjacent[cursor[to]++] = {from, id};
     }
-    if(start == -1) return std::nullopt;
+    std::copy_n(offset.begin(), cursor.size(), cursor.begin());
 
-    std::vector<int> cursor(graph.size(), 0);
-    std::vector<char> used(static_cast<std::size_t>(edge_count), 0);
+    std::vector<char> used;
+    if constexpr(!Directed) used.resize(edges.size());
     std::vector<std::pair<int, int>> stack;
-    stack.reserve(static_cast<std::size_t>(edge_count) + 1);
+    stack.reserve(edges.size() + 1);
     stack.push_back({start, -1});
-    EulerianTrailResult result;
-    result.vertices.reserve(static_cast<std::size_t>(edge_count) + 1);
-    result.edges.reserve(static_cast<std::size_t>(edge_count));
-
+    EulerianTrailResult result{
+        std::vector<int>(edges.size() + 1),
+        std::vector<int>(edges.size())
+    };
+    std::size_t remaining = edges.size();
     while(!stack.empty()){
-        const int v = stack.back().first;
-        int& index = cursor[static_cast<std::size_t>(v)];
-        const auto& adjacency = graph[static_cast<std::size_t>(v)];
-        while(index < static_cast<int>(adjacency.size()) &&
-              used[static_cast<std::size_t>(adjacency[static_cast<std::size_t>(index)].second)]){
-            ++index;
+        const auto [vertex, incoming] = stack.back();
+        auto& next = cursor[vertex];
+        const auto end = offset[vertex + 1];
+        if constexpr(!Directed){
+            while(next < end && used[adjacent[next].second]) ++next;
         }
-        if(index == static_cast<int>(adjacency.size())){
-            const int incoming_edge = stack.back().second;
+        if(next == end){
+            result.vertices[remaining] = vertex;
+            if(incoming != -1) result.edges[--remaining] = incoming;
             stack.pop_back();
-            result.vertices.push_back(v);
-            if(incoming_edge != -1) result.edges.push_back(incoming_edge);
             continue;
         }
-        const auto [to, edge] = adjacency[static_cast<std::size_t>(index++)];
-        used[static_cast<std::size_t>(edge)] = 1;
-        stack.push_back({to, edge});
+        const auto& [to, id] = adjacent[next++];
+        if constexpr(!Directed) used[id] = 1;
+        stack.push_back({to, id});
     }
-
-    if(static_cast<int>(result.edges.size()) != edge_count) return std::nullopt;
-    std::reverse(result.vertices.begin(), result.vertices.end());
-    std::reverse(result.edges.begin(), result.edges.end());
+    if(remaining != 0) return std::nullopt;
     return result;
 }
 
@@ -71,9 +83,12 @@ inline std::optional<EulerianTrailResult> directed_eulerian_trail(
     if(n < 0 || start < -1 || n <= start)[[unlikely]]{
         throw std::runtime_error("library assertion fault: range violation (directed_eulerian_trail).");
     }
-    std::vector<std::vector<std::pair<int, int>>> graph(static_cast<std::size_t>(n));
-    std::vector<int> indegree(static_cast<std::size_t>(n), 0);
-    std::vector<int> outdegree(static_cast<std::size_t>(n), 0);
+    if(edges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+        throw std::length_error("Euler trail edge count exceeds int range");
+    }
+    if(edges.empty()) return eulerian_trail_internal::empty_trail(n, start);
+    std::vector<int> indegree(static_cast<std::size_t>(n));
+    std::vector<std::uint32_t> outdegree(static_cast<std::size_t>(n));
     for(const auto& [from, to]: edges){
         if(from < 0 || n <= from || to < 0 || n <= to)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (directed_eulerian_trail).");
@@ -81,20 +96,12 @@ inline std::optional<EulerianTrailResult> directed_eulerian_trail(
         ++outdegree[static_cast<std::size_t>(from)];
         ++indegree[static_cast<std::size_t>(to)];
     }
-    for(int v = 0; v < n; ++v){
-        graph[static_cast<std::size_t>(v)].reserve(
-            static_cast<std::size_t>(outdegree[static_cast<std::size_t>(v)])
-        );
-    }
-    for(int id = 0; id < static_cast<int>(edges.size()); ++id){
-        const auto [from, to] = edges[static_cast<std::size_t>(id)];
-        graph[static_cast<std::size_t>(from)].push_back({to, id});
-    }
-
     int degree_start = -1;
     int degree_end = -1;
+    int first_active = -1;
     for(int v = 0; v < n; ++v){
-        const int difference = outdegree[static_cast<std::size_t>(v)] -
+        if(first_active == -1 && outdegree[v] != 0) first_active = v;
+        const int difference = static_cast<int>(outdegree[v]) -
             indegree[static_cast<std::size_t>(v)];
         if(difference == 1){
             if(degree_start != -1) return std::nullopt;
@@ -107,25 +114,9 @@ inline std::optional<EulerianTrailResult> directed_eulerian_trail(
         }
     }
     if((degree_start == -1) != (degree_end == -1)) return std::nullopt;
-
-    int chosen_start = start;
-    if(chosen_start == -1){
-        chosen_start = degree_start;
-        if(chosen_start == -1){
-            for(int v = 0; v < n; ++v){
-                if(outdegree[static_cast<std::size_t>(v)] != 0){
-                    chosen_start = v;
-                    break;
-                }
-            }
-        }
-        if(chosen_start == -1 && n != 0) chosen_start = 0;
-    }else if(degree_start != -1 && chosen_start != degree_start){
-        return std::nullopt;
-    }
-    return eulerian_trail_internal::hierholzer(
-        graph, static_cast<int>(edges.size()), chosen_start
-    );
+    if(start == -1) start = degree_start == -1 ? first_active : degree_start;
+    if((degree_start != -1 && start != degree_start) || outdegree[start] == 0) return std::nullopt;
+    return eulerian_trail_internal::hierholzer<true>(edges, std::move(outdegree), start);
 }
 
 inline std::optional<EulerianTrailResult> undirected_eulerian_trail(
@@ -136,8 +127,11 @@ inline std::optional<EulerianTrailResult> undirected_eulerian_trail(
     if(n < 0 || start < -1 || n <= start)[[unlikely]]{
         throw std::runtime_error("library assertion fault: range violation (undirected_eulerian_trail).");
     }
-    std::vector<std::vector<std::pair<int, int>>> graph(static_cast<std::size_t>(n));
-    std::vector<int> degree(static_cast<std::size_t>(n), 0);
+    if(edges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+        throw std::length_error("Euler trail edge count exceeds int range");
+    }
+    if(edges.empty()) return eulerian_trail_internal::empty_trail(n, start);
+    std::vector<std::uint32_t> degree(static_cast<std::size_t>(n));
     for(const auto& [u, v]: edges){
         if(u < 0 || n <= u || v < 0 || n <= v)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (undirected_eulerian_trail).");
@@ -145,44 +139,19 @@ inline std::optional<EulerianTrailResult> undirected_eulerian_trail(
         ++degree[static_cast<std::size_t>(u)];
         ++degree[static_cast<std::size_t>(v)];
     }
-    for(int v = 0; v < n; ++v){
-        graph[static_cast<std::size_t>(v)].reserve(
-            static_cast<std::size_t>(degree[static_cast<std::size_t>(v)])
-        );
-    }
-    for(int id = 0; id < static_cast<int>(edges.size()); ++id){
-        const auto [u, v] = edges[static_cast<std::size_t>(id)];
-        graph[static_cast<std::size_t>(u)].push_back({v, id});
-        graph[static_cast<std::size_t>(v)].push_back({u, id});
-    }
-
     int first_odd = -1;
+    int first_active = -1;
     int odd_count = 0;
     for(int v = 0; v < n; ++v){
-        if((degree[static_cast<std::size_t>(v)] & 1) == 0) continue;
+        if(first_active == -1 && degree[v] != 0) first_active = v;
+        if((degree[v] & 1) == 0) continue;
         if(first_odd == -1) first_odd = v;
         ++odd_count;
     }
     if(odd_count != 0 && odd_count != 2) return std::nullopt;
-
-    int chosen_start = start;
-    if(chosen_start == -1){
-        chosen_start = first_odd;
-        if(chosen_start == -1){
-            for(int v = 0; v < n; ++v){
-                if(degree[static_cast<std::size_t>(v)] != 0){
-                    chosen_start = v;
-                    break;
-                }
-            }
-        }
-        if(chosen_start == -1 && n != 0) chosen_start = 0;
-    }else if(odd_count == 2 && (degree[static_cast<std::size_t>(chosen_start)] & 1) == 0){
-        return std::nullopt;
-    }
-    return eulerian_trail_internal::hierholzer(
-        graph, static_cast<int>(edges.size()), chosen_start
-    );
+    if(start == -1) start = first_odd == -1 ? first_active : first_odd;
+    if((odd_count == 2 && (degree[start] & 1) == 0) || degree[start] == 0) return std::nullopt;
+    return eulerian_trail_internal::hierholzer<false>(edges, std::move(degree), start);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_TRAVERSAL_EULERIAN_TRAIL_HPP_INCLUDED

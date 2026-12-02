@@ -3,7 +3,7 @@ title: Eulerian Trail (オイラー路) [eulerian_trail_directed] [eulerian_trai
 documentation_of: ../../../../src/algorithm/graph/traversal/eulerian_trail.hpp
 ---
 
-全辺をちょうど 1 回ずつ通るオイラー路を Hierholzer 法で求める。有向グラフ・無向グラフのどちらでも、多重辺と自己ループを扱える。
+全辺をちょうど 1 回ずつ通るオイラー路を Hierholzer 法で求める。有向グラフ・無向グラフのどちらでも、多重辺と自己ループを扱える。各頂点の隣接辺を連続した領域に保持し、入力順に走査する。
 
 ## 関数
 
