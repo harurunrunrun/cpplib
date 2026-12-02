@@ -32,6 +32,8 @@ template<int MOD>
 std::vector<Modint<MOD>> fps_inv(const std::vector<Modint<MOD>>& values, std::size_t size)
 ```
 
+対応する NTT 素数では、Newton 法の各段で既知の逆数の変換を再利用し、循環畳み込みで新たな高次係数を求める。短い入力からの逆数は係数の漸化式で求める。
+
 $f g \equiv 1 \pmod{x^N}$ を満たす $g$ を返す。$N \gt 0$ のとき定数項 `values[0]` は $0$ であってはならず、$0$（または `values` が空）なら `std::runtime_error` を送出する。Newton 法 $g \leftarrow g(2 - fg)$ で計算する。
 
 ## `fps_log`
