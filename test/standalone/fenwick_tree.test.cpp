@@ -3,6 +3,7 @@
 #include "../../src/structure/fenwick_tree/fenwick_tree_2d.hpp"
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <cassert>
 #include "../../src/structure/fenwick_tree/range_add_point_get.hpp"
 #include <stdexcept>
@@ -34,6 +35,17 @@ void test_empty(){
     assert(fw.size() == 0);
     assert(fw.empty());
     assert(fw.prefix_sum(0) == 0);
+}
+
+void test_unsigned_point_access(){
+    using Value = unsigned long long;
+    constexpr Value max = std::numeric_limits<Value>::max();
+    const std::vector<Value> values{max, 5, 9, 0, 1, max, 3, 7};
+    FenwickTree<Value> tree(values);
+    for(int i = 0; i < tree.size(); ++i) assert(tree.get(i) == values[i]);
+    tree.set(7, max);
+    assert(tree.get(7) == max);
+    assert(tree.get(6) == 3);
 }
 
 void test_exceptions(){
@@ -147,5 +159,6 @@ int main(){
 
     test_basic();
     test_empty();
+    test_unsigned_point_access();
     test_exceptions();
 }
