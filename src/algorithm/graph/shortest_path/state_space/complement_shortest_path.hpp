@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_COMPLEMENT_SHORTEST_PATH_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_COMPLEMENT_SHORTEST_PATH_HPP_INCLUDED
 
+#include <cstddef>
 #include <queue>
 #include <stdexcept>
 #include <vector>
@@ -36,32 +37,29 @@ inline ComplementShortestPathResult complement_shortest_path(
         if(v != source) remaining.push_back(v);
     }
 
-    std::vector<int> marked(static_cast<std::size_t>(n), 0);
-    int stamp = 0;
+    std::vector<int> marked(static_cast<std::size_t>(n), -1);
     std::queue<int> que;
     result.dist[static_cast<std::size_t>(source)] = 0;
     que.push(source);
 
-    while(!que.empty()){
+    while(!que.empty() && !remaining.empty()){
         int v = que.front();
         que.pop();
-        stamp++;
         for(int to: graph[static_cast<std::size_t>(v)]){
-            marked[static_cast<std::size_t>(to)] = stamp;
+            marked[static_cast<std::size_t>(to)] = v;
         }
 
-        std::vector<int> next_remaining;
-        next_remaining.reserve(remaining.size());
+        std::size_t kept = 0;
         for(int u: remaining){
-            if(marked[static_cast<std::size_t>(u)] == stamp){
-                next_remaining.push_back(u);
+            if(marked[static_cast<std::size_t>(u)] == v){
+                remaining[kept++] = u;
                 continue;
             }
             result.dist[static_cast<std::size_t>(u)] = result.dist[static_cast<std::size_t>(v)] + 1;
             result.parent[static_cast<std::size_t>(u)] = v;
             que.push(u);
         }
-        remaining.swap(next_remaining);
+        remaining.resize(kept);
     }
     return result;
 }

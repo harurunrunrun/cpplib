@@ -1,7 +1,7 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_CONNECTED_COMPONENTS_OF_COMPLEMENT_GRAPH_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_CONNECTED_COMPONENTS_OF_COMPLEMENT_GRAPH_HPP_INCLUDED
 
-#include <queue>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
@@ -31,37 +31,30 @@ inline ComplementConnectedComponentsResult connected_components_of_complement_gr
     remaining.reserve(static_cast<std::size_t>(n));
     for(int vertex = 0; vertex < n; ++vertex) remaining.push_back(vertex);
 
-    std::vector<int> marked(static_cast<std::size_t>(n), 0);
-    int stamp = 0;
-    std::queue<int> queue;
+    std::vector<int> marked(static_cast<std::size_t>(n), -1);
     while(!remaining.empty()){
         const int start = remaining.back();
         remaining.pop_back();
         const int component = static_cast<int>(result.groups.size());
-        result.groups.push_back({start});
+        auto& group = result.groups.emplace_back(1, start);
         result.component_id[static_cast<std::size_t>(start)] = component;
-        queue.push(start);
 
-        while(!queue.empty()){
-            const int vertex = queue.front();
-            queue.pop();
-            ++stamp;
+        for(std::size_t head = 0; head < group.size() && !remaining.empty(); ++head){
+            const int vertex = group[head];
             for(int to: graph[static_cast<std::size_t>(vertex)]){
-                marked[static_cast<std::size_t>(to)] = stamp;
+                marked[static_cast<std::size_t>(to)] = vertex;
             }
 
-            std::vector<int> next_remaining;
-            next_remaining.reserve(remaining.size());
+            std::size_t kept = 0;
             for(int candidate: remaining){
-                if(marked[static_cast<std::size_t>(candidate)] == stamp){
-                    next_remaining.push_back(candidate);
+                if(marked[static_cast<std::size_t>(candidate)] == vertex){
+                    remaining[kept++] = candidate;
                 }else{
                     result.component_id[static_cast<std::size_t>(candidate)] = component;
-                    result.groups.back().push_back(candidate);
-                    queue.push(candidate);
+                    group.push_back(candidate);
                 }
             }
-            remaining.swap(next_remaining);
+            remaining.resize(kept);
         }
     }
     return result;

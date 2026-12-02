@@ -23,7 +23,7 @@ long long complement_shortest_path_count(
 
 ## 時間計算量
 
-$N$ を `vertex_count`、$M$ を `excluded_edges` の要素数として $O(N + M\log(M + 1))$（除外辺の隣接リストのソートを含む）。
+$N$ を `vertex_count`、$M$ を `excluded_edges` の要素数として $O(N + M)$。各頂点について、前の層の除外端点を初めて見たときだけその本数を引く。
 
 ## 空間計算量
 

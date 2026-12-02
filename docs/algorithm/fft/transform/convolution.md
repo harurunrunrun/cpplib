@@ -24,7 +24,7 @@ $A$ を `a` の長さ、$B$ を `b` の長さ、$Z$ を $A + B - 1$ 以上の最
 | `convolution_ntt(a, b)` | $O(Z\log Z)$ | $O(Z)$ |
 | `arbitrary_mod_convolution(a, b)` | $O(Z\log Z)$ | $O(Z)$ |
 
-`arbitrary_mod_convolution` は、`MOD` が上記 3 素数または $998244353$ でなければ 3 回の畳み込みと CRT を行うが、漸近計算量は同じである。
+短い方の入力が 32 要素以下なら、積を直接加算する。この場合の時間計算量は $O(AB)$ で、変換長の上限は同じである。それ以外で `arbitrary_mod_convolution` の `MOD` が上記 3 素数または $998244353$ でなければ、3 回の畳み込みと CRT を行う。
 
 `MOD` の原始根が既知（$2, 167772161, 469762049, 754974721, 998244353$）でない場合、最初の変換時だけ `MOD - 1` の試し割りと原始根の探索を $O(\sqrt{\texttt{MOD}})$ 程度で行う。得た原始根はテンプレートの実体ごとに `static` 変数として保持し、2 回目以降は再計算しない。
 
@@ -32,5 +32,5 @@ $A$ を `a` の長さ、$B$ を `b` の長さ、$Z$ を $A + B - 1$ 以上の最
 
 - `number_theoretic_transform<MOD>(a, inverse)` は `a` をインプレースで変換する。長さは正の 2 の冪で、かつ `MOD - 1` を割り切る必要があり、満たさなければ `std::runtime_error` を送出する。`inverse == true` なら逆変換の後に長さの逆元を掛けて正規化する。
 - `convolution_ntt<MOD>(a, b)` は $c_k = \sum_{i+j=k} a_i b_j$（長さ $A + B - 1$）を返す。どちらかが空なら空列を返す。必要な変換長が `MOD - 1` を割り切らなければ `std::runtime_error` を送出する。
-- `arbitrary_mod_convolution<MOD>(a, b)` は同じ畳み込みを `Modint<MOD>` で返す。`MOD` が上記の NTT 向きの素数なら直接 `convolution_ntt` を呼び、それ以外では 3 つの法での結果を CRT で `MOD` に戻す。3 法の場合の変換長の上限は $167772161 - 1$ を割り切る $2^{25}$ である。
+- `arbitrary_mod_convolution<MOD>(a, b)` は同じ畳み込みを `Modint<MOD>` で返す。`MOD` が上記の NTT 向きの素数なら `convolution_ntt` を呼ぶ。それ以外で NTT を使う場合は、3 つの法での結果を CRT で `MOD` に戻す。このときの変換長の上限は $167772161 - 1$ を割り切る $2^{25}$ である。
 - `MOD` は変換に適した素数であることを前提とし、素数性は検査しない。
