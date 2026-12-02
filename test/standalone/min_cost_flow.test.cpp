@@ -129,6 +129,19 @@ void self_test(){
         assert(exhausted.flow == 0 && exhausted.cost == 0);
     }
     {
+        MinCostFlow<long long> graph(9);
+        graph.add_edge(5, 8, 2, 3);
+        graph.add_edge(8, 2, 2, -6);
+        graph.add_edge(2, 0, 2, 2);
+        graph.add_edge(5, 0, 1, 8);
+        graph.add_edge(6, 7, 1, -1);
+        graph.add_edge(7, 6, 1, 0);
+        const auto first = graph.min_cost_flow(5, 0, 1);
+        const auto second = graph.min_cost_flow(5, 0, 2);
+        assert(first.flow == 1 && first.cost == -1);
+        assert(second.flow == 2 && second.cost == 7);
+    }
+    {
         MinCostFlow<long long> graph(4);
         graph.add_edge(0, 1, 1, 0);
         graph.add_edge(1, 2, 1, -1);

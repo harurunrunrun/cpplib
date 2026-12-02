@@ -62,46 +62,56 @@ struct MinCostFlow{
     }
 
 private:
-    std::vector<T> initial_potentials(int source, T inf) const{
-        std::vector<T> distance(static_cast<std::size_t>(n), inf);
-        std::vector<char> reached(static_cast<std::size_t>(n), 0);
-        distance[static_cast<std::size_t>(source)] = T(0);
-        reached[static_cast<std::size_t>(source)] = 1;
-        for(int iteration = 0; iteration < n; ++iteration){
-            bool updated = false;
-            for(int vertex = 0; vertex < n; ++vertex){
-                if(!reached[static_cast<std::size_t>(vertex)]) continue;
-                for(const InternalEdge& edge:
-                    graph[static_cast<std::size_t>(vertex)]){
-                    if(edge.cap <= T(0)) continue;
-                    const T candidate =
-                        distance[static_cast<std::size_t>(vertex)] + edge.cost;
-                    if(reached[static_cast<std::size_t>(edge.to)]
-                        && !(candidate < distance[static_cast<std::size_t>(edge.to)])){
-                        continue;
-                    }
-                    distance[static_cast<std::size_t>(edge.to)] = candidate;
-                    reached[static_cast<std::size_t>(edge.to)] = 1;
-                    updated = true;
+    std::vector<T> initial_potentials(int source) const{
+        std::vector<T> distance(static_cast<std::size_t>(n), T(0));
+        std::vector<int> scheduled_at(static_cast<std::size_t>(n));
+        std::vector<int> active, next;
+        scheduled_at[static_cast<std::size_t>(source)] = -1;
+        const auto relax = [&](int vertex, int pass, auto&& schedule){
+            for(const InternalEdge& edge: graph[static_cast<std::size_t>(vertex)]){
+                if(edge.cap <= T(0)) continue;
+                const auto to = static_cast<std::size_t>(edge.to);
+                const T candidate = distance[static_cast<std::size_t>(vertex)] + edge.cost;
+                if(scheduled_at[to] != 0 && !(candidate < distance[to])) continue;
+                if(pass == n)[[unlikely]]{
+                    throw std::runtime_error(
+                        "library assertion fault: reachable negative cycle "
+                        "(MinCostFlow::min_cost_flow)."
+                    );
                 }
+                distance[to] = candidate;
+                if(scheduled_at[to] == 0) scheduled_at[to] = -1;
+                schedule(edge.to);
             }
-            if(!updated) break;
-            if(iteration + 1 == n)[[unlikely]]{
-                throw std::runtime_error(
-                    "library assertion fault: reachable negative cycle "
-                    "(MinCostFlow::min_cost_flow)."
-                );
+        };
+        const auto enqueue = [&](int vertex, int pass){
+            if(scheduled_at[static_cast<std::size_t>(vertex)] != pass){
+                scheduled_at[static_cast<std::size_t>(vertex)] = pass;
+                next.push_back(vertex);
             }
-        }
+        };
 
-        std::vector<T> potential(static_cast<std::size_t>(n), T(0));
-        for(int vertex = 0; vertex < n; ++vertex){
-            if(reached[static_cast<std::size_t>(vertex)]){
-                potential[static_cast<std::size_t>(vertex)] =
-                    distance[static_cast<std::size_t>(vertex)];
-            }
+        // A first sweep can propagate through edges already in vertex order.
+        const bool forward = source < n / 2;
+        const int step = forward ? 1 : -1;
+        const int end = forward ? n : -1;
+        for(int vertex = source; vertex != end; vertex += step){
+            if(scheduled_at[static_cast<std::size_t>(vertex)] == 0) continue;
+            relax(vertex, 1, [&](int to){
+                if(forward ? to <= vertex : to >= vertex) enqueue(to, 1);
+            });
         }
-        return potential;
+        active.swap(next);
+        // Subsequent passes scan only vertices with improved distances.
+        for(int pass = 2; !active.empty(); ++pass){
+            for(int vertex: active){
+                relax(vertex, pass, [&](int to){ enqueue(to, pass); });
+            }
+            if(next.empty()) break;
+            active.swap(next);
+            next.clear();
+        }
+        return distance;
     }
 
 public:
@@ -116,7 +126,7 @@ public:
         }
         MinCostFlowResult<T> result{T(0), T(0)};
         if(flow_limit == T(0)) return result;
-        std::vector<T> potential = initial_potentials(source, inf);
+        std::vector<T> potential = initial_potentials(source);
         std::vector<T> distance(static_cast<std::size_t>(n));
         std::vector<char> reached(static_cast<std::size_t>(n));
         std::vector<int> parent_vertex(static_cast<std::size_t>(n));
