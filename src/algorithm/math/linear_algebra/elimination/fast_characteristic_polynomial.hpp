@@ -2,9 +2,11 @@
 #define CPPLIB_SRC_ALGORITHM_MATH_LINEAR_ALGEBRA_ELIMINATION_FAST_CHARACTERISTIC_POLYNOMIAL_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -52,7 +54,7 @@ std::vector<T> right_solve_upper(
     }
     if(rows == 0 || size == 0) return right_hand_side;
     if(size <= 32){
-        std::vector<T> solution(right_hand_side);
+        std::array<T, 32> inverse_diagonal;
         for(std::size_t column = 0; column < size; ++column){
             const T diagonal = upper[column * size + column];
             if(diagonal == T{})[[unlikely]]{
@@ -61,13 +63,18 @@ std::vector<T> right_solve_upper(
                     "(fast_characteristic_polynomial)."
                 );
             }
-            for(std::size_t row = 0; row < rows; ++row){
-                T value = solution[row * size + column];
-                for(std::size_t previous = 0; previous < column; ++previous){
-                    value -= solution[row * size + previous] *
-                        upper[previous * size + column];
+            inverse_diagonal[column] = T(1) / diagonal;
+        }
+        std::vector<T> solution(right_hand_side);
+        for(std::size_t row = 0; row < rows; ++row){
+            auto* solved = solution.data() + row * size;
+            for(std::size_t column = 0; column < size; ++column){
+                const T value = solved[column] * inverse_diagonal[column];
+                solved[column] = value;
+                const auto* upper_row = upper.data() + column * size;
+                for(std::size_t next = column + 1; next < size; ++next){
+                    solved[next] -= value * upper_row[next];
                 }
-                solution[row * size + column] = value / diagonal;
             }
         }
         return solution;
@@ -136,6 +143,101 @@ std::vector<T> right_solve_upper(
 }
 
 template<class T>
+std::vector<T> left_solve_upper(
+    const std::vector<T>& upper,
+    std::size_t size,
+    const std::vector<T>& right_hand_side,
+    std::size_t right_columns
+){
+    if(upper.size() != checked_area(size, size) ||
+       right_hand_side.size() != checked_area(size, right_columns))[[unlikely]]{
+        throw std::logic_error(
+            "library assertion fault: internal shape violation "
+            "(fast_characteristic_polynomial)."
+        );
+    }
+    if(size == 0 || right_columns == 0) return right_hand_side;
+    if(size <= 32){
+        std::vector<T> solution(right_hand_side);
+        for(std::size_t row = size; row-- > 0;){
+            const T diagonal = upper[row * size + row];
+            if(diagonal == T{})[[unlikely]]{
+                throw std::logic_error(
+                    "library assertion fault: zero pivot "
+                    "(fast_characteristic_polynomial)."
+                );
+            }
+            auto* solved = solution.data() + row * right_columns;
+            for(std::size_t next = row + 1; next < size; ++next){
+                const T factor = upper[row * size + next];
+                const auto* next_row = solution.data() + next * right_columns;
+                for(std::size_t column = 0; column < right_columns; ++column){
+                    solved[column] -= factor * next_row[column];
+                }
+            }
+            const T inverse = T(1) / diagonal;
+            for(std::size_t column = 0; column < right_columns; ++column){
+                solved[column] = solved[column] * inverse;
+            }
+        }
+        return solution;
+    }
+
+    const std::size_t first_size = size / 2;
+    const std::size_t second_size = size - first_size;
+    std::vector<T> upper_first(checked_area(first_size, first_size));
+    std::vector<T> upper_cross(checked_area(first_size, second_size));
+    std::vector<T> upper_second(checked_area(second_size, second_size));
+    for(std::size_t row = 0; row < first_size; ++row){
+        for(std::size_t column = 0; column < first_size; ++column){
+            upper_first[row * first_size + column] =
+                upper[row * size + column];
+        }
+        for(std::size_t column = 0; column < second_size; ++column){
+            upper_cross[row * second_size + column] =
+                upper[row * size + first_size + column];
+        }
+    }
+    for(std::size_t row = 0; row < second_size; ++row){
+        for(std::size_t column = 0; column < second_size; ++column){
+            upper_second[row * second_size + column] = upper[
+                (first_size + row) * size + first_size + column
+            ];
+        }
+    }
+
+    std::vector<T> first_rhs(checked_area(first_size, right_columns));
+    std::vector<T> second_rhs(checked_area(second_size, right_columns));
+    std::copy_n(
+        right_hand_side.begin(), first_rhs.size(), first_rhs.begin()
+    );
+    std::copy_n(
+        right_hand_side.begin() + static_cast<std::ptrdiff_t>(first_rhs.size()),
+        second_rhs.size(), second_rhs.begin()
+    );
+    std::vector<T> second_solution = left_solve_upper(
+        upper_second, second_size, second_rhs, right_columns
+    );
+    const std::vector<T> contribution = fast_matrix_multiply(
+        upper_cross,
+        first_size,
+        second_size,
+        second_solution,
+        right_columns
+    );
+    for(std::size_t index = 0; index < first_rhs.size(); ++index){
+        first_rhs[index] -= contribution[index];
+    }
+    std::vector<T> first_solution = left_solve_upper(
+        upper_first, first_size, first_rhs, right_columns
+    );
+    first_solution.insert(
+        first_solution.end(), second_solution.begin(), second_solution.end()
+    );
+    return first_solution;
+}
+
+template<class T>
 row_echelon_result<T> ordered_row_echelon(
     const std::vector<T>& values,
     std::size_t rows,
@@ -173,7 +275,6 @@ row_echelon_result<T> ordered_row_echelon(
         result.pivot_rows.push_back(row_indices[0]);
         return result;
     }
-
     const std::size_t upper_rows = rows / 2;
     const std::size_t lower_rows = rows - upper_rows;
     std::vector<T> upper_values(upper_rows * columns);
@@ -288,7 +389,7 @@ row_echelon_result<T> ordered_row_echelon(
 }
 
 template<class T>
-std::vector<T> classical_inverse(
+std::optional<std::vector<T>> classical_inverse(
     const std::vector<T>& matrix,
     std::size_t size
 ){
@@ -305,14 +406,9 @@ std::vector<T> classical_inverse(
         while(pivot < size && augmented[pivot * stride + column] == T{}){
             ++pivot;
         }
-        if(pivot == size)[[unlikely]]{
-            throw std::logic_error(
-                "library assertion fault: singular Krylov basis "
-                "(fast_characteristic_polynomial)."
-            );
-        }
+        if(pivot == size) return std::nullopt;
         if(pivot != column){
-            for(std::size_t entry = 0; entry < stride; ++entry){
+            for(std::size_t entry = column; entry < stride; ++entry){
                 std::swap(
                     augmented[pivot * stride + entry],
                     augmented[column * stride + entry]
@@ -320,14 +416,14 @@ std::vector<T> classical_inverse(
             }
         }
         const T inverse = T(1) / augmented[column * stride + column];
-        for(std::size_t entry = 0; entry < stride; ++entry){
+        for(std::size_t entry = column; entry < stride; ++entry){
             augmented[column * stride + entry] *= inverse;
         }
         for(std::size_t row = 0; row < size; ++row){
             if(row == column) continue;
             const T factor = augmented[row * stride + column];
             if(factor == T{}) continue;
-            for(std::size_t entry = 0; entry < stride; ++entry){
+            for(std::size_t entry = column; entry < stride; ++entry){
                 augmented[row * stride + entry] -=
                     factor * augmented[column * stride + entry];
             }
@@ -344,7 +440,7 @@ std::vector<T> classical_inverse(
 }
 
 template<class T>
-std::vector<T> fast_inverse(
+std::optional<std::vector<T>> try_fast_inverse(
     const std::vector<T>& matrix,
     std::size_t size
 ){
@@ -354,7 +450,7 @@ std::vector<T> fast_inverse(
             "(fast_characteristic_polynomial)."
         );
     }
-    if(size == 0) return {};
+    if(size == 0) return std::vector<T>{};
     if(size <= 32) return classical_inverse(matrix, size);
 
     const std::size_t first_size = size / 2;
@@ -366,60 +462,32 @@ std::vector<T> fast_inverse(
     const row_echelon_result<T> profile = ordered_row_echelon(
         first_rows, first_size, size, row_indices
     );
-    if(profile.rank() != first_size)[[unlikely]]{
-        throw std::logic_error(
-            "library assertion fault: singular Krylov basis "
-            "(fast_characteristic_polynomial)."
-        );
-    }
+    if(profile.rank() != first_size) return std::nullopt;
 
-    std::vector<T> permuted(size * size);
-    for(std::size_t row = 0; row < size; ++row){
-        for(std::size_t column = 0; column < size; ++column){
-            permuted[row * size + column] = matrix[
-                row * size + profile.column_permutation[column]
-            ];
-        }
-    }
-    std::vector<T> first_first(first_size * first_size);
-    std::vector<T> first_second(first_size * second_size);
+    std::vector<T> upper_pivots(first_size * first_size);
+    std::vector<T> upper_tail(first_size * second_size);
     std::vector<T> second_first(second_size * first_size);
     std::vector<T> second_second(second_size * second_size);
     for(std::size_t row = 0; row < first_size; ++row){
-        for(std::size_t column = 0; column < first_size; ++column){
-            first_first[row * first_size + column] =
-                permuted[row * size + column];
-        }
-        for(std::size_t column = 0; column < second_size; ++column){
-            first_second[row * second_size + column] =
-                permuted[row * size + first_size + column];
-        }
+        const auto* source = profile.upper.data() + row * size;
+        std::copy_n(source, first_size, upper_pivots.data() + row * first_size);
+        std::copy_n(source + first_size, second_size, upper_tail.data() + row * second_size);
     }
     for(std::size_t row = 0; row < second_size; ++row){
         for(std::size_t column = 0; column < first_size; ++column){
             second_first[row * first_size + column] =
-                permuted[(first_size + row) * size + column];
+                matrix[(first_size + row) * size + profile.column_permutation[column]];
         }
         for(std::size_t column = 0; column < second_size; ++column){
             second_second[row * second_size + column] =
-                permuted[(first_size + row) * size + first_size + column];
+                matrix[(first_size + row) * size + profile.column_permutation[first_size + column]];
         }
     }
 
-    std::vector<T> inverse_first = fast_inverse(first_first, first_size);
-    const std::vector<T> x = fast_matrix_multiply(
-        inverse_first,
-        first_size,
-        first_size,
-        first_second,
-        second_size
-    );
-    const std::vector<T> y = fast_matrix_multiply(
-        second_first,
-        second_size,
-        first_size,
-        inverse_first,
-        first_size
+    // The same row operations were applied to both top blocks, so the
+    // triangular system has the same solution as A * x = B.
+    const std::vector<T> x = left_solve_upper(
+        upper_pivots, first_size, upper_tail, second_size
     );
     const std::vector<T> correction = fast_matrix_multiply(
         second_first,
@@ -431,8 +499,28 @@ std::vector<T> fast_inverse(
     for(std::size_t index = 0; index < second_second.size(); ++index){
         second_second[index] -= correction[index];
     }
-    const std::vector<T> inverse_second = fast_inverse(
+    const auto second_inverse = try_fast_inverse(
         second_second, second_size
+    );
+    if(!second_inverse) return std::nullopt;
+    const auto& inverse_second = *second_inverse;
+
+    std::vector<T> first_first(first_size * first_size);
+    for(std::size_t row = 0; row < first_size; ++row){
+        for(std::size_t column = 0; column < first_size; ++column){
+            first_first[row * first_size + column] =
+                matrix[row * size + profile.column_permutation[column]];
+        }
+    }
+    auto first_inverse = try_fast_inverse(first_first, first_size);
+    if(!first_inverse) return std::nullopt;
+    auto& inverse_first = *first_inverse;
+    const std::vector<T> y = fast_matrix_multiply(
+        second_first,
+        second_size,
+        first_size,
+        inverse_first,
+        first_size
     );
 
     std::vector<T> top_right = fast_matrix_multiply(
@@ -462,38 +550,33 @@ std::vector<T> fast_inverse(
         inverse_first[index] -= top_correction[index];
     }
 
-    std::vector<T> inverse_permuted(size * size);
+    std::vector<T> inverse(size * size);
     for(std::size_t row = 0; row < first_size; ++row){
-        for(std::size_t column = 0; column < first_size; ++column){
-            inverse_permuted[row * size + column] =
-                inverse_first[row * first_size + column];
-        }
-        for(std::size_t column = 0; column < second_size; ++column){
-            inverse_permuted[row * size + first_size + column] =
-                top_right[row * second_size + column];
-        }
+        auto* target = inverse.data() + profile.column_permutation[row] * size;
+        std::copy_n(inverse_first.data() + row * first_size, first_size, target);
+        std::copy_n(top_right.data() + row * second_size, second_size, target + first_size);
     }
     for(std::size_t row = 0; row < second_size; ++row){
-        for(std::size_t column = 0; column < first_size; ++column){
-            inverse_permuted[(first_size + row) * size + column] =
-                bottom_left[row * first_size + column];
-        }
-        for(std::size_t column = 0; column < second_size; ++column){
-            inverse_permuted[(first_size + row) * size + first_size + column] =
-                inverse_second[row * second_size + column];
-        }
-    }
-
-    std::vector<T> inverse(size * size);
-    for(std::size_t new_row = 0; new_row < size; ++new_row){
-        const std::size_t old_row = profile.column_permutation[new_row];
-        std::copy_n(
-            inverse_permuted.data() + new_row * size,
-            size,
-            inverse.data() + old_row * size
-        );
+        auto* target = inverse.data() + profile.column_permutation[first_size + row] * size;
+        std::copy_n(bottom_left.data() + row * first_size, first_size, target);
+        std::copy_n(inverse_second.data() + row * second_size, second_size, target + first_size);
     }
     return inverse;
+}
+
+template<class T>
+std::vector<T> fast_inverse(
+    const std::vector<T>& matrix,
+    std::size_t size
+){
+    auto inverse = try_fast_inverse(matrix, size);
+    if(!inverse)[[unlikely]]{
+        throw std::logic_error(
+            "library assertion fault: singular Krylov basis "
+            "(fast_characteristic_polynomial)."
+        );
+    }
+    return std::move(*inverse);
 }
 
 template<class T>
