@@ -5,9 +5,9 @@
 
 #include <array>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 template<int ALPHABET, int MAX_NODES = -1, char OFFSET = 'a'>
 struct AhoCorasick{
@@ -39,24 +39,27 @@ private:
         if(used == MAX_NODES || used == std::numeric_limits<int>::max())[[unlikely]]{
             throw std::runtime_error("library assertion fault: capacity exceeded (add).");
         }
-        nodes.ensure(static_cast<std::size_t>(used) + 1);
-        int v = used++;
-        nodes[v] = Node();
+        const int v = used;
+        if(static_cast<std::size_t>(v) == nodes.size()){
+            nodes.resize(static_cast<std::size_t>(v) + 1);
+        }else{
+            nodes[v] = Node();
+        }
         nodes[v].parent = parent;
+        ++used;
         return v;
     }
 
 public:
     AhoCorasick(){
         nodes.resize(1);
-        nodes[0] = Node();
     }
 
     int node_count() const{ return used; }
     bool is_built() const{ return built; }
 
     void clear(){
-        for(int v = 0; v < used; v++) nodes[v] = Node();
+        nodes[0] = Node();
         used = 1;
         built = false;
     }
@@ -77,27 +80,28 @@ public:
 
     void build(){
         if(built) return;
+        std::vector<int> order;
+        // Allocate the traversal before replacing trie edges with transitions.
+        order.reserve(static_cast<std::size_t>(used - 1));
         nodes[0].output_count = nodes[0].terminal_count;
-        std::queue<int> que;
         for(int c = 0; c < ALPHABET; c++){
             int to = nodes[0].next[c];
-            if(to != 0) que.push(to);
+            if(to != 0) order.push_back(to);
         }
-        while(!que.empty()){
-            int v = que.front();
-            que.pop();
-            const int failure = nodes[v].fail;
-            nodes[v].output_link_plus_one = nodes[failure].terminal_count > 0
-                ? failure + 1
-                : nodes[failure].output_link_plus_one;
-            nodes[v].output_count = nodes[v].terminal_count + nodes[nodes[v].fail].output_count;
+        for(std::size_t index = 0; index < order.size(); ++index){
+            auto& node = nodes[order[index]];
+            const auto& failure = nodes[node.fail];
+            node.output_link_plus_one = failure.terminal_count > 0
+                ? node.fail + 1 : failure.output_link_plus_one;
+            node.output_count = node.terminal_count + failure.output_count;
             for(int c = 0; c < ALPHABET; c++){
-                int to = nodes[v].next[c];
+                const int to = node.next[c];
+                const int fallback = failure.next[c];
                 if(to == 0){
-                    nodes[v].next[c] = nodes[nodes[v].fail].next[c];
+                    node.next[c] = fallback;
                 }else{
-                    nodes[to].fail = nodes[nodes[v].fail].next[c];
-                    que.push(to);
+                    nodes[to].fail = fallback;
+                    order.push_back(to);
                 }
             }
         }

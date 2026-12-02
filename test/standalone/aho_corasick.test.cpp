@@ -112,6 +112,22 @@ void test_state_api(){
     expect_aho_error([&]{ (void)capacity.add("b"); });
 }
 
+void test_dynamic_rebuild(){
+    AhoCorasick<3> ac;
+    ac.add("");
+    ac.add("ababab");
+    ac.build();
+    ac.clear();
+    assert(ac.add("c") == 1);
+    ac.build();
+    assert(ac.count_matches("abababccc") == 3);
+    ac.clear();
+    assert(ac.add("ccccccccc") == 9);
+    assert(ac.add("") == 0);
+    ac.build();
+    assert(ac.count_matches("ccccccccc") == 11);
+}
+
 std::string random_string(std::mt19937& rng, int max_len){
     int n = static_cast<int>(rng() % (max_len + 1));
     std::string s;
@@ -138,6 +154,7 @@ long long naive_count(const std::vector<std::string>& patterns, const std::strin
 
 int main(){
     test_state_api();
+    test_dynamic_rebuild();
     int pattern_count, query_count;
     if(std::cin >> pattern_count >> query_count){
         AhoCorasick<3, 4096> ac;
