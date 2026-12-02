@@ -17,6 +17,10 @@ namespace convolution_internal{
 inline constexpr std::size_t direct_convolution_threshold = 32;
 
 template<int MOD>
+inline constexpr bool native_ntt_modulus =
+    MOD == 167772161 || MOD == 469762049 || MOD == 754974721 || MOD == 998244353;
+
+template<int MOD>
 std::vector<Modint<MOD>> direct_convolution(
     const std::vector<Modint<MOD>>& a,
     const std::vector<Modint<MOD>>& b
@@ -230,7 +234,7 @@ std::vector<Modint<MOD>> arbitrary_mod_convolution(const std::vector<Modint<MOD>
         return {};
     }
 
-    if constexpr(MOD == 167772161 || MOD == 469762049 || MOD == 754974721 || MOD == 998244353){
+    if constexpr(convolution_internal::native_ntt_modulus<MOD>){
         return convolution_ntt<MOD>(a, b);
     }else{
         constexpr int M1 = 754974721;

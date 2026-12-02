@@ -8,10 +8,43 @@
 #include <vector>
 
 #include "../../src/algorithm/math/sequence/linear_recurrence.hpp"
+#include "../../src/algorithm/math/sequence/linear_recurrence_range.hpp"
 #include "../../src/algorithm/math/sequence/linear_recurrence_sum.hpp"
 #include "../../src/structure/modint/modint.hpp"
 
 using mint = Modint998244353;
+
+void test_ntt_recurrence(){
+    for(int degree: {63, 64, 65, 128, 129}){
+        std::vector<mint> initial(degree), coefficient(degree);
+        for(int i = 0; i < degree; ++i){
+            initial[i] = i * i - 3;
+            coefficient[i] = 2 * i - 1;
+        }
+        auto expected = initial;
+        while(expected.size() < static_cast<std::size_t>(2 * degree + 20)){
+            mint next;
+            for(int i = 0; i < degree; ++i){
+                next += expected[expected.size() - 1 - i] * coefficient[i];
+            }
+            expected.push_back(next);
+        }
+        for(int index: {0, 1, 4, degree / 2, degree, degree + 1, 2 * degree}){
+            assert(bostan_mori(initial, coefficient, index) == expected[index]);
+            const auto range = math::linear_recurrence_range(initial, coefficient, index, 20);
+            assert(range == std::vector<mint>(expected.begin() + index, expected.begin() + index + 20));
+        }
+
+        coefficient.assign(degree, mint(0));
+        coefficient.back() = mint(1);
+        constexpr auto index = UINT64_MAX;
+        assert(bostan_mori(initial, coefficient, index) == initial[index % degree]);
+        const auto range = math::linear_recurrence_range(initial, coefficient, index, 20);
+        for(std::size_t i = 0; i < range.size(); ++i){
+            assert(range[i] == initial[(index % degree + i) % degree]);
+        }
+    }
+}
 
 void self_test(){
     assert(math::linear_recurrence_prefix_sum<998244353>({0, 1}, {1, 1}, 0) == mint(0));
@@ -85,6 +118,7 @@ void self_test(){
 
 int main(){
     self_test();
+    test_ntt_recurrence();
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
 

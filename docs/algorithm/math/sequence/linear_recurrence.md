@@ -63,7 +63,7 @@ auto recurrence2 = berlekamp_massey<T, MAX_DEGREE>(pointer, n);
 auto value = bostan_mori(initial, coefficient, k);
 ```
 
-`std::vector<Modint<MOD>>` に対する高速版で、多項式乗算に `arbitrary_mod_convolution` を使う。`MOD` が $998244353$ などの NTT 向きの法なら NTT による畳み込みを直接使い、それ以外の法では 3 つの NTT 向き素数による畳み込みと中国剰余定理で計算する。
+`std::vector<Modint<MOD>>` に対する高速版。`MOD` が $998244353$ などの対応する NTT 向きの法で次数が十分大きい場合、$Q(-x)$ の評価値を $Q(x)$ の NTT から取り出し、係数の偶奇を周波数領域で抽出する。その他の場合は `arbitrary_mod_convolution` で多項式を乗算する。
 $M(d)$ を次数 $d$ の多項式乗算の時間とする。
 
 | 操作 | 時間計算量 | 空間計算量（追加領域） |

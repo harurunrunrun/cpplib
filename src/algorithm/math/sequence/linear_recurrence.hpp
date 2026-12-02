@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -11,7 +12,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "../../fft/transform/convolution.hpp"
+#include "../../fft/transform/montgomery_ntt.hpp"
 
 namespace linear_recurrence_internal{
 
@@ -104,6 +105,49 @@ T bostan_mori_fixed(
         index >>= 1;
     }
     return workspace->p[0];
+}
+
+template<int MOD>
+Modint<MOD> bostan_mori_native(
+    const std::vector<Modint<MOD>>& numerator,
+    const std::vector<Modint<MOD>>& denominator,
+    std::uint64_t index
+){
+    using Residue = montgomery_ntt_internal::Residue<MOD>;
+    const std::size_t length = std::bit_ceil(2 * denominator.size() - 1);
+    const std::size_t half = length / 2;
+    std::vector<Residue> p(length), q(length);
+    for(std::size_t i = 0; i < numerator.size(); ++i) p[i] = Residue(numerator[i].val());
+    for(std::size_t i = 0; i < denominator.size(); ++i) q[i] = Residue(denominator[i].val());
+    static const Residue inverse_two = Residue(2).inv();
+    const Residue inverse_root = convolution_internal::transform_roots<MOD, Residue, true>()[
+        std::countr_zero(length)
+    ];
+    while(index != 0){
+        montgomery_ntt_internal::transform<MOD>(p);
+        montgomery_ntt_internal::transform<MOD>(q);
+        const bool odd = (index & 1U) != 0;
+        Residue factor = inverse_two;
+        for(std::size_t i = 0; i < half; ++i){
+            // Q(-x) の評価値は Q(x) のスペクトルの前半・後半を交換したもの。
+            const Residue positive = p[i] * q[i + half];
+            const Residue negative = p[i + half] * q[i];
+            p[i] = (odd ? positive - negative : positive + negative) * factor;
+            q[i] *= q[i + half];
+            if(odd) factor *= inverse_root;
+        }
+        // 偶数・奇数係数を抽出した多項式は半分の長さで逆変換できる。
+        p.resize(half);
+        q.resize(half);
+        montgomery_ntt_internal::transform<MOD>(p, true);
+        montgomery_ntt_internal::transform<MOD>(q, true);
+        index >>= 1;
+        if(index != 0){
+            p.resize(length);
+            q.resize(length);
+        }
+    }
+    return Modint<MOD>::raw(p[0].value());
 }
 
 } // namespace linear_recurrence_internal
@@ -315,6 +359,14 @@ Modint<MOD> bostan_mori(
     for(std::size_t i = 0; i < degree; ++i) q[i + 1] = -coefficient[i];
     std::vector<mint> p = arbitrary_mod_convolution(initial, q);
     p.resize(degree);
+
+    if constexpr(convolution_internal::native_ntt_modulus<MOD>){
+        constexpr std::size_t max_length =
+            std::size_t{1} << std::countr_zero(static_cast<unsigned>(MOD - 1));
+        if(degree >= 64 && degree < max_length / 2){
+            return linear_recurrence_internal::bostan_mori_native<MOD>(p, q, index);
+        }
+    }
 
     std::vector<mint> q_negative(degree + 1);
     while(index != 0){
