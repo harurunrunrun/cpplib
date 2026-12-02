@@ -29,4 +29,4 @@ documentation_of: ../../../../../../src/algorithm/geometry/2d/detail/point_set/c
 ## 注意点
 
 凸包 API 間で実装を共有するための内部関数である。
-向き判定には `advanced_geometry_detail::cross_sign` を使う。これは 2 辺を単位ベクトルに正規化した外積（角度の正弦）を `GEOMETRY_EPS` と比較するので、座標を正の定数倍しても結果はほぼ変わらない。ただし長さが `GEOMETRY_EPS` 以下の辺は向き 0 として扱う。
+実数座標の向き判定には `advanced_geometry_detail::cross_sign` を使う。これは 2 辺を単位ベクトルに正規化した外積（角度の正弦）を `GEOMETRY_EPS` と比較するので、座標を正の定数倍しても結果はほぼ変わらない。ただし長さが `GEOMETRY_EPS` 以下の辺は向き 0 として扱う。整数座標の凸包からは `integer_orientation` を使う判定を渡す。

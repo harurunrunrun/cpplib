@@ -1,8 +1,9 @@
 // competitive-verifier: PROBLEM https://judge.yosupo.jp/problem/static_convex_hull
 
-#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
+#include <utility>
 #include <vector>
 
 #include "../../src/algorithm/geometry/2d/point_set/point_set/convex_hull.hpp"
@@ -14,15 +15,15 @@ int main(){
     int test_count;
     std::cin >> test_count;
     while(test_count-- > 0){
+        using PointType = IntegerPoint<std::int32_t>;
         std::size_t size;
         std::cin >> size;
-        std::vector<Point> points(size);
-        for(Point& point: points) std::cin >> point.x >> point.y;
-        const std::vector<Point> hull = convex_hull(std::move(points));
+        std::vector<PointType> points(size);
+        for(PointType& point: points) std::cin >> point.x >> point.y;
+        const auto hull = integer_convex_hull(std::move(points));
         std::cout << hull.size() << '\n';
-        for(const Point& point: hull){
-            std::cout << std::llround(point.x) << ' '
-                << std::llround(point.y) << '\n';
+        for(const PointType& point: hull){
+            std::cout << point.x << ' ' << point.y << '\n';
         }
     }
 }
