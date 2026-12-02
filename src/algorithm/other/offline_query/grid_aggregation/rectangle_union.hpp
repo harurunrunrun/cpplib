@@ -20,15 +20,18 @@ struct RectangleUnionRectangle{
 
 namespace rectangle_union_internal{
 
+template<class T, bool = std::is_integral_v<T> && !std::is_same_v<T, bool>>
+struct MeasureType{
+    using type = T;
+};
+
 template<class T>
-using Measure = typename decltype([]{
-    if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
-        using Unsigned = std::make_unsigned_t<T>;
-        return std::type_identity<std::conditional_t<(sizeof(T) < sizeof(unsigned)), unsigned, Unsigned>>{};
-    }else{
-        return std::type_identity<T>{};
-    }
-}())::type;
+struct MeasureType<T, true>{
+    using type = std::conditional_t<(sizeof(T) < sizeof(unsigned)), unsigned, std::make_unsigned_t<T>>;
+};
+
+template<class T>
+using Measure = typename MeasureType<T>::type;
 
 template<class T>
 struct Event{
