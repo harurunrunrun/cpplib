@@ -24,7 +24,7 @@ seg.sum(x1, y1, x2, y2);
 - `add(x, y, value)`: 予約済みの点 $(x, y)$ に `value` を加える。点 $(x, y)$ が予約されていなければ例外を送出する。
 - `prefix_sum_less(x, y)`: $p_x<x$ かつ $p_y<y$ を満たす点の重みの和を返す。
 - `prefix_sum_leq(x, y)`: $p_x\le x$ かつ $p_y\le y$ を満たす点の重みの和を返す。
-- `sum(x1, y1, x2, y2)`: 半開長方形 $[x_1, x_2) \times [y_1, y_2)$ 内の重みの和を返す。`prefix_sum_less` を 4 回呼ぶ。
+- `sum(x1, y1, x2, y2)`: 半開長方形 $[x_1, x_2) \times [y_1, y_2)$ 内の重みの和を返す。差し引きで消える Fenwick 木の区間を飛ばして集計する。
 
 クエリの座標は予約しなくてよい。
 
@@ -36,12 +36,13 @@ $N$ を `reserve_point` した点数とする。
 | --- | --- |
 | `DynamicPointAddRectangleSum()` | $O(1)$ |
 | `reserve_point(x, y)` | 償却 $O(1)$ |
-| `build()` | $O(N\log^2 N)$ |
+| `build()` | $O(N\log N)$ |
 | `add(x, y, value)` | $O(\log^2 N)$ |
 | `prefix_sum_less(x, y)` / `prefix_sum_leq(x, y)` | $O(\log^2 N)$ |
 | `sum(x1, y1, x2, y2)` | $O(\log^2 N)$ |
 
 `build` 後の保持領域は $O(N\log N)$。
+各点を $y$ 座標の順に Fenwick 木へ配り、更新先の添字を構築時に保存する。
 
 ## 注意点
 
