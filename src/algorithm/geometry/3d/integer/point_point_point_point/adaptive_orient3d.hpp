@@ -1,9 +1,13 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GEOMETRY_3D_INTEGER_POINT_POINT_POINT_POINT_ADAPTIVE_ORIENT3D_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GEOMETRY_3D_INTEGER_POINT_POINT_POINT_POINT_ADAPTIVE_ORIENT3D_HPP_INCLUDED
 
+#include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "../../../../math/integer/exact_integer.hpp"
 
@@ -27,17 +31,27 @@ inline ExactDyadic exact_dyadic(long double value){
     int exponent = 0;
     long double fraction = std::frexp(std::abs(value), &exponent);
     constexpr int digits = std::numeric_limits<long double>::digits;
-    ExactInteger significand = 0;
-    for(int bit = 0; bit < digits; ++bit){
-        fraction = std::ldexp(fraction, 1);
-        significand <<= 1;
-        if(fraction >= 1.0L){
-            significand += 1;
-            fraction -= 1.0L;
+    constexpr int word_bits = std::numeric_limits<std::uint64_t>::digits;
+    ExactInteger significand;
+    if constexpr(digits <= word_bits){
+        const auto bits = static_cast<std::uint64_t>(std::ldexp(fraction, digits));
+        const int trailing = std::countr_zero(bits);
+        significand = bits >> trailing;
+        exponent += trailing;
+    }else{
+        // Scale by exact powers of two to read the significand one word at a time.
+        for(int remaining = digits; remaining > 0;){
+            const int chunk = std::min(remaining, word_bits);
+            fraction = std::ldexp(fraction, chunk);
+            const auto bits = static_cast<std::uint64_t>(fraction);
+            significand <<= chunk;
+            significand += bits;
+            fraction -= static_cast<long double>(bits);
+            remaining -= chunk;
         }
     }
     if(negative) significand = -significand;
-    return {significand, exponent - digits};
+    return {std::move(significand), exponent - digits};
 }
 
 inline ExactDyadic add(const ExactDyadic& first, const ExactDyadic& second){
