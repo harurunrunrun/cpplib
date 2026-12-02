@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -16,6 +17,18 @@
 
 namespace math{
 namespace polynomial_composition_fast_internal{
+
+template<int MOD>
+std::optional<std::size_t> single_positive_term(const Polynomial<MOD>& polynomial, std::size_t degree){
+    const std::size_t limit = degree < polynomial.size() ? degree + 1 : polynomial.size();
+    std::size_t term = 0;
+    for(std::size_t i = 1; i < limit; ++i){
+        if(polynomial[i] == Modint<MOD>(0)) continue;
+        if(term != 0) return std::nullopt;
+        term = i;
+    }
+    return term;
+}
 
 template<int MOD>
 struct Bivariate{
@@ -192,7 +205,37 @@ Polynomial<MOD> polynomial_compose_fast(
     using namespace polynomial_composition_fast_internal;
     if(size==0) return {};
     const mint constant=inner.empty()?mint(0):inner[0];
+    if(outer.empty()) return Polynomial<MOD>(size);
+    const auto term = single_positive_term<MOD>(inner, size - 1);
+    if(term && *term == 0){
+        if(constant != mint(0) && outer.size() >= static_cast<std::size_t>(MOD))[[unlikely]]{
+            throw std::length_error("polynomial_taylor_shift requires polynomial.size() < MOD");
+        }
+        Polynomial<MOD> result(size);
+        if(constant == mint(0)){
+            result[0] = outer[0];
+        }else{
+            for(auto i = outer.rbegin(); i != outer.rend(); ++i) result[0] = result[0] * constant + *i;
+        }
+        return result;
+    }
     if(constant!=mint(0)) outer=polynomial_taylor_shift<MOD>(outer,constant);
+    if(term){
+        const std::size_t degree = *term;
+        const mint leading = inner[degree];
+        if(degree == 1 && leading == mint(1)){
+            outer.resize(size);
+            return outer;
+        }
+        Polynomial<MOD> result(size);
+        const std::size_t terms = std::min(outer.size(), (size - 1) / degree + 1);
+        mint scale = 1;
+        for(std::size_t i = 0; i < terms; ++i){
+            result[i * degree] = outer[i] * scale;
+            scale *= leading;
+        }
+        return result;
+    }
     outer.resize(size);inner.resize(size);inner[0]=mint(0);
     Bivariate<MOD> denominator(size,2);
     denominator(0,0)=mint(1);
@@ -212,6 +255,35 @@ Polynomial<MOD> polynomial_power_projection(
     using mint=Modint<MOD>;
     using namespace polynomial_composition_fast_internal;
     if(count==0) return {};
+    const mint constant = function.empty() ? mint(0) : function[0];
+    if(const auto term = single_positive_term<MOD>(function, degree); term){
+        if(*term == 0){
+            Polynomial<MOD> result(count);
+            if(degree < weight.size()){
+                mint value = weight[degree];
+                for(auto& coefficient: result){
+                    coefficient = value;
+                    value *= constant;
+                }
+            }
+            return result;
+        }
+        if(constant == mint(0)){
+            Polynomial<MOD> result(count);
+            const std::size_t step = *term;
+            const std::size_t last = std::min(count - 1, degree / step);
+            mint scale = 1;
+            for(std::size_t i = 0; i <= last; ++i){
+                const std::size_t position = degree - i * step;
+                if(position < weight.size()) result[i] = scale * weight[position];
+                scale *= function[step];
+            }
+            return result;
+        }
+    }
+    if(degree >= Polynomial<MOD>().max_size() / 2)[[unlikely]]{
+        throw std::length_error("power projection degree exceeds storage capacity");
+    }
     Bivariate<MOD> numerator(degree+1,2),denominator(degree+1,2);
     denominator(0,0)=mint(1);
     for(std::size_t i=0;i<=degree;++i){
@@ -237,8 +309,13 @@ Polynomial<MOD> polynomial_reversion_fast(Polynomial<MOD> function,std::size_t s
     if(function.empty() || function[0]!=mint(0)) throw std::invalid_argument("reversion requires zero constant coefficient");
     if(size==1) return {mint(0)};
     if(function.size()<2 || function[1]==mint(0)) throw std::invalid_argument("reversion requires invertible linear coefficient");
-    function.resize(size);
     const mint inverse_linear=function[1].inv();
+    if(polynomial_composition_fast_internal::single_positive_term<MOD>(function, size - 1) == 1){
+        Polynomial<MOD> result(size);
+        result[1] = inverse_linear;
+        return result;
+    }
+    function.resize(size);
     for(auto& x:function) x*=inverse_linear;
     const std::size_t degree=size-1;
     const auto projections=polynomial_power_projection<MOD>(function,{mint(1)},degree,size);

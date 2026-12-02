@@ -17,6 +17,8 @@ documentation_of: ../../../../src/algorithm/math/polynomial/polynomial_compositi
 
 合成は、2 変数の母関数 $w(x)/(1 - y f(x))$ に対する Bostan–Mori 法を転置して求める。$g_0 \ne 0$ の場合は先に `outer` を $g_0$ だけ Taylor シフトする。逆関数は冪射影に Lagrange の反転公式を適用し、形式的冪級数の指数関数・対数関数で復元する。
 
+定数の合成は Horner 法で評価する。内側が $c + ax^d$ の場合は、必要に応じて Taylor シフトした係数を等間隔に配置する。定数または単項式の冪射影と、$ax$ の逆関数も係数から直接得られる。
+
 `polynomial_power_projection` で $f_0 \ne 0$ の場合も、最後に分母の逆元を掛けて正しい値を返す。重み付きの係数 $[x^K]\, w(x) g(x)^i$ を一括で列挙する用途や、外側の多項式を変えながら何度も合成する処理の双対としても使える。
 
 ## 時間計算量・空間計算量
