@@ -3,6 +3,8 @@ title: Maximum Clique (最大クリーク) [ABC002_4]
 documentation_of: ../../../../../src/algorithm/graph/constraints/selection/maximum_clique.hpp
 ---
 
+頂点数が 64 以下なら、隣接集合と探索候補を 64 ビット整数で表し、彩色による上界と隣接集合の共通部分をビット演算で求める。
+
 無向グラフの最大クリークを 1 つ求める。貪欲彩色による上界で枝刈りする分枝限定法を用いる。
 
 ## 関数
