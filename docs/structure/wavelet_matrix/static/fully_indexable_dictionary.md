@@ -52,7 +52,7 @@ int rank(bool value, int l, int r) const
 int select(bool value, int k) const
 ```
 
-`value` が `k` 回目（0-indexed）に現れる位置を返す。存在しない場合は `size()` を返す。
+`value` が `k` 回目（0-indexed）に現れる位置を返す。存在しない場合は `size()` を返す。該当する語を二分探索し、語内の位置をビット演算で求める。
 
 ## その他
 
@@ -71,7 +71,7 @@ $N$ を bit 列長とし、$W$ を固定長版では $\lceil \texttt{MAX_SIZE} /
 - コンストラクタ (2): $O(W + N)$
 - `set`, `operator[]`, `rank`, `size`: $O(1)$
 - `build`: $O(W)$
-- `select`: $O(\log(\lceil N / 64 \rceil + 1) + 64)$
+- `select`: $O(1+\log(\lceil N / 64 \rceil + 1))$
 
 ## 空間計算量
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include "../../array/static_or_vector.hpp"
+#include "../../bit/select_set_bit.hpp"
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -114,10 +115,7 @@ public:
         std::uint64_t candidates = value
             ? bit[static_cast<std::size_t>(word)] & valid
             : ~bit[static_cast<std::size_t>(word)] & valid;
-        for(int order = 0; order < offset; ++order){
-            candidates &= candidates - 1;
-        }
-        return (word << 6) + static_cast<int>(std::countr_zero(candidates));
+        return (word << 6) + cpplib_detail::select_set_bit(candidates, offset);
     }
 };
 
