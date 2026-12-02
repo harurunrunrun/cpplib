@@ -15,13 +15,14 @@ RadixHeap()
 bool empty() const
 size_t size() const
 Key last_popped_key() const
+bool has_current_key() const
 void push(Key key, const Value& value)
 void push(Key key, Value&& value)
 const pair<Key, Value>& top()
 pair<Key, Value> pop()
 ```
 
-`top` はキーが最小の要素を返し、`pop` はそれを削除して返す。`last_popped_key` は基準となるキー（最後に取り出した最小キー、初期値 $0$）を返す。
+`top` はキーが最小の要素を返し、`pop` はそれを削除して返す。`last_popped_key` は基準となるキー（最後に最小バケットに移したキー、初期値 $0$）を返す。`has_current_key` は、基準キーと等しい要素が残っているかを返す。
 同じ最小キーを持つ値どうしの順序は規定しない。
 バケット内の全要素のキーが等しいときは、バケットごと最小キーの位置へ移す。空になったバケットの小さなバッファを次の挿入に再利用する。
 
@@ -29,7 +30,7 @@ pair<Key, Value> pop()
 
 $W$ を `numeric_limits<Key>::digits` とする。
 
-- `empty`、`size`、`last_popped_key`、`push`: $O(1)$（`push` は償却）
+- `empty`、`size`、`last_popped_key`、`has_current_key`、`push`: $O(1)$（`push` は償却）
 - `top`、`pop`: 償却 $O(W)$
 - $M$ 回の `push`/`pop` 全体: $O(MW)$
 

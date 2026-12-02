@@ -1,12 +1,16 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SOURCE_DIJKSTRA_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SOURCE_DIJKSTRA_HPP_INCLUDED
 
+#include <algorithm>
 #include <functional>
 #include <limits>
 #include <queue>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "../../../../structure/heap/priority_queue/radix_heap.hpp"
 
 template<class T>
 struct DijkstraEdge{
@@ -23,6 +27,61 @@ struct DijkstraResult{
 
 namespace dijkstra_detail{
 
+template<class T>
+class IntegerQueue{
+    using Key = std::make_unsigned_t<T>;
+    RadixHeap<Key, int> later;
+    std::vector<int> tied;
+    Key key = 0;
+    Key single_distance = 0;
+    int single_vertex = -1;
+
+    void insert(Key next, int vertex){
+        if(next != key){
+            later.push(next, vertex);
+            return;
+        }
+        tied.push_back(vertex);
+        std::push_heap(tied.begin(), tied.end(), std::greater<int>{});
+    }
+
+public:
+    bool empty() const{ return single_vertex == -1 && tied.empty() && later.empty(); }
+
+    void emplace(T distance, int vertex){
+        const Key next = static_cast<Key>(distance);
+        if(single_vertex != -1){
+            insert(single_distance, std::exchange(single_vertex, -1));
+        }else if(tied.empty() && later.empty()){
+            single_distance = next;
+            single_vertex = vertex;
+            return;
+        }
+        insert(next, vertex);
+    }
+
+    std::pair<T, int> pop(){
+        if(single_vertex != -1){
+            key = single_distance;
+            return {static_cast<T>(key), std::exchange(single_vertex, -1)};
+        }
+        if(tied.empty()){
+            const auto [next, vertex] = later.pop();
+            key = next;
+            if(!later.has_current_key()) return {static_cast<T>(key), vertex};
+            tied.push_back(vertex);
+            do{
+                tied.push_back(later.pop().second);
+            }while(later.has_current_key());
+            std::make_heap(tied.begin(), tied.end(), std::greater<int>{});
+        }
+        std::pop_heap(tied.begin(), tied.end(), std::greater<int>{});
+        const int vertex = tied.back();
+        tied.pop_back();
+        return {static_cast<T>(key), vertex};
+    }
+};
+
 template<class T, class Outgoing>
 DijkstraResult<T> search(
     int n, const Outgoing& outgoing, int source, int target, const T& inf
@@ -32,23 +91,35 @@ DijkstraResult<T> search(
     result.parent.assign(static_cast<std::size_t>(n), -1);
     result.reachable.assign(static_cast<std::size_t>(n), 0);
     using Pair = std::pair<T, int>;
-    std::priority_queue<Pair, std::vector<Pair>, std::greater<Pair>> que;
+    constexpr bool integral_cost = std::is_integral_v<T> && !std::is_same_v<T, bool>;
+    using BinaryQueue = std::priority_queue<Pair, std::vector<Pair>, std::greater<Pair>>;
+    std::conditional_t<integral_cost, IntegerQueue<T>, BinaryQueue> queue;
     result.dist[static_cast<std::size_t>(source)] = T(0);
     result.reachable[static_cast<std::size_t>(source)] = 1;
-    que.push({T(0), source});
-    while(!que.empty()){
-        auto [dist, v] = que.top();
-        que.pop();
+    queue.emplace(T(0), source);
+    while(!queue.empty()){
+        const auto [dist, v] = [&]() -> Pair{
+            if constexpr(integral_cost){
+                return queue.pop();
+            }else{
+                auto entry = queue.top();
+                queue.pop();
+                return entry;
+            }
+        }();
         if(result.dist[static_cast<std::size_t>(v)] != dist) continue;
         if(v == target) break;
         for(const auto& e: outgoing(v)){
+            if constexpr(integral_cost){
+                if(dist > std::numeric_limits<T>::max() - e.cost) continue;
+            }
             T nd = dist + e.cost;
             if(!result.reachable[static_cast<std::size_t>(e.to)] ||
                nd < result.dist[static_cast<std::size_t>(e.to)]){
                 result.dist[static_cast<std::size_t>(e.to)] = nd;
                 result.reachable[static_cast<std::size_t>(e.to)] = 1;
                 result.parent[static_cast<std::size_t>(e.to)] = v;
-                que.push({nd, e.to});
+                queue.emplace(nd, e.to);
             }
         }
     }

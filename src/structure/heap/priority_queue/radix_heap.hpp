@@ -60,6 +60,7 @@ public:
     [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
     [[nodiscard]] std::size_t size() const noexcept { return size_; }
     [[nodiscard]] Key last_popped_key() const noexcept { return last_; }
+    [[nodiscard]] bool has_current_key() const noexcept { return !buckets_[0].empty(); }
     void push(Key key, const Value& value) {
         if (key < last_) throw std::invalid_argument("RadixHeap key decreased");
         buckets_[bucket_index(key, last_)].emplace_back(key, value);
