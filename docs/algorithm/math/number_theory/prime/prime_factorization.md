@@ -35,6 +35,7 @@ documentation_of: ../../../../../src/algorithm/math/number_theory/prime/prime_fa
 | `math::euler_phi(n)` | 素因数分解と同じ期待計算量 |
 
 `pollard_rho` は失敗すると再試行するので、反復回数に決定的な上界はない。`is_prime_miller_rabin_random` の誤判定確率は `rounds` に依存する。
+Miller–Rabin 判定と Pollard の rho 法では、同じ法で繰り返す剰余乗算に Montgomery 形式を使う。
 
 ## 注意点
 

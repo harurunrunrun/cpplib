@@ -44,6 +44,8 @@ void test_miller_rabin(){
     assert(!math::is_prime_miller_rabin(4));
     assert(math::is_prime_miller_rabin(1000000007ULL));
     assert(math::is_prime_miller_rabin(2305843009213693951ULL));
+    assert(math::is_prime_miller_rabin(18'446'744'073'709'551'557ULL));
+    assert(!math::is_prime_miller_rabin(18'446'744'073'709'551'615ULL));
     assert(!math::is_prime_miller_rabin(341550071728321ULL));
     assert(!math::is_prime_miller_rabin(3825123056546413051ULL));
 
