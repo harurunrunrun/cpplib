@@ -20,7 +20,7 @@ documentation_of: ../../../../src/structure/tree/query/dynamic_affine_tree_path_
 ## 時間計算量
 
 $N$ を頂点数とする。構築は $O(N)$、各更新・取得は $O(\log^2(N+1))$、保存空間は $O(N)$ である。
-heavy-light 分解の各 chain ごとに、上向き・下向きの二方向の一次式を集約する。
+heavy-light 分解の chain ごとにセグメント木を持ち、上向き・下向きの二方向の一次式を集約する。chain 全体の集約はセグメント木の根から取得する。
 
 ## 注意点
 
