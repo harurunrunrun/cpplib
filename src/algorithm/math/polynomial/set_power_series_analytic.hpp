@@ -1,10 +1,13 @@
 #ifndef CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_SET_POWER_SERIES_ANALYTIC_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_SET_POWER_SERIES_ANALYTIC_HPP_INCLUDED
 
+#include <algorithm>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace set_power_series_analytic_detail{
@@ -13,7 +16,30 @@ template<class T>
 struct RankedSetPowerSeries{
     std::size_t bit_count = 0;
     std::size_t rank_count = 0;
+    std::vector<unsigned char> ranks;
     std::vector<T> coefficients;
+};
+
+template<class T>
+struct RankDivision{
+    static constexpr bool has_inverse = requires(const T& value){
+        { value.inv() } -> std::same_as<T>;
+    };
+
+    std::vector<T> values, reciprocals;
+
+    explicit RankDivision(std::size_t degree): values(degree + 1){
+        if constexpr(has_inverse) reciprocals.resize(degree + 1);
+        for(std::size_t i = 1; i <= degree; ++i){
+            values[i] = T{static_cast<long long>(i)};
+            if constexpr(has_inverse) reciprocals[i] = values[i].inv();
+        }
+    }
+
+    T divide(const T& value, std::size_t rank) const{
+        if constexpr(has_inverse) return value * reciprocals[rank];
+        else return value / values[rank];
+    }
 };
 
 template<class T>
@@ -34,24 +60,24 @@ RankedSetPowerSeries<T> ranked_zeta_transform(
     RankedSetPowerSeries<T> result{
         bit_count,
         rank_count,
+        {},
         std::vector<T>(series.size() * rank_count),
     };
-    for(std::size_t subset = 0; subset < series.size(); ++subset){
-        result.coefficients[
-            subset * rank_count + std::popcount(subset)
-        ] = series[subset];
+    result.ranks.reserve(series.size());
+    result.ranks.push_back(0);
+    result.coefficients[0] = series[0];
+    for(std::size_t subset = 1; subset < series.size(); ++subset){
+        const auto rank = result.ranks[subset >> 1] + (subset & 1);
+        result.ranks.push_back(static_cast<unsigned char>(rank));
+        result.coefficients[subset * rank_count + rank] = series[subset];
     }
-    for(std::size_t bit = 0; bit < bit_count; ++bit){
-        const std::size_t flag = std::size_t{1} << bit;
-        for(std::size_t subset = 0; subset < series.size(); ++subset){
-            if((subset & flag) == 0) continue;
-            const std::size_t source = subset ^ flag;
-            const std::size_t source_rank = std::popcount(source);
-            const std::size_t target_offset = subset * rank_count;
-            const std::size_t source_offset = source * rank_count;
-            for(std::size_t rank = 0; rank <= source_rank; ++rank){
-                result.coefficients[target_offset + rank] +=
-                    result.coefficients[source_offset + rank];
+    for(std::size_t flag = 1; flag < series.size(); flag <<= 1){
+        for(std::size_t block = 0; block < series.size(); block += flag << 1){
+            for(std::size_t source = block; source < block + flag; ++source){
+                const auto* from = result.coefficients.data() + source * rank_count;
+                auto* to = result.coefficients.data() + (source + flag) * rank_count;
+                const std::size_t source_rank = result.ranks[source];
+                for(std::size_t rank = 0; rank <= source_rank; ++rank) to[rank] += from[rank];
             }
         }
     }
@@ -62,27 +88,23 @@ template<class T>
 std::vector<T> ranked_mobius_extract(
     RankedSetPowerSeries<T> transformed
 ){
-    const std::size_t subset_count =
-        transformed.coefficients.size() / transformed.rank_count;
-    for(std::size_t bit = 0; bit < transformed.bit_count; ++bit){
-        const std::size_t flag = std::size_t{1} << bit;
-        for(std::size_t subset = 0; subset < subset_count; ++subset){
-            if((subset & flag) == 0) continue;
-            const std::size_t source = subset ^ flag;
-            const std::size_t target_offset =
-                subset * transformed.rank_count;
-            const std::size_t source_offset =
-                source * transformed.rank_count;
-            for(std::size_t rank = 0; rank <= transformed.bit_count; ++rank){
-                transformed.coefficients[target_offset + rank] -=
-                    transformed.coefficients[source_offset + rank];
+    const std::size_t subset_count = transformed.ranks.size();
+    const std::size_t rank_count = transformed.rank_count;
+    for(std::size_t flag = 1; flag < subset_count; flag <<= 1){
+        for(std::size_t block = 0; block < subset_count; block += flag << 1){
+            for(std::size_t source = block; source < block + flag; ++source){
+                const auto* from = transformed.coefficients.data() + source * rank_count;
+                auto* to = transformed.coefficients.data() + (source + flag) * rank_count;
+                // この集合の上位集合へ伝わるので、集合のサイズ未満の次数は不要。
+                const std::size_t first_rank = transformed.ranks[source] + 1;
+                for(std::size_t rank = first_rank; rank < rank_count; ++rank) to[rank] -= from[rank];
             }
         }
     }
     std::vector<T> result(subset_count);
     for(std::size_t subset = 0; subset < subset_count; ++subset){
         result[subset] = transformed.coefficients[
-            subset * transformed.rank_count + std::popcount(subset)
+            subset * rank_count + transformed.ranks[subset]
         ];
     }
     return result;
@@ -99,25 +121,22 @@ std::vector<T> set_power_series_exponential(const std::vector<T>& series){
         );
     }
     RankedSetPowerSeries<T> transformed = ranked_zeta_transform(series);
-    std::vector<T> polynomial(transformed.rank_count);
+    const RankDivision<T> ranks(transformed.bit_count);
+    std::vector<T> derivative(transformed.rank_count);
     for(std::size_t subset = 0; subset < series.size(); ++subset){
-        const std::size_t degree = transformed.bit_count;
-        const std::size_t offset = subset * transformed.rank_count;
-        for(std::size_t index = 0; index <= degree; ++index){
-            polynomial[index] = transformed.coefficients[offset + index];
+        const std::size_t subset_rank = transformed.ranks[subset];
+        auto* coefficients = transformed.coefficients.data() + subset * transformed.rank_count;
+        for(std::size_t source = 1; source <= subset_rank; ++source){
+            derivative[source] = ranks.values[source] * coefficients[source];
         }
-        transformed.coefficients[offset] = T{1};
-        for(std::size_t current = 1; current <= degree; ++current){
+        coefficients[0] = T{1};
+        for(std::size_t current = 1; current <= transformed.bit_count; ++current){
             T value{};
-            for(std::size_t source = 1; source <= current; ++source){
-                value += T{static_cast<long long>(source)}
-                    * polynomial[source]
-                    * transformed.coefficients[
-                        offset + current - source
-                    ];
+            const std::size_t last = std::min(current, subset_rank);
+            for(std::size_t source = 1; source <= last; ++source){
+                value += derivative[source] * coefficients[current - source];
             }
-            transformed.coefficients[offset + current] =
-                value / T{static_cast<long long>(current)};
+            coefficients[current] = ranks.divide(value, current);
         }
     }
     return ranked_mobius_extract(std::move(transformed));
@@ -132,24 +151,23 @@ std::vector<T> set_power_series_logarithm(const std::vector<T>& series){
         );
     }
     RankedSetPowerSeries<T> transformed = ranked_zeta_transform(series);
+    const RankDivision<T> ranks(transformed.bit_count);
     std::vector<T> polynomial(transformed.rank_count);
+    std::vector<T> derivative(transformed.rank_count);
     for(std::size_t subset = 0; subset < series.size(); ++subset){
-        const std::size_t degree = transformed.bit_count;
-        const std::size_t offset = subset * transformed.rank_count;
-        for(std::size_t index = 0; index <= degree; ++index){
-            polynomial[index] = transformed.coefficients[offset + index];
-        }
-        transformed.coefficients[offset] = T{};
-        for(std::size_t current = 1; current <= degree; ++current){
-            T value = T{static_cast<long long>(current)}
-                * polynomial[current];
-            for(std::size_t source = 1; source < current; ++source){
-                value -= T{static_cast<long long>(source)}
-                    * transformed.coefficients[offset + source]
-                    * polynomial[current - source];
+        const std::size_t subset_rank = transformed.ranks[subset];
+        auto* coefficients = transformed.coefficients.data() + subset * transformed.rank_count;
+        std::copy_n(coefficients + 1, subset_rank, polynomial.begin() + 1);
+        coefficients[0] = T{};
+        for(std::size_t current = 1; current <= transformed.bit_count; ++current){
+            T value = ranks.values[current] * coefficients[current];
+            const std::size_t first = current - std::min(current - 1, subset_rank);
+            for(std::size_t source = first; source < current; ++source){
+                value -= derivative[source] * polynomial[current - source];
             }
-            transformed.coefficients[offset + current] =
-                value / T{static_cast<long long>(current)};
+            coefficients[current] = ranks.divide(value, current);
+            if constexpr(RankDivision<T>::has_inverse) derivative[current] = value;
+            else derivative[current] = ranks.values[current] * coefficients[current];
         }
     }
     return ranked_mobius_extract(std::move(transformed));
