@@ -4,12 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
-#include <type_traits>
 #include <utility>
-#include <array>
 #include "../array/static_or_vector.hpp"
 
 namespace associative_array_detail{
@@ -60,6 +59,12 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
         std::size_t distance = 0;
     };
 
+    struct Position{
+        std::size_t index;
+        std::size_t distance;
+        bool found;
+    };
+
     struct State{
         cpplib_detail::StaticOrVector<Slot, (MAX_SIZE < 0 ? -1 : CAPACITY)> slots;
         State(){if constexpr(MAX_SIZE < 0) slots.resize(16);}
@@ -83,7 +88,10 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
             state_->slots = std::move(replacement);
             size_ = 0;
             for(auto& slot: previous){
-                if(slot.entry) insert_new(std::move(slot.entry->key), std::move(slot.entry->value));
+                if(slot.entry){
+                    const auto index = hash_key(slot.entry->key) & (capacity - 1);
+                    place_entry(index, 0, std::move(*slot.entry));
+                }
             }
         }
     }
@@ -95,29 +103,54 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
         return value ^ (value >> 31);
     }
 
-    std::size_t bucket(const Key& key) const{
+    std::size_t hash_key(const Key& key) const{
         return static_cast<std::size_t>(
             mix(static_cast<std::uint64_t>(hash_(key)) + seed_)
-        ) & (table_storage_capacity() - 1);
+        );
     }
 
-    std::size_t find_index(const Key& key) const{
-        std::size_t index = bucket(key);
+    Position probe(const Key& key, std::size_t hash) const{
+        const std::size_t mask = table_storage_capacity() - 1;
+        std::size_t index = hash & mask;
         std::size_t distance = 0;
         while(true){
             const Slot& slot = state_->slots[index];
-            if(!slot.entry || slot.distance < distance) return table_storage_capacity();
-            if(equal_(slot.entry->key, key)) return index;
-            index = (index + 1) & (table_storage_capacity() - 1);
+            if(!slot.entry || slot.distance < distance) return {index, distance, false};
+            if(equal_(slot.entry->key, key)) return {index, distance, true};
+            index = (index + 1) & mask;
             ++distance;
         }
     }
 
-    void insert_new(Key key, T value){
+    T& place_entry(std::size_t index, std::size_t distance, Entry&& incoming){
+        const std::size_t mask = table_storage_capacity() - 1;
+        // The first swap places the new entry. Later swaps only move displaced entries.
+        Slot* placed = nullptr;
+        while(true){
+            Slot& slot = state_->slots[index];
+            if(!slot.entry){
+                slot.entry.emplace(std::move(incoming));
+                slot.distance = distance;
+                ++size_;
+                return (placed ? placed : &slot)->entry->value;
+            }
+            if(slot.distance < distance){
+                std::swap(*slot.entry, incoming);
+                std::swap(slot.distance, distance);
+                if(placed == nullptr) placed = &slot;
+            }
+            index = (index + 1) & mask;
+            ++distance;
+        }
+    }
+
+    T& insert_new(Position position, std::size_t hash, Entry incoming){
         if constexpr(MAX_SIZE < 0){
             cpplib_detail::checked_int_size(static_cast<std::size_t>(size_) + 1);
             if((static_cast<std::size_t>(size_) + 1) * 2 > table_storage_capacity()){
                 rehash(table_storage_capacity() * 2);
+                position.index = hash & (table_storage_capacity() - 1);
+                position.distance = 0;
             }
         }
         if(size_ == MAX_SIZE)[[unlikely]]{
@@ -125,28 +158,15 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
                 "library assertion fault: capacity exceeded (AssociativeArray)."
             );
         }
+        return place_entry(position.index, position.distance, std::move(incoming));
+    }
 
-        std::optional<Entry> incoming(
-            std::in_place,
-            Entry{std::move(key), std::move(value)}
-        );
-        std::size_t index = bucket(incoming->key);
-        std::size_t distance = 0;
-        while(true){
-            Slot& slot = state_->slots[index];
-            if(!slot.entry){
-                slot.entry = std::move(incoming);
-                slot.distance = distance;
-                ++size_;
-                return;
-            }
-            if(slot.distance < distance){
-                std::swap(slot.entry, incoming);
-                std::swap(slot.distance, distance);
-            }
-            index = (index + 1) & (table_storage_capacity() - 1);
-            ++distance;
-        }
+    template<class K>
+    T& get_or_insert(K&& key){
+        const auto hash = hash_key(key);
+        const auto position = probe(key, hash);
+        if(position.found) return state_->slots[position.index].entry->value;
+        return insert_new(position, hash, {std::forward<K>(key), T()});
     }
 
 public:
@@ -170,16 +190,16 @@ public:
     static constexpr int max_size() noexcept{ return MAX_SIZE < 0 ? std::numeric_limits<int>::max() : MAX_SIZE; }
 
     T* find(const Key& key){
-        const std::size_t index = find_index(key);
-        return index == table_storage_capacity() ? nullptr : &state_->slots[index].entry->value;
+        const auto position = probe(key, hash_key(key));
+        return position.found ? &state_->slots[position.index].entry->value : nullptr;
     }
 
     const T* find(const Key& key) const{
-        const std::size_t index = find_index(key);
-        return index == table_storage_capacity() ? nullptr : &state_->slots[index].entry->value;
+        const auto position = probe(key, hash_key(key));
+        return position.found ? &state_->slots[position.index].entry->value : nullptr;
     }
 
-    bool contains(const Key& key) const{ return find_index(key) != table_storage_capacity(); }
+    bool contains(const Key& key) const{ return find(key) != nullptr; }
 
     T& at(const Key& key){
         T* value = find(key);
@@ -194,38 +214,31 @@ public:
     }
 
     bool insert_or_assign(Key key, T value){
-        const std::size_t index = find_index(key);
-        if(index != table_storage_capacity()){
-            state_->slots[index].entry->value = std::move(value);
+        const auto hash = hash_key(key);
+        const auto position = probe(key, hash);
+        if(position.found){
+            state_->slots[position.index].entry->value = std::move(value);
             return false;
         }
-        insert_new(std::move(key), std::move(value));
+        insert_new(position, hash, {std::move(key), std::move(value)});
         return true;
     }
 
-    T& operator[](const Key& key){
-        if(T* value = find(key); value != nullptr) return *value;
-        insert_new(key, T());
-        return *find(key);
-    }
-
-    T& operator[](Key&& key){
-        if(T* value = find(key); value != nullptr) return *value;
-        Key lookup = key;
-        insert_new(std::move(key), T());
-        return *find(lookup);
-    }
+    T& operator[](const Key& key){ return get_or_insert(key); }
+    T& operator[](Key&& key){ return get_or_insert(std::move(key)); }
 
     bool erase(const Key& key){
-        std::size_t index = find_index(key);
-        if(index == table_storage_capacity()) return false;
+        const auto position = probe(key, hash_key(key));
+        if(!position.found) return false;
 
-        std::size_t next = (index + 1) & (table_storage_capacity() - 1);
+        const auto mask = table_storage_capacity() - 1;
+        auto index = position.index;
+        std::size_t next = (index + 1) & mask;
         while(state_->slots[next].entry && state_->slots[next].distance > 0){
             state_->slots[index].entry = std::move(state_->slots[next].entry);
             state_->slots[index].distance = state_->slots[next].distance - 1;
             index = next;
-            next = (next + 1) & (table_storage_capacity() - 1);
+            next = (next + 1) & mask;
         }
         state_->slots[index].entry.reset();
         state_->slots[index].distance = 0;

@@ -2,17 +2,43 @@
 
 #include <cassert>
 #include <cstdint>
+#include <functional>
 #include <iostream>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "../../src/structure/hash/associative_array.hpp"
 
 struct ConstantHash{
     std::size_t operator()(int) const{ return 0; }
 };
+
+struct CountingStringHash{
+    int* calls;
+
+    std::size_t operator()(const std::string& key) const{
+        ++*calls;
+        return std::hash<std::string>{}(key);
+    }
+};
+
+void test_indexed_insertion(){
+    constexpr int count = 128;
+    int hash_calls = 0;
+    AssociativeArray<std::string, int, count, CountingStringHash> table(
+        123, CountingStringHash{&hash_calls});
+    for(int key = 0; key < count; ++key){
+        std::string text = std::to_string(key);
+        table[std::move(text)] = key * key;
+        assert(hash_calls == key + 1);
+    }
+    for(int key = 0; key < count; ++key){
+        assert(table.at(std::to_string(key)) == key * key);
+    }
+}
 
 void test_random(){
     std::mt19937_64 rng(2026071401);
@@ -98,6 +124,7 @@ int main(){
     if(!(std::cin >> query_count)){
         test_random();
         test_collisions_and_erase();
+        test_indexed_insertion();
         return 0;
     }
 
