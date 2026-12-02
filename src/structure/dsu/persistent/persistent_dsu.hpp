@@ -43,6 +43,11 @@ private:
     struct Node{
         int left;
         int right;
+        // At a leaf, left stores the parent or negative component size.
+    };
+
+    struct Update{
+        int index;
         int value;
     };
 
@@ -71,34 +76,42 @@ private:
             );
         }
 
-        const Node copy = source == -1 ? Node{-1, -1, -1} : nodes[source];
+        const Node copy = source == -1 ? Node{-1, -1} : nodes[source];
         nodes.ensure(static_cast<std::size_t>(node_count) + 1);
         int res = node_count++;
         nodes[res] = copy;
         return res;
     }
 
-    int set_impl(int source, int l, int r, int k, int x){
+    int set_impl(int source, int l, int r, Update update){
         int current = new_node(source);
 
         if(r - l == 1){
-            nodes[current].value = x;
+            nodes[current].left = update.value;
             return current;
         }
 
         int mid = l + (r - l) / 2;
-        if(k < mid){
-            int child = source == -1 ? -1 : nodes[source].left;
-            nodes[current].left = set_impl(child, l, mid, k, x);
+        if(update.index < mid){
+            nodes[current].left = set_impl(nodes[current].left, l, mid, update);
         }else{
-            int child = source == -1 ? -1 : nodes[source].right;
-            nodes[current].right = set_impl(child, mid, r, k, x);
+            nodes[current].right = set_impl(nodes[current].right, mid, r, update);
         }
         return current;
     }
 
-    int set_value(int source_root, int k, int x){
-        return set_impl(source_root, 0, (MAX_SIZE < 0 ? _n : MAX_SIZE), k, x);
+    int set_pair(int source, int l, int r, Update first, Update second){
+        const int current = new_node(source);
+        const int mid = l + (r - l) / 2;
+        if(second.index < mid){
+            nodes[current].left = set_pair(nodes[current].left, l, mid, first, second);
+        }else if(first.index >= mid){
+            nodes[current].right = set_pair(nodes[current].right, mid, r, first, second);
+        }else{
+            nodes[current].left = set_impl(nodes[current].left, l, mid, first);
+            nodes[current].right = set_impl(nodes[current].right, mid, r, second);
+        }
+        return current;
     }
 
     int get_value(int source_root, int k) const{
@@ -118,13 +131,13 @@ private:
         }
 
         if(current == -1) return -1;
-        return nodes[current].value;
+        return nodes[current].left;
     }
 
-    int leader_unchecked(int source_root, int v) const{
+    std::pair<int, int> leader_and_size(int source_root, int v) const{
         while(true){
             int p = get_value(source_root, v);
-            if(p < 0) return v;
+            if(p < 0) return {v, -p};
             v = p;
         }
     }
@@ -175,7 +188,7 @@ public:
     int leader(int version, int v) const{
         check_version(version, "library assertion fault: range violation (leader).");
         check_vertex(v, "library assertion fault: range violation (leader).");
-        return leader_unchecked(root[version], v);
+        return leader_and_size(root[version], v).first;
     }
 
     bool same(int version, int u, int v) const{
@@ -183,7 +196,7 @@ public:
         check_vertex(u, "library assertion fault: range violation (same).");
         check_vertex(v, "library assertion fault: range violation (same).");
         int source_root = root[version];
-        return leader_unchecked(source_root, u) == leader_unchecked(source_root, v);
+        return u == v || leader_and_size(source_root, u).first == leader_and_size(source_root, v).first;
     }
 
     int component_size(int version, int v) const{
@@ -195,9 +208,7 @@ public:
             v,
             "library assertion fault: range violation (component_size)."
         );
-        int source_root = root[version];
-        int r = leader_unchecked(source_root, v);
-        return -get_value(source_root, r);
+        return leader_and_size(root[version], v).second;
     }
 
     int fork(int version){
@@ -218,10 +229,10 @@ public:
         );
 
         int source_root = root[version];
-        u = leader_unchecked(source_root, u);
-        v = leader_unchecked(source_root, v);
+        auto [first_root, first_size] = leader_and_size(source_root, u);
+        auto [second_root, second_size] = leader_and_size(source_root, v);
 
-        if(u == v){
+        if(first_root == second_root){
             return append_version(
                 source_root,
                 group_count[version],
@@ -229,28 +240,23 @@ public:
             );
         }
 
-        int size_u = -get_value(source_root, u);
-        int size_v = -get_value(source_root, v);
-        if(size_u < size_v){
-            std::swap(u, v);
-            std::swap(size_u, size_v);
-        }
+        if(first_size < second_size) std::swap(first_root, second_root);
+        Update first{first_root, -(first_size + second_size)};
+        Update second{second_root, first_root};
+        if(first.index > second.index) std::swap(first, second);
 
         int node_snapshot = node_count;
-        int new_root;
         try{
-            new_root = set_value(source_root, u, -(size_u + size_v));
-            new_root = set_value(new_root, v, u);
+            const int new_root = set_pair(source_root, 0, MAX_SIZE < 0 ? _n : MAX_SIZE, first, second);
+            return append_version(
+                new_root, group_count[version] - 1,
+                "library assertion fault: version capacity exceeded (merge)."
+            );
         }catch(...){
             node_count = node_snapshot;
             throw;
         }
 
-        return append_version(
-            new_root,
-            group_count[version] - 1,
-            "library assertion fault: version capacity exceeded (merge)."
-        );
     }
 };
 
