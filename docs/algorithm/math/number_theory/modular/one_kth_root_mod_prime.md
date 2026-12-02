@@ -16,9 +16,11 @@ documentation_of: ../../../../../src/algorithm/math/number_theory/modular/one_kt
 
 $k$ を `exponent`、$p$ を `prime`、$g = \gcd(k, p-1)$ とする。まず $\mathrm{value}^{(p-1)/g} \equiv 1$ かで解の存在を判定する。$k/g$ の部分は逆元を指数に掛けて処理し、$g$ を Pollard–Rho 法で素因数分解して、各素因数冪 $q^e \parallel g$ について Sylow 部分群の中で位ごとに根を持ち上げる。$q^{e+1} \mid p-1$ のときに限り、位数 $q$ の部分群で $O(\sqrt q)$ の baby-step giant-step を（$p-1$ における $q$ の指数と $e$ の差の回数だけ）行う。
 
+剰余演算には Montgomery 表現を使う。持ち上げ時には、求めた根の候補の $q^e$ 乗に対する残差を各桁で更新する。$q \le 16$ の離散対数は、位数 $q$ の部分群を直接走査して求める。
+
 ## 時間計算量
 
-$g$ の素因数分解に加えて、上の条件を満たす各素因数 $q$ について期待 $O(\sqrt q + v_q \log p)$ 時間程度（$v_q$ は $p-1$ における $q$ の指数）、空間 $O(\sqrt q)$。
+$g$ の素因数分解に加えて、上の条件を満たす各素因数 $q$ について期待 $O(v_q(\sqrt q + \log p))$ 時間（$v_q$ は $p-1$ における $q$ の指数）、空間 $O(\sqrt q)$。
 
 ## 注意点
 
