@@ -52,6 +52,8 @@ template<int MOD>
 std::vector<Modint<MOD>> fps_exp(const std::vector<Modint<MOD>>& values, std::size_t size)
 ```
 
+対応する NTT 素数では、微分の恒等式から指数関数の高次係数を求める。現在の級数と逆数の変換を使い回し、短い入力は係数の漸化式で処理する。
+
 $\exp f$ を返す。$N \gt 0$ のとき定数項は $0$ でなければならず、違反すると `std::runtime_error` を送出する。Newton 法 $g \leftarrow g(1 + f - \log g)$ で計算する。$g^{-1}$ も各段で Newton 法により更新しながら持ち回すため、$\log g$ を毎回最初から計算することはない。
 
 ## `fps_pow`
