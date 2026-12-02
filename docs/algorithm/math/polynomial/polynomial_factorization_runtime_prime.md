@@ -15,6 +15,7 @@ documentation_of: ../../../../src/algorithm/math/polynomial/polynomial_factoriza
 ## アルゴリズム
 
 平方因子の分離、次数別分解、Cantor–Zassenhaus 法による等次数分解を行う。標数 $2$ の場合や、導関数が $0$ になる場合も扱う。
+積の剰余には法の逆数を前計算する Barrett 還元を使う。等次数分解では、最初のべき乗を計算した後に Frobenius 写像を繰り返し適用する。
 
 ## 時間計算量・空間計算量
 

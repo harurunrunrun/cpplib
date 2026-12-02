@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -25,12 +26,22 @@ struct RuntimePrimePolynomialFactorization{
 class RuntimePrimePolynomialFactorizer{
     using poly=std::vector<std::uint32_t>;
     std::uint32_t prime_;
+    std::uint64_t reciprocal_ = 0;
+    std::size_t product_block_ = 1;
     std::uint64_t state_=0x9e3779b97f4a7c15ULL;
 
     static void trim(poly& f){while(!f.empty() && f.back()==0) f.pop_back();}
     static bool one(const poly& f){return f.size()==1 && f[0]==1;}
+    std::uint32_t reduce(std::uint64_t value) const{
+        const auto quotient = static_cast<std::uint64_t>(
+            (static_cast<unsigned __int128>(value) * reciprocal_) >> 64
+        );
+        // 逆数を切り捨てたので、推定商は正確な商か 1 小さい値になる。
+        const auto remainder = value - quotient * prime_;
+        return static_cast<std::uint32_t>(remainder >= prime_ ? remainder - prime_ : remainder);
+    }
     std::uint32_t mul(std::uint32_t a,std::uint32_t b) const{
-        return static_cast<std::uint64_t>(a)*b%prime_;
+        return reduce(static_cast<std::uint64_t>(a)*b);
     }
     std::uint32_t sub(std::uint32_t a,std::uint32_t b) const{
         return a>=b?a-b:a+prime_-b;
@@ -42,34 +53,41 @@ class RuntimePrimePolynomialFactorizer{
     }
     poly monic(poly f) const{
         trim(f);
-        if(f.empty()) return f;
+        if(f.empty() || f.back()==1) return f;
         const auto inverse=pow(f.back(),prime_-2);
         for(auto& a:f) a=mul(a,inverse);
         return f;
     }
-    std::pair<poly,poly> divide(poly f,const poly& g) const{
+    void divide_in_place(poly& f, const poly& g, poly* quotient = nullptr) const{
         trim(f);
         if(g.empty()) throw std::invalid_argument("polynomial division by zero");
-        if(f.size()<g.size()) return {{},std::move(f)};
-        poly quotient(f.size()-g.size()+1);
-        const auto inverse=pow(g.back(),prime_-2);
-        for(std::size_t k=quotient.size();k-- >0;){
-            const auto coefficient=mul(f[k+g.size()-1],inverse);
-            quotient[k]=coefficient;
-            for(std::size_t j=0;j<g.size();++j) f[k+j]=sub(f[k+j],mul(coefficient,g[j]));
+        if(f.size()<g.size()) return;
+        const std::size_t count = f.size() - g.size() + 1;
+        if(quotient) quotient->resize(count);
+        const auto inverse = g.back() == 1 ? 1U : pow(g.back(),prime_-2);
+        for(std::size_t k = count; k-- > 0;){
+            const auto leading = f[k + g.size() - 1];
+            const auto coefficient = inverse == 1 ? leading : mul(leading, inverse);
+            if(quotient) (*quotient)[k] = coefficient;
+            if(coefficient != 0){
+                for(std::size_t j = 0; j + 1 < g.size(); ++j){
+                    f[k + j] = sub(f[k + j], mul(coefficient, g[j]));
+                }
+            }
         }
-        trim(f);trim(quotient);
-        return {std::move(quotient),std::move(f)};
+        f.resize(g.size() - 1);
+        trim(f);
     }
-    poly exact(const poly& f,const poly& g) const{
-        auto division=divide(f,g);
-        if(!division.second.empty()) throw std::logic_error("inexact polynomial factorization division");
-        return std::move(division.first);
+    poly exact(poly f,const poly& g) const{
+        poly quotient;
+        divide_in_place(f, g, &quotient);
+        if(!f.empty()) throw std::logic_error("inexact polynomial factorization division");
+        return quotient;
     }
     poly gcd(poly f,poly g) const{
         while(!g.empty()){
-            auto remainder=divide(f,g).second;
-            f=std::move(g);g=std::move(remainder);
+            divide_in_place(f, g);
+            f.swap(g);
         }
         return monic(std::move(f));
     }
@@ -81,18 +99,39 @@ class RuntimePrimePolynomialFactorizer{
     poly multiply_mod(const poly& f,const poly& g,const poly& modulus) const{
         if(f.empty() || g.empty()) return {};
         poly product(f.size()+g.size()-1);
-        for(std::size_t i=0;i<f.size();++i){
-            for(std::size_t j=0;j<g.size();++j){
-                product[i+j]=(product[i+j]+static_cast<std::uint64_t>(f[i])*g[j])%prime_;
+        std::vector<std::uint64_t> accumulator(product.size());
+        const bool square = &f == &g;
+        const std::size_t block = square ? product_block_ / 2 : product_block_;
+        for(std::size_t start = 0; start < f.size();){
+            const auto end = start + std::min(block, f.size() - start);
+            if(square){
+                for(std::size_t i = start; i < end; ++i){
+                    const std::uint64_t scale = f[i];
+                    accumulator[2 * i] += scale * scale;
+                    for(std::size_t j = i + 1; j < g.size(); ++j){
+                        accumulator[i + j] += 2 * scale * g[j];
+                    }
+                }
+            }else{
+                for(std::size_t i = start; i < end; ++i){
+                    const std::uint64_t scale = f[i];
+                    for(std::size_t j = 0; j < g.size(); ++j) accumulator[i + j] += scale * g[j];
+                }
+            }
+            start = end;
+            if(start < f.size()){
+                for(auto& coefficient: accumulator) coefficient = reduce(coefficient);
             }
         }
-        return divide(std::move(product),modulus).second;
+        for(std::size_t i = 0; i < product.size(); ++i) product[i] = reduce(accumulator[i]);
+        divide_in_place(product, modulus);
+        return product;
     }
     poly power_mod(poly f,std::uint64_t exponent,const poly& modulus) const{
-        f=divide(std::move(f),modulus).second;
+        divide_in_place(f, modulus);
         poly result{1};
         while(exponent){
-            if(exponent%2) result=multiply_mod(result,f,modulus);
+            if(exponent%2) result = one(result) ? f : multiply_mod(result,f,modulus);
             exponent/=2;
             if(exponent) f=multiply_mod(f,f,modulus);
         }
@@ -120,7 +159,7 @@ class RuntimePrimePolynomialFactorizer{
     }
     std::uint32_t random(){
         state_^=state_>>12;state_^=state_<<25;state_^=state_>>27;
-        return (state_*0x2545f4914f6cdd1dULL)%prime_;
+        return reduce(state_*0x2545f4914f6cdd1dULL);
     }
     void equal_degree(poly f,std::size_t degree,std::size_t multiplicity,
         std::vector<RuntimePrimePolynomialFactor>& result){
@@ -132,13 +171,14 @@ class RuntimePrimePolynomialFactorizer{
             if(prime_==2){
                 for(std::size_t i=0;i<degree;++i){
                     splitter=subtract(std::move(splitter),candidate);
-                    candidate=power_mod(std::move(candidate),2,f);
+                    if(i + 1 < degree) candidate=power_mod(std::move(candidate),2,f);
                 }
             }else{
-                splitter={1};
-                for(std::size_t i=0;i<degree;++i){
-                    splitter=multiply_mod(splitter,power_mod(candidate,(prime_-1)/2,f),f);
-                    if(i+1<degree) candidate=power_mod(std::move(candidate),prime_,f);
+                candidate = power_mod(std::move(candidate), (prime_ - 1) / 2, f);
+                splitter = candidate;
+                for(std::size_t i = 1; i < degree; ++i){
+                    candidate = power_mod(std::move(candidate), prime_, f);
+                    splitter = multiply_mod(splitter, candidate, f);
                 }
                 splitter=subtract(std::move(splitter),{1});
             }
@@ -157,10 +197,16 @@ public:
         for(std::uint32_t d=2;static_cast<std::uint64_t>(d)*d<=prime;++d){
             if(prime%d==0) throw std::invalid_argument("nonprime polynomial modulus");
         }
+        constexpr auto largest = std::numeric_limits<std::uint64_t>::max();
+        reciprocal_ = largest / prime_;
+        const std::uint64_t max_residue = prime_ - 1;
+        product_block_ = std::min<std::uint64_t>(
+            64, (largest - max_residue) / (max_residue * max_residue)
+        );
     }
 
     RuntimePrimePolynomialFactorization operator()(poly f){
-        for(auto& x:f) x%=prime_;
+        for(auto& x:f) x = reduce(x);
         trim(f);
         if(f.empty()) throw std::invalid_argument("zero polynomial has no finite factorization");
         RuntimePrimePolynomialFactorization result{f.back(),{}};
@@ -177,7 +223,7 @@ public:
                     component=exact(component,factor);
                     equal_degree(std::move(factor),degree,multiplicity,result.factors);
                     if(one(component)) break;
-                    frobenius=divide(std::move(frobenius),component).second;
+                    divide_in_place(frobenius, component);
                 }
                 ++degree;
             }
