@@ -12,14 +12,14 @@
 #include <cstdlib>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 #include <vector>
-#include "../../fft/transform/convolution.hpp"
+#include "../../fft/transform/montgomery_ntt.hpp"
 
 namespace bounded_monotone_sequences_internal{
 using std::vector;
 using std::min;
 using std::max;
-using std::reverse;
 using std::upper_bound;
 using std::abs;
 
@@ -32,30 +32,23 @@ private:
   int n;
   vector<int> a,b;
   int zero_flag=0;
-  long long mod = 998244353;
-  vector<mint> fac,finv,inv;
-  // i!, 1/i!, 1/i
+  vector<mint> fac,finv;
+  // i!, 1/i!
 
   // v = (v_0, v_1, ... , v_{n-1}) に対し
   // f(x) = sum_i ( n-1-i+xCx v_i ) とする
   // {f(0), f(1), ... , f(m-1)} を返す
-  vector<mint> enumerate_f(int _n,vector<mint> &v,int m){
-    vector<mint> _v=v;
-    reverse(_v.begin(),_v.end());
+  vector<mint> enumerate_f(int _n,const vector<mint>& v,int m){
+    vector<mint> _v(_n);
     for(int i=0;i<(_n);++i){
-      _v[i]*=finv[i];
+      _v[i]=v[i]*finv[_n-1-i];
     }
-    reverse(_v.begin(),_v.end());
     // _v = (v_{0}/(n-1)!, v_{1}/(n-2)!, ... , v_{n-1}/0!)
 
-    vector<mint> fsub(_n+m);
-    for(int i=0;i<(_n+m);++i){
-      fsub[i]=fac[i];
-    }
-
-    vector<mint> f=convolution_ntt(_v,fsub),res;
+    vector<mint> fsub(fac.begin(),fac.begin()+(_n+m-1));
+    vector<mint> f=fast_convolution_ntt(_v,fsub),res(m);
     for(int i=0;i<(m);++i){
-      res.emplace_back(f[_n-1+i]*finv[i]);
+      res[i]=f[_n-1+i]*finv[i];
     }
     return res;
   }
@@ -63,19 +56,19 @@ private:
   // v = (v_0, v_1, ... , v_{n-1}), l に対し
   // g(x) = sum_i ( l-i+xCl v_i ) とする
   // {g(0), g(1), ... , g(n-1)} を返す
-  vector<mint> enumerate_g(int _n,vector<mint> &v,int l){
-    vector<mint> _v=v;
-
-    vector<mint> gsub(_n-1,0);
+  vector<mint> enumerate_g(int _n,const vector<mint>& v,int l){
+    vector<mint> gsub(_n);
     for(int i=0;i<(_n);++i){
-      gsub.emplace_back(fac[l+i]*finv[i]);
+      gsub[i]=fac[l+i]*finv[i];
     }
 
-    vector<mint> g=convolution_ntt(_v,gsub),res;
+    // 積から読む添字もずらすことで、長さ _n-1 の先頭のゼロ列を省く。
+    vector<mint> g=fast_convolution_ntt(v,gsub);
+    g.resize(_n);
     for(int i=0;i<(_n);++i){
-      res.emplace_back(g[_n-1+i]*finv[l]);
+      g[i]*=finv[l];
     }
-    return res;
+    return g;
   }
 
   
@@ -157,11 +150,8 @@ private:
 
 public:
   BoundedMonotonePathEngine() = default;
-  BoundedMonotonePathEngine(int _n,vector<int> _a,vector<int> _b){
-    n=_n;
-    a=_a;
-    b=_b;
-
+  BoundedMonotonePathEngine(int _n,vector<int> _a,vector<int> _b):
+    n(_n), a(std::move(_a)), b(std::move(_b)){
     for(int i=0;i<(n);++i){
       if(a[i]>b[i])zero_flag=1;
       if(i>0&&b[i]<a[i-1])zero_flag=1;
@@ -197,14 +187,13 @@ public:
     int m=max((n+max(a[n-1],b[n-1]))*2+10,100);
     fac.resize(m);
     finv.resize(m);
-    inv.resize(m);
-    fac[0]=fac[1]=1;
-    finv[0]=finv[1]=1;
-    inv[1]=1;
-    for(int i=2;i<(m);++i){
+    fac[0]=1;
+    for(int i=1;i<m;++i){
       fac[i]=fac[i-1]*i;
-      inv[i]=-inv[mod%i]*(mod/i);
-      finv[i]=finv[i-1]*inv[i];
+    }
+    finv.back()=fac.back().inv();
+    for(int i=m-1;i>0;--i){
+      finv[i-1]=finv[i]*i;
     }
   }
   
@@ -253,22 +242,19 @@ public:
       }
       else{
         // 右に伸ばす
-        int index=upper_bound(a.begin(),a.end(),qy)-a.begin();
         // (px,py), (qx=px,qy) ->
         // (qx,qy), (index,qy)
         vector<int> _a(qy-py+1);
-        for(int i=0;i<(qy-py+1);++i){
-          int index2=upper_bound(a.begin(),a.end(),py+i)-a.begin();
-          _a[i]=index2-px;
-          //if(i<qy-py-1)_a[i]++;
+        auto border=upper_bound(a.begin(),a.end(),py);
+        const auto start=border;
+        for(int y=py+1;y<=qy;++y){
+          while(border!=a.end() && *border<=y) ++border;
+          _a[y-py]=static_cast<int>(border-start);
         }
-        for(int i=qy-py;i>=(0);--i)_a[i]-=_a[0];
-        
-        
 
         now=sub(qy-py+1,_a,now);
         px=qx,py=qy;
-        qx=index-1;
+        qx=static_cast<int>(border-a.begin())-1;
       }
     }
 
@@ -299,7 +285,7 @@ inline Modint998244353 count_bounded_monotone_sequences(
     if(n + width > 1'000'000) throw std::length_error("monotone sequence lattice width exceeds capacity");
     std::vector<int> x(n), y(n);
     for(int i = 0; i < n; ++i){ x[i] = static_cast<int>(a[i] - shift); y[i] = static_cast<int>(b[i] - shift); }
-    bounded_monotone_sequences_internal::BoundedMonotonePathEngine engine(n, x, y);
+    bounded_monotone_sequences_internal::BoundedMonotonePathEngine engine(n, std::move(x), std::move(y));
     return engine.answer();
 }
 
