@@ -77,6 +77,25 @@ static void test_random_native(){
     }
 }
 
+static void test_quotient_digit_correction(){
+    const BigInteger base = BigInteger(1) << 32;
+    const BigInteger divisor = (BigInteger(1) << 95) + 1;
+    const BigInteger remainder = divisor - 1;
+    const auto check = [&](const BigInteger& value, const BigInteger& expected){
+        const auto [q, r] = BigInteger::divmod(value, divisor);
+        assert(q == expected && r == remainder);
+        const auto [negative_q, negative_r] = BigInteger::divmod(-value, divisor);
+        assert(negative_q == -expected && negative_r == -remainder);
+    };
+    check(divisor * base + remainder, base);
+    check(divisor * base - 1, base - 1);
+    const BigInteger unnormalized_divisor = (BigInteger(1) << 64) + base + 5;
+    const auto [q, r] = BigInteger::divmod(
+        unnormalized_divisor * base + 1, -unnormalized_divisor
+    );
+    assert(q == -base && r == 1);
+}
+
 static void test_increment_and_stream(){
     BigInteger value(-1);
     assert(value++ == -1 && value == 0);
@@ -101,6 +120,7 @@ int main(){
         test_parse_and_arithmetic();
         test_division_signs();
         test_random_native();
+        test_quotient_digit_correction();
         test_increment_and_stream();
         return 0;
     }

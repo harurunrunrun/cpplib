@@ -52,6 +52,8 @@ using MakeUnsignedT = typename MakeUnsigned<std::remove_cv_t<Integer>>::type;
 }  // namespace exact_integer_detail
 
 class ExactInteger{
+    friend class BigInteger;
+
     static constexpr std::uint64_t limb_base = std::uint64_t{1} << 32;
     static constexpr std::uint64_t decimal_base = 1'000'000'000;
 
@@ -106,6 +108,79 @@ class ExactInteger{
             }
         }
         return 0;
+    }
+
+    std::pair<ExactInteger, ExactInteger> divide_with_remainder(
+        const ExactInteger& divisor
+    ) const{
+        if(compare_magnitude(*this, divisor) < 0) return {ExactInteger{}, *this};
+        if(divisor.limbs_.size() <= 2){
+            auto [quotient, magnitude] = divmod(divisor.magnitude_to_unsigned<std::uint64_t>());
+            quotient.negative_ = (negative_ != divisor.negative_) && !quotient.is_zero();
+            ExactInteger remainder(magnitude);
+            remainder.negative_ = negative_ && !remainder.is_zero();
+            return {std::move(quotient), std::move(remainder)};
+        }
+
+        const std::size_t divisor_size = divisor.limbs_.size();
+        const std::size_t digits = limbs_.size() - divisor_size + 1;
+        // Normalize so the top divisor limb has its high bit set.
+        const int shift = std::countl_zero(divisor.limbs_.back());
+        ExactInteger normalized_divisor = divisor.absolute();
+        normalized_divisor <<= shift;
+        const auto& divisor_limbs = normalized_divisor.limbs_;
+        ExactInteger remainder = absolute();
+        remainder <<= shift;
+        remainder.limbs_.resize(limbs_.size() + 1);
+        ExactInteger quotient;
+        quotient.limbs_.resize(digits);
+        const std::uint64_t top = divisor_limbs[divisor_size - 1];
+        const std::uint64_t next = divisor_limbs[divisor_size - 2];
+        for(std::size_t index = digits; index-- > 0;){
+            auto* window = remainder.limbs_.data() + index;
+            const std::uint64_t high =
+                (static_cast<std::uint64_t>(window[divisor_size]) << 32) |
+                window[divisor_size - 1];
+            std::uint64_t digit = std::min(high / top, limb_base - 1);
+            std::uint64_t leftover = high - digit * top;
+            // Testing the next limb leaves an estimate at most one too large.
+            while(leftover < limb_base &&
+                  digit * next > ((leftover << 32) | window[divisor_size - 2])){
+                --digit;
+                leftover += top;
+            }
+            if(digit == 0) continue;
+
+            // Combine the subtraction borrow with the product carry.
+            std::uint64_t carry = 0;
+            for(std::size_t i = 0; i < divisor_size; ++i){
+                const std::uint64_t product = digit * divisor_limbs[i] + carry;
+                const auto low = static_cast<std::uint32_t>(product);
+                carry = (product >> 32) + (window[i] < low);
+                window[i] -= low;
+            }
+            const bool overestimated = window[divisor_size] < carry;
+            window[divisor_size] -= static_cast<std::uint32_t>(carry);
+            if(overestimated){
+                --digit;
+                carry = 0;
+                for(std::size_t i = 0; i < divisor_size; ++i){
+                    const std::uint64_t sum = carry + window[i] + divisor_limbs[i];
+                    window[i] = static_cast<std::uint32_t>(sum);
+                    carry = sum >> 32;
+                }
+                window[divisor_size] += static_cast<std::uint32_t>(carry);
+            }
+            quotient.limbs_[index] = static_cast<std::uint32_t>(digit);
+        }
+
+        remainder.limbs_.resize(divisor_size);
+        remainder >>= shift;
+        quotient.negative_ = negative_ != divisor.negative_;
+        remainder.negative_ = negative_;
+        quotient.normalize();
+        remainder.normalize();
+        return {std::move(quotient), std::move(remainder)};
     }
 
     static std::vector<std::uint32_t> add_magnitudes(

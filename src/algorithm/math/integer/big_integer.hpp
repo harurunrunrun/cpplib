@@ -151,41 +151,7 @@ public:
         if(divisor.is_zero()){
             throw std::domain_error("BigInteger division by zero");
         }
-        ExactInteger remainder = dividend.value_.absolute();
-        ExactInteger positive_divisor = divisor.value_.absolute();
-        ExactInteger quotient = 0;
-        const std::size_t divisor_bits = positive_divisor.bit_length();
-        if(remainder < positive_divisor){
-        }else if(divisor_bits <= 64){
-            auto [magnitude_quotient, magnitude_remainder] =
-                remainder.divmod(positive_divisor.checked_to<std::uint64_t>());
-            quotient = std::move(magnitude_quotient);
-            remainder = magnitude_remainder;
-        }else{
-            // Long division producing about 31 quotient bits per step.  The top 32 bits of
-            // the divisor, rounded up, give an underestimate of each quotient digit.
-            const std::size_t divisor_shift = divisor_bits - 32;
-            const std::uint64_t divisor_top =
-                (positive_divisor >> divisor_shift).checked_to<std::uint64_t>() + 1;
-            while(remainder >= positive_divisor){
-                const std::size_t remainder_bits = remainder.bit_length();
-                const std::size_t shift = remainder_bits - divisor_shift > 64
-                    ? remainder_bits - divisor_shift - 64 : 0;
-                const std::uint64_t remainder_top =
-                    (remainder >> (divisor_shift + shift)).checked_to<std::uint64_t>();
-                std::uint64_t digit = remainder_top / divisor_top;
-                if(digit == 0) digit = 1;
-                ExactInteger product = positive_divisor;
-                product *= digit;
-                product <<= shift;
-                remainder -= product;
-                ExactInteger quotient_digit(digit);
-                quotient_digit <<= shift;
-                quotient += quotient_digit;
-            }
-        }
-        if(dividend.is_negative() != divisor.is_negative()) quotient = -quotient;
-        if(dividend.is_negative()) remainder = -remainder;
+        auto [quotient, remainder] = dividend.value_.divide_with_remainder(divisor.value_);
         return {
             BigInteger(std::move(quotient)),
             BigInteger(std::move(remainder))
