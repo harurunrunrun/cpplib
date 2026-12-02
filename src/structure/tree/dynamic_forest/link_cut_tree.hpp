@@ -1,14 +1,14 @@
 #ifndef CPPLIB_SRC_STRUCTURE_TREE_DYNAMIC_FOREST_LINK_CUT_TREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_TREE_DYNAMIC_FOREST_LINK_CUT_TREE_HPP_INCLUDED
 
-#include <array>
-#include "../../array/static_or_vector.hpp"
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "../../array/static_or_vector.hpp"
 
 template<auto Monoid, int MAX_SIZE = -1>
 struct LinkCutTree{
@@ -39,6 +39,7 @@ private:
 
     int _n = 0;
     std::unique_ptr<State> state;
+    std::vector<int> ancestors;
 
     void check_vertex(int v, const char* message) const{
         if(v < 0 || _n <= v)[[unlikely]] throw std::runtime_error(message);
@@ -102,17 +103,7 @@ private:
         pull(p);
         pull(v);
     }
-    void splay(int v){
-        static cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack;
-        if constexpr(MAX_SIZE < 0) stack.ensure(static_cast<std::size_t>(_n));
-        int count = 0;
-        int x = v;
-        stack[count++] = x;
-        while(!is_splay_root(x)){
-            x = state->parent[x];
-            stack[count++] = x;
-        }
-        while(count > 0) push(stack[--count]);
+    void rotate_to_auxiliary_root(int v){
         while(!is_splay_root(v)){
             int p = state->parent[v];
             int g = state->parent[p];
@@ -123,15 +114,32 @@ private:
             rotate(v);
         }
     }
+    void splay(int v){
+        if(is_splay_root(v)){
+            push(v);
+            return;
+        }
+        ancestors.clear();
+        int x = v;
+        ancestors.push_back(x);
+        while(!is_splay_root(x)){
+            x = state->parent[x];
+            ancestors.push_back(x);
+        }
+        for(auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) push(*it);
+        rotate_to_auxiliary_root(v);
+    }
     int access(int v){
         int last = -1;
         for(int x = v; x != -1; x = state->parent[x]){
             splay(x);
-            state->right[x] = last;
-            pull(x);
+            if(state->right[x] != last){
+                state->right[x] = last;
+                pull(x);
+            }
             last = x;
         }
-        splay(v);
+        if(last != v) splay(v);
         return last;
     }
     void make_root_unchecked(int v){
@@ -145,14 +153,15 @@ private:
             if(state->left[v] == -1) break;
             v = state->left[v];
         }
-        splay(v);
+        // 左端を探す途中で遅延情報を伝播済み。
+        rotate_to_auxiliary_root(v);
         return v;
     }
     bool expose_path_unchecked(int u, int v){
         make_root_unchecked(u);
-        if(find_root_unchecked(v) != u) return false;
         access(v);
-        return true;
+        // u は根にした直後は親を持たない。連結なら v の補助木に移る。
+        return u == v || state->parent[u] != -1;
     }
     int kth_in_auxiliary_tree(int v, int k){
         while(true){
@@ -161,7 +170,7 @@ private:
             if(k < left_size){
                 v = state->left[v];
             }else if(k == left_size){
-                splay(v);
+                rotate_to_auxiliary_root(v);
                 return v;
             }else{
                 k -= left_size + 1;
@@ -242,8 +251,7 @@ public:
     bool link(int u, int v){
         check_vertex(u, "library assertion fault: range violation (link).");
         check_vertex(v, "library assertion fault: range violation (link).");
-        make_root_unchecked(u);
-        if(find_root_unchecked(v) == u) return false;
+        if(expose_path_unchecked(u, v)) return false;
         state->parent[u] = v;
         return true;
     }

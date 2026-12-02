@@ -1,14 +1,14 @@
 #ifndef CPPLIB_SRC_STRUCTURE_TREE_DYNAMIC_FOREST_LAZY_LINK_CUT_TREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_TREE_DYNAMIC_FOREST_LAZY_LINK_CUT_TREE_HPP_INCLUDED
 
-#include <array>
-#include "../../array/static_or_vector.hpp"
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "../../array/static_or_vector.hpp"
 
 template<auto MonoidActLen, int MAX_SIZE = -1>
 struct LazyLinkCutTree{
@@ -17,12 +17,15 @@ struct LazyLinkCutTree{
     using T = typename std::remove_cvref_t<decltype(MonoidActLen)>::T;
 
 private:
+    static constexpr unsigned char REVERSED = 1;
+    static constexpr unsigned char PENDING_ACTION = 2;
+
     struct State{
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> left{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> right{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> parent{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> size{};
-        cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> reversed{};
+        cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> flags{};
         cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> value;
         cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> aggregate;
         cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> rev_aggregate;
@@ -32,7 +35,7 @@ private:
             right.resize(static_cast<std::size_t>(n));
             parent.resize(static_cast<std::size_t>(n));
             size.resize(static_cast<std::size_t>(n));
-            reversed.resize(static_cast<std::size_t>(n));
+            flags.resize(static_cast<std::size_t>(n));
             value.resize(static_cast<std::size_t>(n));
             aggregate.resize(static_cast<std::size_t>(n));
             rev_aggregate.resize(static_cast<std::size_t>(n));
@@ -42,6 +45,7 @@ private:
 
     int _n = 0;
     std::unique_ptr<State> state;
+    std::vector<int> ancestors;
 
     void check_vertex(int v, const char* message) const{
         if(v < 0 || _n <= v)[[unlikely]] throw std::runtime_error(message);
@@ -76,23 +80,28 @@ private:
         state->aggregate[v] = MonoidActLen.mapping(f, state->aggregate[v], state->size[v]);
         state->rev_aggregate[v] = MonoidActLen.mapping(f, state->rev_aggregate[v], state->size[v]);
         state->lazy[v] = MonoidActLen.composition(f, state->lazy[v]);
+        state->flags[v] |= PENDING_ACTION;
     }
     void toggle(int v){
         if(v == -1) return;
         std::swap(state->left[v], state->right[v]);
         using std::swap;
         swap(state->aggregate[v], state->rev_aggregate[v]);
-        state->reversed[v] = !state->reversed[v];
+        state->flags[v] ^= REVERSED;
     }
     void push(int v){
-        if(state->reversed[v]){
+        const unsigned char flags = state->flags[v];
+        if(flags == 0) return;
+        if(flags & REVERSED){
             toggle(state->left[v]);
             toggle(state->right[v]);
-            state->reversed[v] = false;
         }
-        all_apply(state->left[v], state->lazy[v]);
-        all_apply(state->right[v], state->lazy[v]);
-        state->lazy[v] = MonoidActLen.id();
+        if(flags & PENDING_ACTION){
+            all_apply(state->left[v], state->lazy[v]);
+            all_apply(state->right[v], state->lazy[v]);
+            state->lazy[v] = MonoidActLen.id();
+        }
+        state->flags[v] = 0;
     }
     void rotate(int v){
         int p = state->parent[v];
@@ -116,17 +125,7 @@ private:
         pull(p);
         pull(v);
     }
-    void splay(int v){
-        static cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack;
-        if constexpr(MAX_SIZE < 0) stack.ensure(static_cast<std::size_t>(_n));
-        int count = 0;
-        int x = v;
-        stack[count++] = x;
-        while(!is_splay_root(x)){
-            x = state->parent[x];
-            stack[count++] = x;
-        }
-        while(count > 0) push(stack[--count]);
+    void rotate_to_auxiliary_root(int v){
         while(!is_splay_root(v)){
             int p = state->parent[v];
             int g = state->parent[p];
@@ -137,15 +136,32 @@ private:
             rotate(v);
         }
     }
+    void splay(int v){
+        if(is_splay_root(v)){
+            push(v);
+            return;
+        }
+        ancestors.clear();
+        int x = v;
+        ancestors.push_back(x);
+        while(!is_splay_root(x)){
+            x = state->parent[x];
+            ancestors.push_back(x);
+        }
+        for(auto it = ancestors.rbegin(); it != ancestors.rend(); ++it) push(*it);
+        rotate_to_auxiliary_root(v);
+    }
     int access(int v){
         int last = -1;
         for(int x = v; x != -1; x = state->parent[x]){
             splay(x);
-            state->right[x] = last;
-            pull(x);
+            if(state->right[x] != last){
+                state->right[x] = last;
+                pull(x);
+            }
             last = x;
         }
-        splay(v);
+        if(last != v) splay(v);
         return last;
     }
     void make_root_unchecked(int v){
@@ -159,14 +175,15 @@ private:
             if(state->left[v] == -1) break;
             v = state->left[v];
         }
-        splay(v);
+        // 左端を探す途中で遅延情報を伝播済み。
+        rotate_to_auxiliary_root(v);
         return v;
     }
     bool expose_path_unchecked(int u, int v){
         make_root_unchecked(u);
-        if(find_root_unchecked(v) != u) return false;
         access(v);
-        return true;
+        // u は根にした直後は親を持たない。連結なら v の補助木に移る。
+        return u == v || state->parent[u] != -1;
     }
     int kth_in_auxiliary_tree(int v, int k){
         while(true){
@@ -175,7 +192,7 @@ private:
             if(k < left_size){
                 v = state->left[v];
             }else if(k == left_size){
-                splay(v);
+                rotate_to_auxiliary_root(v);
                 return v;
             }else{
                 k -= left_size + 1;
@@ -193,7 +210,7 @@ public:
         for(int k = 0; k < (MAX_SIZE < 0 ? _n : MAX_SIZE); k++){
             state->left[k] = state->right[k] = state->parent[k] = -1;
             state->size[k] = 1;
-            state->reversed[k] = false;
+            state->flags[k] = 0;
             state->value[k] = MonoidActLen.e();
             state->aggregate[k] = MonoidActLen.e();
             state->rev_aggregate[k] = MonoidActLen.e();
@@ -232,7 +249,7 @@ public:
         const int vertex = _n;
         state->left[vertex] = state->right[vertex] = state->parent[vertex] = -1;
         state->size[vertex] = 1;
-        state->reversed[vertex] = false;
+        state->flags[vertex] = 0;
         state->value[vertex] = state->aggregate[vertex] = state->rev_aggregate[vertex] = initial;
         state->lazy[vertex] = MonoidActLen.id();
         _n = next_size;
@@ -259,8 +276,7 @@ public:
     bool link(int u, int v){
         check_vertex(u, "library assertion fault: range violation (link).");
         check_vertex(v, "library assertion fault: range violation (link).");
-        make_root_unchecked(u);
-        if(find_root_unchecked(v) == u) return false;
+        if(expose_path_unchecked(u, v)) return false;
         state->parent[u] = v;
         return true;
     }
