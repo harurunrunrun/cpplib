@@ -2,8 +2,9 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_SUBGRAPH_ANALYSIS_ENUMERATE_TRIANGLES_HPP_INCLUDED
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -40,26 +41,39 @@ long long enumerate_triangles(
         return left < right;
     };
 
-    std::vector<std::vector<int>> outgoing(static_cast<std::size_t>(vertex_count));
-    for(const auto& [edge_left, edge_right]: edges){
-        int left = edge_left;
-        int right = edge_right;
+    const auto orient = [&](int left, int right){
         if(!less_vertex(left, right)) std::swap(left, right);
-        outgoing[static_cast<std::size_t>(left)].push_back(right);
+        return std::pair{left, right};
+    };
+    std::vector<std::size_t> offset(static_cast<std::size_t>(vertex_count) + 1);
+    for(const auto& [left, right]: edges){
+        ++offset[static_cast<std::size_t>(orient(left, right).first) + 1];
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> adjacent(edges.size());
+    for(const auto& [left, right]: edges){
+        const auto [from, to] = orient(left, right);
+        adjacent[offset[from]++] = to;
+    }
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
+    const auto outgoing = [&](int vertex){
+        return std::span<const int>(adjacent).subspan(offset[vertex], offset[vertex + 1] - offset[vertex]);
+    };
 
     std::vector<int> marked(static_cast<std::size_t>(vertex_count), -1);
     long long triangle_count = 0;
     for(int first = 0; first < vertex_count; ++first){
-        for(int neighbor: outgoing[static_cast<std::size_t>(first)]){
-            marked[static_cast<std::size_t>(neighbor)] = first;
-        }
-        for(int second: outgoing[static_cast<std::size_t>(first)]){
-            for(int third: outgoing[static_cast<std::size_t>(second)]){
-                if(marked[static_cast<std::size_t>(third)] != first) continue;
-                std::array<int, 3> triangle{first, second, third};
-                std::sort(triangle.begin(), triangle.end());
-                callback(triangle[0], triangle[1], triangle[2]);
+        const auto neighbors = outgoing(first);
+        for(int neighbor: neighbors) marked[neighbor] = first;
+        for(int second: neighbors){
+            for(int third: outgoing(second)){
+                if(marked[third] != first) continue;
+                int a = first, b = second, c = third;
+                if(a > b) std::swap(a, b);
+                if(b > c) std::swap(b, c);
+                if(a > b) std::swap(a, b);
+                callback(a, b, c);
                 ++triangle_count;
             }
         }
