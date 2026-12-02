@@ -2,7 +2,11 @@
 #define CPPLIB_SRC_ALGORITHM_RANGE_OFFLINE_QUERY_OFFLINE_3D_DOMINANCE_HPP_INCLUDED
 
 #include <algorithm>
-#include <cstdint>
+#include <cstddef>
+#include <limits>
+#include <numeric>
+#include <stdexcept>
+#include <tuple>
 #include <vector>
 
 struct DominancePoint3D{
@@ -10,57 +14,94 @@ struct DominancePoint3D{
 };
 
 inline std::vector<long long> offline_3d_dominance(const std::vector<DominancePoint3D>& points){
-    struct Node { long long x, y, z; int index, z_index; };
+    if(points.empty()) return {};
+    if(points.size() > std::numeric_limits<int>::max()) throw std::length_error("3D dominance input size");
+    struct Node{ long long y; int z; int group; };
     const int n = static_cast<int>(points.size());
     std::vector<long long> zs;
     zs.reserve(n);
     for(const auto& point: points) zs.push_back(point.z);
     std::sort(zs.begin(), zs.end());
     zs.erase(std::unique(zs.begin(), zs.end()), zs.end());
+
+    const auto coordinates = [](const DominancePoint3D& point){
+        return std::tie(point.x, point.y, point.z);
+    };
     std::vector<Node> nodes;
     nodes.reserve(n);
-    for(int i = 0; i < n; ++i){
-        nodes.push_back({points[i].x, points[i].y, points[i].z, i,
-                         static_cast<int>(std::lower_bound(zs.begin(), zs.end(), points[i].z) - zs.begin()) + 1});
-    }
-    std::sort(nodes.begin(), nodes.end(), [](const Node& a, const Node& b){
-        if(a.x != b.x) return a.x < b.x;
-        if(a.y != b.y) return a.y < b.y;
-        return a.z < b.z;
-    });
-    std::vector<long long> answer(n);
-    std::vector<int> bit(zs.size() + 1);
-    auto add = [&](int p, int value){ for(; p < static_cast<int>(bit.size()); p += p & -p) bit[p] += value; };
-    auto sum = [&](int p){ int result = 0; for(; p > 0; p -= p & -p) result += bit[p]; return result; };
-    std::vector<Node> buffer(n);
-    auto solve = [&](auto&& self, int left, int right) -> void {
-        if(right - left <= 1) return;
-        const int middle = left + (right - left) / 2;
-        self(self, left, middle);
-        self(self, middle, right);
-        int i = left, j = middle, k = left;
-        while(j < right){
-            while(i < middle && nodes[i].y <= nodes[j].y){
-                add(nodes[i].z_index, 1);
-                buffer[k++] = nodes[i++];
+    std::vector<int> group_of(n), weight;
+    weight.reserve(n);
+    {
+        std::vector<int> order(n);
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](int a, int b){
+            return coordinates(points[a]) < coordinates(points[b]);
+        });
+        for(int i = 0; i < n; ++i){
+            const int index = order[i];
+            const auto& point = points[index];
+            if(i == 0 || coordinates(point) != coordinates(points[order[i - 1]])){
+                const int z = static_cast<int>(std::lower_bound(zs.begin(), zs.end(), point.z) - zs.begin()) + 1;
+                nodes.push_back({point.y, z, static_cast<int>(weight.size())});
+                weight.push_back(0);
             }
-            answer[nodes[j].index] += sum(nodes[j].z_index);
-            buffer[k++] = nodes[j++];
+            ++weight.back();
+            group_of[index] = static_cast<int>(weight.size()) - 1;
         }
-        while(i < middle){ add(nodes[i].z_index, 1); buffer[k++] = nodes[i++]; }
-        for(int p = left; p < middle; ++p) add(nodes[p].z_index, -1);
-        while(j < right) buffer[k++] = nodes[j++];
-        std::copy(buffer.begin() + left, buffer.begin() + right, nodes.begin() + left);
-    };
-    solve(solve, 0, n);
-    // Equal points must count all other equal points, including those in the same CDQ side.
-    for(int left = 0; left < n; ){
-        int right = left + 1;
-        while(right < n && nodes[right].x == nodes[left].x &&
-              nodes[right].y == nodes[left].y && nodes[right].z == nodes[left].z) ++right;
-        for(int i = left; i < right; ++i) answer[nodes[i].index] += right - i - 1;
-        left = right;
     }
+
+    std::vector<int> dominated(weight.size());
+    for(std::size_t group = 0; group < weight.size(); ++group) dominated[group] = weight[group] - 1;
+    std::vector<int> bit(zs.size() + 1);
+    const auto add = [&](std::size_t position, int value){
+        for(; position < bit.size(); position += position & -position) bit[position] += value;
+    };
+    const auto sum = [&](int position){
+        int result = 0;
+        for(; position > 0; position -= position & -position) result += bit[position];
+        return result;
+    };
+    const auto by_y = [](const Node& a, const Node& b){ return a.y < b.y; };
+    const auto solve = [&](auto&& self, Node* source, Node* destination, int left, int right) -> void {
+        if(right - left <= 16){
+            for(int j = left; j < right; ++j){
+                const auto& current = source[j];
+                int subtotal = 0;
+                for(int i = left; i < j; ++i){
+                    if(source[i].y <= current.y && source[i].z <= current.z) subtotal += weight[source[i].group];
+                }
+                dominated[current.group] += subtotal;
+            }
+            std::copy(source + left, source + right, destination + left);
+            std::sort(destination + left, destination + right, by_y);
+            return;
+        }
+        const int middle = left + (right - left) / 2;
+        self(self, destination, source, left, middle);
+        self(self, destination, source, middle, right);
+        int i = left, output = left;
+        for(int j = middle; j < right; ++j){
+            while(i < middle && source[i].y <= source[j].y){
+                add(source[i].z, weight[source[i].group]);
+                destination[output++] = source[i++];
+            }
+            dominated[source[j].group] += sum(source[j].z);
+            destination[output++] = source[j];
+        }
+        for(int p = left; p < i; ++p) add(source[p].z, -weight[source[p].group]);
+        std::copy(source + i, source + middle, destination + output);
+    };
+    if(std::is_sorted(nodes.begin(), nodes.end(), by_y)){
+        for(const auto& node: nodes){
+            dominated[node.group] += sum(node.z);
+            add(node.z, weight[node.group]);
+        }
+    }else{
+        auto buffer = nodes;
+        solve(solve, buffer.data(), nodes.data(), 0, static_cast<int>(nodes.size()));
+    }
+    std::vector<long long> answer(n);
+    for(int i = 0; i < n; ++i) answer[i] = dominated[group_of[i]];
     return answer;
 }
 
