@@ -65,7 +65,15 @@ public:
 
     std::uint64_t square_root() const{ return square_root_; }
     std::size_t size() const{ return table_size_; }
+    std::size_t first_small_index() const{ return high_length_; }
     std::uint64_t value(std::size_t index) const{ return values_[index]; }
+
+    std::size_t divided_index(std::size_t index, std::uint64_t divisor) const{
+        // floor(floor(n / index) / divisor) equals floor(n / (index * divisor)).
+        const auto high_source = index * divisor;
+        if(high_source < high_length_) return static_cast<std::size_t>(high_source);
+        return table_size_ - static_cast<std::size_t>(values_[index] / divisor);
+    }
 
     std::size_t index_of(std::uint64_t value) const{
         if(value == 0 || value > n_)[[unlikely]]{
@@ -121,43 +129,6 @@ inline void validate_operation(const AssociativeSieveOperation& operation){
     }
 }
 
-inline Value add(Value left, const Value& right){
-    for(std::size_t state = 0; state < 4; ++state) left[state] += right[state];
-    return left;
-}
-
-inline Value subtract(Value left, const Value& right){
-    for(std::size_t state = 0; state < 4; ++state) left[state] -= right[state];
-    return left;
-}
-
-inline Value multiply(
-    const Value& left,
-    const Value& right,
-    const AssociativeSieveOperation& operation
-){
-    Value result{};
-    for(std::size_t first = 0; first < 4; ++first){
-        for(std::size_t second = 0; second < 4; ++second){
-            result[operation[first][second]] += left[first] * right[second];
-        }
-    }
-    return result;
-}
-
-inline Value prime_power_value(
-    std::uint64_t prime,
-    std::uint32_t exponent,
-    mint prime_weight
-){
-    Value result{};
-    const std::size_t state = static_cast<std::size_t>(
-        prime % 4 * (exponent % 4) % 4
-    );
-    result[state] = prime_weight.pow(exponent);
-    return result;
-}
-
 inline Polynomial<998244353> residue_power_prefix_polynomial(
     std::uint32_t exponent,
     std::uint32_t residue
@@ -190,17 +161,45 @@ inline std::vector<mint> residue_power_prefixes(
     std::uint32_t exponent,
     std::uint32_t residue
 ){
-    std::vector<mint> points;
-    points.reserve(table.size() - 1);
-    for(std::size_t index = 1; index < table.size(); ++index){
-        const std::uint64_t value = table.value(index);
-        const std::uint64_t count =
-            value < residue ? 0 : (value - residue) / 4 + 1;
-        points.emplace_back(static_cast<long long>(count));
+    std::vector<mint> result(table.size());
+    const auto residue_count = [residue](std::uint64_t value){
+        return value < residue ? 0 : (value - residue) / 4 + 1;
+    };
+    if(exponent <= 1){
+        for(std::size_t index = 1; index < table.size(); ++index){
+            const mint count(residue_count(table.value(index)));
+            result[index] = exponent == 0
+                ? count : count * (mint(2) * (count - mint(1)) + mint(residue));
+        }
+        return result;
     }
-    return multipoint_evaluation<998244353>(
+
+    // The small quotients are consecutive and can be swept directly.
+    mint sum{};
+    for(std::uint64_t value = 1; value <= table.square_root(); ++value){
+        if(value % 4 == residue) sum += mint(value).pow(exponent);
+        result[table.size() - value] = sum;
+    }
+
+    const auto high_end = table.first_small_index();
+    if(high_end < 2) return result;
+    std::vector<mint> points;
+    points.reserve(high_end - 1);
+    std::vector<std::size_t> position(high_end);
+    std::uint64_t previous_count = 0;
+    for(std::size_t index = 1; index < high_end; ++index){
+        const auto count = residue_count(table.value(index));
+        if(points.empty() || count != previous_count){
+            points.emplace_back(count);
+            previous_count = count;
+        }
+        position[index] = points.size() - 1;
+    }
+    const auto evaluated = multipoint_evaluation<998244353>(
         residue_power_prefix_polynomial(exponent, residue), points
     );
+    for(std::size_t index = 1; index < high_end; ++index) result[index] = evaluated[position[index]];
+    return result;
 }
 
 inline std::vector<Value> prime_prefix_table(
@@ -215,8 +214,8 @@ inline std::vector<Value> prime_prefix_table(
     const std::vector<mint> residue_three =
         residue_power_prefixes(table, exponent, 3);
     for(std::size_t index = 1; index < table.size(); ++index){
-        result[index][1] = residue_one[index - 1] - mint(1);
-        result[index][3] = residue_three[index - 1];
+        result[index][1] = residue_one[index] - mint(1);
+        result[index][3] = residue_three[index];
     }
 
     Value primes_before{};
@@ -226,23 +225,13 @@ inline std::vector<Value> prime_prefix_table(
         const std::uint64_t prime = primes[prime_index];
         const std::uint64_t square = prime * prime;
         const mint weight = prime_weights[prime_index];
-        for(std::size_t index = 1;
-            index < table.size() && table.value(index) >= square;
-            ++index){
-            const std::size_t source_index = table.index_of(
-                table.value(index) / prime
-            );
-            for(std::size_t source_state: {std::size_t(1), std::size_t(3)}){
-                const std::size_t target_state = static_cast<std::size_t>(
-                    prime % 4 * source_state % 4
-                );
-                result[index][target_state] -= weight * (
-                    result[source_index][source_state] -
-                    primes_before[source_state]
-                );
-            }
+        const std::size_t residue = prime % 4;
+        for(std::size_t index = 1; index < table.size() && table.value(index) >= square; ++index){
+            const auto& source = result[table.divided_index(index, prime)];
+            result[index][residue] -= weight * (source[1] - primes_before[1]);
+            result[index][residue ^ 2] -= weight * (source[3] - primes_before[3]);
         }
-        primes_before[static_cast<std::size_t>(prime % 4)] += weight;
+        primes_before[residue] += weight;
     }
 
     const mint two_weight = mint(2).pow(exponent);
@@ -280,42 +269,44 @@ inline std::vector<AssociativeSieveValue> associative_sieve_summatory_quotients(
         prime_prefix_table(table, primes, prime_weights, exponent);
     std::vector<Value> result = prime_prefix;
 
+    struct PrimePower{
+        std::uint64_t value, next_value;
+        mint weight, next_weight;
+        std::size_t state, next_state;
+    };
+    std::vector<PrimePower> powers;
     for(std::size_t reversed = primes.size(); reversed > 0; --reversed){
         const std::size_t prime_index = reversed - 1;
         const std::uint64_t prime = primes[prime_index];
-        const std::uint64_t square = prime * prime;
         const mint prime_weight = prime_weights[prime_index];
-        const Value primes_through_current =
-            prime_prefix[table.index_of(prime)];
-        for(std::size_t index = 1;
-            index < table.size() && table.value(index) >= square;
-            ++index){
-            const std::uint64_t limit = table.value(index);
-            std::uint64_t power = prime;
-            std::uint32_t power_exponent = 1;
-            while(power <= limit / prime){
-                const Value remaining = subtract(
-                    result[table.index_of(limit / power)],
-                    primes_through_current
-                );
-                result[index] = add(
-                    result[index],
-                    multiply(
-                        prime_power_value(
-                            prime, power_exponent, prime_weight
-                        ),
-                        remaining,
-                        operation
-                    )
-                );
-                result[index] = add(
-                    result[index],
-                    prime_power_value(
-                        prime, power_exponent + 1, prime_weight
-                    )
-                );
-                power *= prime;
-                ++power_exponent;
+        const Value& primes_through_current = prime_prefix[table.index_of(prime)];
+        powers.clear();
+        std::uint64_t value = prime;
+        mint weight = prime_weight;
+        std::size_t state = prime % 4;
+        const auto upper = n / prime;
+        while(value <= upper){
+            const auto next_value = value * prime;
+            const auto next_weight = weight * prime_weight;
+            const std::size_t next_state = (state + prime) % 4;
+            powers.push_back({value, next_value, weight, next_weight, state, next_state});
+            value = next_value;
+            weight = next_weight;
+            state = next_state;
+        }
+
+        for(std::size_t index = 1; index < table.size() && table.value(index) >= prime * prime; ++index){
+            const auto limit = table.value(index);
+            auto& destination = result[index];
+            for(const auto& power: powers){
+                if(power.next_value > limit) break;
+                const auto& source = result[table.divided_index(index, power.value)];
+                const auto& transition = operation[power.state];
+                for(std::size_t residue = 0; residue < 4; ++residue){
+                    destination[transition[residue]] += power.weight
+                        * (source[residue] - primes_through_current[residue]);
+                }
+                destination[power.next_state] += power.next_weight;
             }
         }
     }
