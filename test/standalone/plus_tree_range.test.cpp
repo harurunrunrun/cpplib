@@ -349,6 +349,10 @@ int main(){
     assert(sparse.prod(0, 1, 2, 3) == 1);
     PlusMinusOneRMQ pm({0, 1, 0, -1, 0});
     assert(pm.argmin(0, 5) == 3);
+    std::vector<int> periodic(80);
+    for(int i = 0; i < 80; ++i) periodic[i] = i % 2;
+    PlusMinusOneRMQ ties(std::move(periodic));
+    assert(ties.argmin(5, 13) == 6);
     FischerHeunRMQ<int> rmq({5, 2, 7, 1, 3});
     assert(rmq.argmin(1, 5) == 3);
 

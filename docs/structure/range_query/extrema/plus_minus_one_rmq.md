@@ -4,6 +4,7 @@ documentation_of: ../../../../src/structure/range_query/extrema/plus_minus_one_r
 ---
 
 隣接する要素の差が常に $+1$ または $-1$ の整数列に特化した静的な RMQ である。
+ブロック内の最小位置を、差の符号パターンから配列で引く。ブロック間の最小位置には Sparse Table を使う。
 
 ## API
 
@@ -16,7 +17,7 @@ documentation_of: ../../../../src/structure/range_query/extrema/plus_minus_one_r
 
 列の長さを $N$ とする。
 
-- 構築: $O(N\log N)$（同じ型のブロックの表は共有する）
+- 構築と保持領域は $O(N)$。同じ符号パターンのブロックは同じ表を使う。
 - `size`, `argmin`, `minimum`: $O(1)$
 
 ## 注意点
