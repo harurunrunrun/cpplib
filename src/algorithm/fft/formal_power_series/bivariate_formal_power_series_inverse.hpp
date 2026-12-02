@@ -28,7 +28,7 @@ inline std::size_t transform_size(std::size_t required){
 }
 
 template<int MOD>
-inline constexpr bool use_montgomery = MOD >= 3 && MOD < (1 << 30) && MOD % 2 == 1;
+inline constexpr bool use_montgomery = convolution_internal::native_ntt_modulus<MOD>;
 
 template<int MOD>
 using Ring = std::conditional_t<use_montgomery<MOD>,
