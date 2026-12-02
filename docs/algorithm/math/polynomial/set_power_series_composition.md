@@ -16,13 +16,8 @@ std::vector<T> compose_exponential_generating_function_set_power_series(
 );
 ```
 
-`series[0] == 0` かつ `exponential_coefficients.size() == N + 1` のとき、$e_k$ を `exponential_coefficients[k]`、$s$ を `series` として
-
-$$
-\sum_{k=0}^{N} e_k \frac{s^k}{k!}
-$$
-
-を返す。次元を 1 つずつ追加し、各段階でランク付き zeta 変換された係数を更新する。
+`series[0] == 0` かつ `exponential_coefficients.size() == N + 1` のとき、$e_k$ を `exponential_coefficients[k]`、$s$ を `series` として、$\sum_{k=0}^{N} e_k s^k/k!$ を返す。
+次元を1つずつ追加し、各部分集合のランク付き係数を連続した領域で更新する。有効なランクに処理を絞り、`Modint` の積は64ビットに収まる範囲でまとめて剰余を取る。
 
 ## 一変数多項式の合成
 
@@ -48,13 +43,8 @@ std::vector<T> set_power_series_power_projection(
 );
 ```
 
-$Q$ を `output_count`、$w_S$ を `weights[S]` として、$0 \le k < Q$ について
-
-$$
-\sum_{S\subseteq\{0,\ldots,N-1\}} w_S \, [x^S] s^k
-$$
-
-を順に並べた長さ $Q$ の列を返す。部分集合畳み込みの転置を次元ごとに適用し、$s$ の空集合の係数は最後に二項展開で戻す。`output_count == 0` なら空の列を返す。
+$Q$ を `output_count`、$w_S$ を `weights[S]` として、$0 \le k < Q$ について $\sum_{S\subseteq\{0,\ldots,N-1\}} w_S [x^S] s^k$ を順に並べた長さ $Q$ の列を返す。
+必要な冪の次数まで部分集合畳み込みの転置を適用する。$s$ の空集合の係数が非零の場合は最後に二項展開で戻す。`output_count == 0` なら空の列を返す。
 
 ## API別の時間計算量・空間計算量
 
@@ -71,5 +61,5 @@ $$
 - 集合冪級数の長さは $0$ でない 2 の冪でなければならない。
 - `exponential_coefficients` の長さは $N + 1$ でなければならない。
 - 冪射影の `series` と `weights` の長さは等しくなければならない。
-- `T` は四則演算、整数からの構築、等値比較を提供する必要がある。冪射影では $\max(N, Q-1)$ の階乗が可逆でなければならない（合成の 2 関数は除算を行わない）。
+- `T` は四則演算、整数からの構築、等値比較を提供する必要がある。冪射影で $s$ の空集合の係数が非零の場合、$(Q-1)!$ が可逆でなければならない。
 - 入力の契約違反では `std::invalid_argument`（長さの不正）または `std::domain_error`（指数型母関数の合成で `series[0] != 0`）を送出する。
