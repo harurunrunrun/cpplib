@@ -3,7 +3,7 @@ title: Dynamic Segment Tree (動的セグメント木)
 documentation_of: ../../../../src/structure/segtree/dynamic/dynamic_segtree.hpp
 ---
 
-長さの大きいモノイドの列について、必要な部分だけノードを作成して、1 点の更新と区間積を $O(\log \texttt{MAX_SIZE})$ で行う。
+長さの大きいモノイドの列について、値を設定した位置の共通する上位ビットをまとめ、分岐点と葉だけを保持する。1 点の更新と区間積を $O(\log \texttt{MAX_SIZE})$ で行う。
 
 添字はすべて 0-indexed である。
 
@@ -51,9 +51,9 @@ void set(long long k, const S& x)
 
 ## 時間計算量
 
-- $O(\log \texttt{MAX_SIZE})$
+- 償却 $O(\log \texttt{MAX_SIZE})$
 
-新しく確保するノード数も $O(\log \texttt{MAX_SIZE})$ である。
+新しい位置を設定するとき、追加するノードは葉と分岐点の最大 2 個である。異なる $K$ 位置を設定した後の空間は $O(K+1)$ である。
 
 
 ## get

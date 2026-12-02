@@ -1,430 +1,220 @@
 #ifndef CPPLIB_SRC_STRUCTURE_SEGTREE_DYNAMIC_DYNAMIC_SEGTREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_DYNAMIC_DYNAMIC_SEGTREE_HPP_INCLUDED
-#include <memory>
-#include <vector>
-#include <vector>
+
+#include <algorithm>
+#include <bit>
+#include <functional>
 #include <stdexcept>
 #include <type_traits>
-#include <functional>
-#include <limits>
-#include <algorithm>
+#include <utility>
+#include <vector>
+
+#include "../../array/static_or_vector.hpp"
 #include "../../types/monoid/monoid.hpp"
 
-template<auto Monoid, long long MAX_SIZE = -1>
-struct DynamicSegtree{
-    static_assert(0 < MAX_SIZE && MAX_SIZE < 0x3FFFFFFFFFFFFFFF);
-    using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
+namespace dynamic_segtree_detail{
 
-    private:
-        struct Node{
-            S val = Monoid.e();
-            Node* left = nullptr;
-            Node* right = nullptr;
-        };
-
-        void delete_subtree(Node* node){
-            if(node == nullptr) return;
-            delete_subtree(node->left);
-            delete_subtree(node->right);
-            delete node;
-        }
-
-        Node* root;
-
-        void internal_set(Node* node, long long l, long long r, long long idx, const S& x){
-            if(r - l == 1){
-                node->val = x;
-                return;
-            }
-            long long mid = (l + r) >> 1;
-            if(idx < mid){
-                if(node->left == nullptr){
-                    node->left = new Node();
-                }
-                internal_set(node->left, l, mid, idx, x);
-            }else{
-                if(node->right == nullptr){
-                    node->right = new Node();
-                }
-                internal_set(node->right, mid, r, idx, x);
-            }
-            S left = Monoid.e();
-            S right = Monoid.e();
-            if(node->left != nullptr){
-                left = node->left->val;
-            }
-            if(node->right != nullptr){
-                right = node->right->val;
-            }
-            node->val = Monoid.op(left, right);
-        }
-
-        S internal_get(Node* node, long long l, long long r, long long idx)const{
-            if(r - l == 1){
-                return node->val;
-            }
-            long long mid = (l + r) >> 1;
-            if(idx < mid){
-                if(node->left == nullptr){
-                    return Monoid.e();
-                }else{
-                    return internal_get(node->left, l, mid, idx);
-                }
-            }else{
-                if(node->right == nullptr){
-                    return Monoid.e();
-                }else{
-                    return internal_get(node->right, mid, r, idx);
-                }
-            }
-        }
-
-        S internal_prod(Node* node, long long now_l, long long now_r, long long q_l, long long q_r)const{
-            if(now_r <= q_l || q_r <= now_l){
-                return Monoid.e();
-            }
-            if(q_l <= now_l && now_r <=q_r){
-                return node->val;
-            }
-            long long mid = (now_l + now_r) >> 1;
-            S left = Monoid.e();
-            S right = Monoid.e();
-            if(node->left != nullptr){
-                left = internal_prod(node->left, now_l, mid, q_l, q_r);
-            }
-            if(node->right != nullptr){
-                right = internal_prod(node->right, mid, now_r, q_l, q_r);
-            }
-            return Monoid.op(left, right);
-        }
-
-        long long internal_max_right(Node* node, long long now_l, long long now_r, S& acc, long long l, auto f, auto&&... args)const{
-            if(now_r <= l){
-                return MAX_SIZE;
-            }
-            if(l <= now_l){
-                S nxt = Monoid.op(acc, node->val);
-                if(std::invoke(f, nxt, args...)){
-                    acc = nxt;
-                    return MAX_SIZE;
-                }
-                if(now_r - now_l == 1){
-                    return now_l;
-                }
-            }
-            long long mid = (now_l + now_r) >> 1;
-            if(node->left != nullptr){
-                long long res = internal_max_right(node->left, now_l, mid, acc, l, f, args...);
-                if(res != MAX_SIZE){
-                    return res;
-                }
-            }
-            if(node->right != nullptr){
-                return internal_max_right(node->right, mid, now_r, acc, l, f, args...);
-            }else{
-                return MAX_SIZE;
-            }
-        }
-
-        long long internal_min_left(Node* node, long long now_l, long long now_r, S& acc, long long r, auto f, auto&&... args)const{
-            if(r <= now_l){
-                return -1;
-            }
-            if(now_r <= r){
-                S nxt = Monoid.op(node->val, acc);
-                if(std::invoke(f, nxt, args...)){
-                    acc = nxt;
-                    return -1;
-                }
-                if(now_r - now_l == 1){
-                    return now_r;
-                }
-            }
-            long long mid = (now_l + now_r) >> 1;
-            if(node->right != nullptr){
-                long long res = internal_min_left(node->right, mid, now_r, acc, r, f, args...);
-                if(res != -1){
-                    return res;
-                }
-            }
-            if(node->left != nullptr){
-                return internal_min_left(node->left, now_l, mid, acc, r, f, args...);
-            }else{
-                return -1;
-            }
-        }
-
-    public:
-        explicit DynamicSegtree(){
-            root = new Node();
-        }
-
-        ~DynamicSegtree(){
-            delete_subtree(root);
-        }
-
-        DynamicSegtree(const DynamicSegtree&) = delete;
-        DynamicSegtree& operator=(const DynamicSegtree&) = delete;
-
-        void set(long long k, const S& x){
-            if(k < 0 || MAX_SIZE <= k)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (set).");
-            }
-            internal_set(root, 0, MAX_SIZE, k, x);
-        }
-
-        S get(long long k)const{
-            if(k < 0 || MAX_SIZE <= k)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (get).");
-            }
-            return internal_get(root, 0, MAX_SIZE, k);
-        }
-
-        S prod(long long l, long long r)const{
-            if(l < 0 || l > r || MAX_SIZE < r)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (prod).");
-            }
-            return internal_prod(root, 0, MAX_SIZE, l, r);
-        }
-
-        S all_prod()const{
-            return root->val;
-        }
-
-        long long max_right(long long l, auto f, auto&&... args)const{
-            if(l < 0 || MAX_SIZE < l)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (max_right).");
-            }
-            if(!std::invoke(f, Monoid.e(), args...))[[unlikely]]{
-                throw std::runtime_error("library assertion fault: f(e) must be true (max_right).");
-            }
-            if(l == MAX_SIZE) return MAX_SIZE;
-            S acc = Monoid.e();
-            return internal_max_right(root, 0, MAX_SIZE, acc, l, f, args...);
-        }
-
-        long long min_left(long long r, auto f, auto&&... args)const{
-            if(r < 0 || MAX_SIZE < r)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (min_left).");
-            }
-            if(!std::invoke(f, Monoid.e(), args...))[[unlikely]]{
-                throw std::runtime_error("library assertion fault: f(e) must be true (min_left).");
-            }
-            if(r == 0) return 0;
-            S acc = Monoid.e();
-            return std::max(0LL, internal_min_left(root, 0, MAX_SIZE, acc, r, f, args...));
-        }
+template<long long MAX_SIZE>
+struct Extent{
+protected:
+    static constexpr long long extent(){ return MAX_SIZE; }
 };
 
-// Capacity omitted: storage follows the runtime shape and actual updates.
-template<auto Monoid>
-struct DynamicSegtree<Monoid, -1>{    long long limit_ = 0;
+template<>
+struct Extent<-1>{
+    long long limit_ = 0;
 
+protected:
+    long long extent() const{ return limit_; }
+};
+
+} // namespace dynamic_segtree_detail
+
+template<auto Monoid, long long MAX_SIZE = -1>
+struct DynamicSegtree: dynamic_segtree_detail::Extent<MAX_SIZE>{
+    static_assert(MAX_SIZE == -1 || (0 < MAX_SIZE && MAX_SIZE < 0x3FFFFFFFFFFFFFFFLL));
     using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
 
-    private:
-        struct Node{
-            S val = Monoid.e();
-            Node* left = nullptr;
-            Node* right = nullptr;
-        };
+private:
+    struct Node{
+        long long first, last;
+        int left, right;
+        S value;
+    };
+    std::vector<Node> nodes;
+    int root = -1;
 
-        std::vector<std::unique_ptr<Node>> pool_;
-        Node* make_node(){ pool_.push_back(std::make_unique<Node>()); return pool_.back().get(); }
-        void delete_subtree(Node*){}
+    static int branching_level(long long first, long long last){
+        return std::bit_width(static_cast<unsigned long long>(first ^ last));
+    }
 
-        Node* root;
+    int append(Node node){
+        const int index = cpplib_detail::checked_int_size(nodes.size() + 1) - 1;
+        nodes.push_back(std::move(node));
+        return index;
+    }
 
-        void internal_set(Node* node, long long l, long long r, long long idx, const S& x){
-            if(r - l == 1){
-                node->val = x;
-                return;
-            }
-            long long mid = (l + r) >> 1;
-            if(idx < mid){
-                if(node->left == nullptr){
-                    node->left = make_node();
-                }
-                internal_set(node->left, l, mid, idx, x);
-            }else{
-                if(node->right == nullptr){
-                    node->right = make_node();
-                }
-                internal_set(node->right, mid, r, idx, x);
-            }
-            S left = Monoid.e();
-            S right = Monoid.e();
-            if(node->left != nullptr){
-                left = node->left->val;
-            }
-            if(node->right != nullptr){
-                right = node->right->val;
-            }
-            node->val = Monoid.op(left, right);
-        }
+    Node branch(int left, int right) const{
+        return {nodes[left].first, nodes[right].last, left, right,
+                Monoid.op(nodes[left].value, nodes[right].value)};
+    }
 
-        S internal_get(Node* node, long long l, long long r, long long idx)const{
-            if(r - l == 1){
-                return node->val;
-            }
-            long long mid = (l + r) >> 1;
-            if(idx < mid){
-                if(node->left == nullptr){
-                    return Monoid.e();
-                }else{
-                    return internal_get(node->left, l, mid, idx);
-                }
-            }else{
-                if(node->right == nullptr){
-                    return Monoid.e();
-                }else{
-                    return internal_get(node->right, mid, r, idx);
-                }
+    int set_node(int index, long long key, const S& value){
+        if(index == -1) return append({key, key, -1, -1, value});
+        const int height = branching_level(nodes[index].first, nodes[index].last);
+        if(branching_level(nodes[index].first, key) > height){
+            // 共通の上位ビットが減る位置にだけ分岐を追加する。
+            const bool at_left = key < nodes[index].first;
+            const int leaf = append({key, key, -1, -1, value});
+            try{
+                return append(at_left ? branch(leaf, index) : branch(index, leaf));
+            }catch(...){
+                nodes.pop_back();
+                throw;
             }
         }
-
-        S internal_prod(Node* node, long long now_l, long long now_r, long long q_l, long long q_r)const{
-            if(now_r <= q_l || q_r <= now_l){
-                return Monoid.e();
-            }
-            if(q_l <= now_l && now_r <=q_r){
-                return node->val;
-            }
-            long long mid = (now_l + now_r) >> 1;
-            S left = Monoid.e();
-            S right = Monoid.e();
-            if(node->left != nullptr){
-                left = internal_prod(node->left, now_l, mid, q_l, q_r);
-            }
-            if(node->right != nullptr){
-                right = internal_prod(node->right, mid, now_r, q_l, q_r);
-            }
-            return Monoid.op(left, right);
+        if(height == 0){
+            nodes[index].value = value;
+            return index;
         }
+        int left = nodes[index].left, right = nodes[index].right;
+        if((key >> (height - 1)) & 1LL) right = set_node(right, key, value);
+        else left = set_node(left, key, value);
+        nodes[index] = branch(left, right);
+        return index;
+    }
 
-        long long internal_max_right(Node* node, long long now_l, long long now_r, S& acc, long long l, auto f, auto&&... args)const{
-            if(now_r <= l){
-                return limit_;
-            }
-            if(l <= now_l){
-                S nxt = Monoid.op(acc, node->val);
-                if(std::invoke(f, nxt, args...)){
-                    acc = nxt;
-                    return limit_;
-                }
-                if(now_r - now_l == 1){
-                    return now_l;
-                }
-            }
-            long long mid = (now_l + now_r) >> 1;
-            if(node->left != nullptr){
-                long long res = internal_max_right(node->left, now_l, mid, acc, l, f, args...);
-                if(res != limit_){
-                    return res;
-                }
-            }
-            if(node->right != nullptr){
-                return internal_max_right(node->right, mid, now_r, acc, l, f, args...);
-            }else{
-                return limit_;
-            }
+    S prefix_product(int index, long long right) const{
+        const auto& node = nodes[index];
+        if(node.last < right) return node.value;
+        if(right <= nodes[node.right].first) return prefix_product(node.left, right);
+        return Monoid.op(nodes[node.left].value, prefix_product(node.right, right));
+    }
+
+    S suffix_product(int index, long long left) const{
+        const auto& node = nodes[index];
+        if(left <= node.first) return node.value;
+        if(nodes[node.left].last < left) return suffix_product(node.right, left);
+        return Monoid.op(suffix_product(node.left, left), nodes[node.right].value);
+    }
+
+    S range_product(int index, long long left, long long right) const{
+        while(true){
+            const auto& node = nodes[index];
+            if(node.last < left || right <= node.first) return Monoid.e();
+            if(left <= node.first && node.last < right) return node.value;
+            if(nodes[node.left].last < left) index = node.right;
+            else if(right <= nodes[node.right].first) index = node.left;
+            else return Monoid.op(suffix_product(node.left, left), prefix_product(node.right, right));
         }
+    }
 
-        long long internal_min_left(Node* node, long long now_l, long long now_r, S& acc, long long r, auto f, auto&&... args)const{
-            if(r <= now_l){
+    long long find_right(int index, long long left, S& accumulated, auto& predicate, auto&... args) const{
+        const auto& node = nodes[index];
+        if(node.last < left) return -1;
+        if(left <= node.first){
+            S next = Monoid.op(accumulated, node.value);
+            if(std::invoke(predicate, next, args...)){
+                accumulated = next;
                 return -1;
             }
-            if(now_r <= r){
-                S nxt = Monoid.op(node->val, acc);
-                if(std::invoke(f, nxt, args...)){
-                    acc = nxt;
-                    return -1;
-                }
-                if(now_r - now_l == 1){
-                    return now_r;
-                }
-            }
-            long long mid = (now_l + now_r) >> 1;
-            if(node->right != nullptr){
-                long long res = internal_min_left(node->right, mid, now_r, acc, r, f, args...);
-                if(res != -1){
-                    return res;
-                }
-            }
-            if(node->left != nullptr){
-                return internal_min_left(node->left, now_l, mid, acc, r, f, args...);
-            }else{
+            if(node.left == -1) return node.first;
+        }
+        const auto result = find_right(node.left, left, accumulated, predicate, args...);
+        return result >= 0 ? result : find_right(node.right, left, accumulated, predicate, args...);
+    }
+
+    long long find_left(int index, long long right, S& accumulated, auto& predicate, auto&... args) const{
+        const auto& node = nodes[index];
+        if(right <= node.first) return -1;
+        if(node.last < right){
+            S next = Monoid.op(node.value, accumulated);
+            if(std::invoke(predicate, next, args...)){
+                accumulated = next;
                 return -1;
             }
+            if(node.right == -1) return node.first + 1;
         }
+        const auto result = find_left(node.right, right, accumulated, predicate, args...);
+        return result >= 0 ? result : find_left(node.left, right, accumulated, predicate, args...);
+    }
 
-    public:
-        long long size() const{return limit_;}
-        void reset_size(long long n){
-            if(n < 0 || n >= 0x3fffffffffffffffLL) throw std::length_error("segment tree size");
-            pool_.clear(); limit_ = n; root = make_node();
+public:
+    explicit DynamicSegtree() = default;
+
+    explicit DynamicSegtree(long long n) requires(MAX_SIZE == -1){
+        reset_size(n);
+    }
+
+    DynamicSegtree(const DynamicSegtree&) = delete;
+    DynamicSegtree& operator=(const DynamicSegtree&) = delete;
+
+    long long size() const requires(MAX_SIZE == -1){ return this->extent(); }
+
+    void reset_size(long long n) requires(MAX_SIZE == -1){
+        if(n < 0 || n >= 0x3FFFFFFFFFFFFFFFLL) throw std::length_error("segment tree size");
+        nodes.clear();
+        root = -1;
+        this->limit_ = n;
+    }
+
+    void set(long long k, const S& x){
+        if(k < 0 || this->extent() <= k)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: range violation (set).");
         }
+        root = set_node(root, k, x);
+    }
 
-        explicit DynamicSegtree(long long n = 0): limit_(n){
-            if(n < 0 || n >= 0x3FFFFFFFFFFFFFFFLL) throw std::length_error("segment tree size");
-            root = make_node();
+    S get(long long k) const{
+        if(k < 0 || this->extent() <= k)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: range violation (get).");
         }
-
-        ~DynamicSegtree(){
-            delete_subtree(root);
+        int index = root;
+        while(index != -1){
+            const auto& node = nodes[index];
+            if(k < node.first || node.last < k) return Monoid.e();
+            if(node.left == -1) return node.value;
+            index = k < nodes[node.right].first ? node.left : node.right;
         }
+        return Monoid.e();
+    }
 
-        DynamicSegtree(const DynamicSegtree&) = delete;
-        DynamicSegtree& operator=(const DynamicSegtree&) = delete;
-
-        void set(long long k, const S& x){
-            if(k < 0 || limit_ <= k)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (set).");
-            }
-            internal_set(root, 0, limit_, k, x);
+    S prod(long long l, long long r) const{
+        if(l < 0 || l > r || this->extent() < r)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: range violation (prod).");
         }
+        return root == -1 || l == r ? Monoid.e() : range_product(root, l, r);
+    }
 
-        S get(long long k)const{
-            if(k < 0 || limit_ <= k)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (get).");
-            }
-            return internal_get(root, 0, limit_, k);
-        }
+    S all_prod() const{
+        return root == -1 ? Monoid.e() : nodes[root].value;
+    }
 
-        S prod(long long l, long long r)const{
-            if(l < 0 || l > r || limit_ < r)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (prod).");
-            }
-            return internal_prod(root, 0, limit_, l, r);
+    long long max_right(long long l, auto f, auto&&... args) const{
+        const auto n = this->extent();
+        if(l < 0 || n < l)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: range violation (max_right).");
         }
+        if(!std::invoke(f, Monoid.e(), args...))[[unlikely]]{
+            throw std::runtime_error("library assertion fault: f(e) must be true (max_right).");
+        }
+        if(root == -1 || l == n) return n;
+        S accumulated = Monoid.e();
+        const auto result = find_right(root, l, accumulated, f, args...);
+        return result >= 0 ? result : n;
+    }
 
-        S all_prod()const{
-            return root->val;
+    long long min_left(long long r, auto f, auto&&... args) const{
+        if(r < 0 || this->extent() < r)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: range violation (min_left).");
         }
-
-        long long max_right(long long l, auto f, auto&&... args)const{
-            if(l < 0 || limit_ < l)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (max_right).");
-            }
-            if(!std::invoke(f, Monoid.e(), args...))[[unlikely]]{
-                throw std::runtime_error("library assertion fault: f(e) must be true (max_right).");
-            }
-            if(l == limit_) return limit_;
-            S acc = Monoid.e();
-            return internal_max_right(root, 0, limit_, acc, l, f, args...);
+        if(!std::invoke(f, Monoid.e(), args...))[[unlikely]]{
+            throw std::runtime_error("library assertion fault: f(e) must be true (min_left).");
         }
-
-        long long min_left(long long r, auto f, auto&&... args)const{
-            if(r < 0 || limit_ < r)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (min_left).");
-            }
-            if(!std::invoke(f, Monoid.e(), args...))[[unlikely]]{
-                throw std::runtime_error("library assertion fault: f(e) must be true (min_left).");
-            }
-            if(r == 0) return 0;
-            S acc = Monoid.e();
-            return std::max(0LL, internal_min_left(root, 0, limit_, acc, r, f, args...));
-        }
+        if(root == -1 || r == 0) return 0;
+        S accumulated = Monoid.e();
+        return std::max(0LL, find_left(root, r, accumulated, f, args...));
+    }
 };
 
 #endif  // CPPLIB_SRC_STRUCTURE_SEGTREE_DYNAMIC_DYNAMIC_SEGTREE_HPP_INCLUDED
