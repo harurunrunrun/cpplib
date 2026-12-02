@@ -5,6 +5,8 @@ documentation_of: ../../../../src/algorithm/tree/dynamic_programming/tree_distan
 
 木の頂点対を距離ごとに数える。
 
+木の隣接辺を頂点順の連続領域に置く。点対数のヒストグラムでは木が鎖なら距離ごとの個数を直接求める。星形では根と葉の組、葉同士の組をそれぞれ線形時間で集計する。
+
 ## API
 
 ```cpp
