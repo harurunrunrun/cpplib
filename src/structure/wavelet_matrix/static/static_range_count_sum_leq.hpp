@@ -3,6 +3,7 @@
 
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "weighted_wavelet_matrix.hpp"
@@ -43,10 +44,8 @@ public:
             return {right - left, total};
         }
         const T exclusive_upper = static_cast<T>(upper + T{1});
-        return {
-            matrix_.range_freq(left, right, exclusive_upper),
-            matrix_.range_sum(left, right, exclusive_upper),
-        };
+        auto [count, sum] = matrix_.range_count_sum(left, right, exclusive_upper);
+        return {count, std::move_if_noexcept(sum)};
     }
 };
 

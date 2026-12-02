@@ -3,7 +3,7 @@ title: Static Range Count and Sum at Most (静的区間上限以下個数・総�
 documentation_of: ../../../../src/structure/wavelet_matrix/static/static_range_count_sum_leq.hpp
 ---
 
-静的な整数列について、半開区間内で指定した上限以下の値の個数と、それらの重みの総和を同時に返す。内部で `WeightedWaveletMatrix` を使う。
+静的な整数列について、半開区間内で指定した上限以下の値の個数と、それらの重みの総和を同時に返す。内部の `WeightedWaveletMatrix` を一度走査して両方を求める。
 
 ## テンプレート引数
 

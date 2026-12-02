@@ -72,17 +72,14 @@ private:
         if(l < 0 || r < l || _n < r)[[unlikely]] throw std::runtime_error(message);
     }
 
-    int count_less_encoded(int l, int r, U upper) const{
-        const U upper_prefix = upper & prefix_mask;
-        if(upper_prefix != prefix) return upper_prefix > prefix ? r - l : 0;
-
-        int result = 0;
+    template<class Collect>
+    void visit_less_blocks(int l, int r, U upper, Collect collect) const{
         for(int bit = bit_count - 1; bit >= 0 && l != r; --bit){
             const auto& level = *state->levels[bit];
             const int left_l = level.dictionary.rank(false, l);
             const int left_r = level.dictionary.rank(false, r);
             if((upper >> bit) & 1){
-                result += left_r - left_l;
+                collect(level, left_l, left_r);
                 l = level.middle + (l - left_l);
                 r = level.middle + (r - left_r);
             }else{
@@ -90,6 +87,15 @@ private:
                 r = left_r;
             }
         }
+    }
+
+    int count_less_encoded(int l, int r, U upper) const{
+        const U upper_prefix = upper & prefix_mask;
+        if(upper_prefix != prefix) return upper_prefix > prefix ? r - l : 0;
+        int result = 0;
+        visit_less_blocks(l, r, upper, [&](const Level&, int first, int last){
+            result += last - first;
+        });
         return result;
     }
 
@@ -98,19 +104,9 @@ private:
         if(upper_prefix < prefix) return W{};
         if(upper_prefix > prefix) return state->original[r] - state->original[l];
         W result{};
-        for(int bit = bit_count - 1; bit >= 0 && l != r; --bit){
-            const auto& level = *state->levels[bit];
-            const int left_l = level.dictionary.rank(false, l);
-            const int left_r = level.dictionary.rank(false, r);
-            if((upper >> bit) & 1){
-                result += level.prefix[left_r] - level.prefix[left_l];
-                l = level.middle + (l - left_l);
-                r = level.middle + (r - left_r);
-            }else{
-                l = left_l;
-                r = left_r;
-            }
-        }
+        visit_less_blocks(l, r, upper, [&](const Level& level, int first, int last){
+            result += level.prefix[last] - level.prefix[first];
+        });
         return result;
     }
 
@@ -276,6 +272,20 @@ public:
     W range_sum(int l, int r, T upper) const{
         check_range(l, r, "library assertion fault: range violation (range_sum).");
         return sum_less_encoded(l, r, encode(upper));
+    }
+
+    std::pair<int, W> range_count_sum(int l, int r, T upper) const{
+        check_range(l, r, "library assertion fault: range violation (range_count_sum).");
+        const U encoded = encode(upper);
+        const U upper_prefix = encoded & prefix_mask;
+        if(upper_prefix < prefix) return {};
+        if(upper_prefix > prefix) return {r - l, state->original[r] - state->original[l]};
+        std::pair<int, W> result{};
+        visit_less_blocks(l, r, encoded, [&](const Level& level, int first, int last){
+            result.first += last - first;
+            result.second += level.prefix[last] - level.prefix[first];
+        });
+        return result;
     }
     W range_sum(int l, int r, T lower, T upper) const{
         check_range(l, r, "library assertion fault: range violation (range_sum).");
