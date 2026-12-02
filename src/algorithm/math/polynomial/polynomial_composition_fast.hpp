@@ -130,20 +130,39 @@ Bivariate<MOD> project_products(
 }
 
 template<int MOD>
-Polynomial<MOD> middle_product(const Polynomial<MOD>& values,const Polynomial<MOD>& kernel){
-    using residue=montgomery_ntt_internal::Residue<MOD>;
-    const std::size_t size=std::bit_ceil(values.size());
-    if((MOD-1)%size!=0) throw std::length_error("middle product exceeds NTT root order");
-    std::vector<residue> left(size),right(size);
-    for(std::size_t i=0;i<values.size();++i) left[i]=residue(values[i].val());
-    for(std::size_t i=0;i<kernel.size();++i) right[kernel.size()-1-i]=residue(kernel[i].val());
-    montgomery_ntt_internal::transform<MOD>(left);
-    montgomery_ntt_internal::transform<MOD>(right);
-    for(std::size_t i=0;i<size;++i) left[i]*=right[i];
-    montgomery_ntt_internal::transform<MOD>(left,true);
-    Polynomial<MOD> result(values.size()-kernel.size()+1);
-    for(std::size_t i=0;i<result.size();++i)
-        result[i]=Modint<MOD>::raw(left[kernel.size()-1+i].value());
+Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivariate<MOD>& child){
+    using Residue = montgomery_ntt_internal::Residue<MOD>;
+    const std::size_t rows = denominator.rows, width = denominator.columns, stride = child.columns;
+    const std::size_t size = std::bit_ceil(rows * stride);
+    if((MOD - 1) % size != 0) throw std::length_error("middle product exceeds NTT root order");
+    std::vector<Residue> values(size), kernel(size);
+    for(std::size_t i = 0; i < child.coefficients.size(); ++i) values[i] = Residue(child.coefficients[i].val());
+    montgomery_ntt_internal::transform<MOD>(values);
+
+    Bivariate<MOD> result(rows, width);
+    const std::size_t selected_parity = (rows - 1) % 2;
+    for(std::size_t parity = 0; parity < 2; ++parity){
+        const std::size_t kernel_parity = selected_parity ^ parity;
+        const std::size_t row_carry = parity & kernel_parity;
+        std::fill(kernel.begin(), kernel.end(), Residue{});
+        // Only the parity selected in the forward projection contributes.
+        // Reversing the kernel modulo size computes correlation in a cyclic convolution.
+        for(std::size_t i = kernel_parity; i < rows; i += 2){
+            for(std::size_t j = 0; j < width; ++j){
+                const auto coefficient = kernel_parity ? -denominator(i, j) : denominator(i, j);
+                const auto index = i / 2 * stride + j;
+                kernel[(size - index) & (size - 1)] = Residue(coefficient.val());
+            }
+        }
+        montgomery_ntt_internal::transform<MOD>(kernel);
+        for(std::size_t i = 0; i < size; ++i) kernel[i] *= values[i];
+        montgomery_ntt_internal::transform<MOD>(kernel, true);
+        for(std::size_t i = parity; i < rows; i += 2){
+            for(std::size_t j = 0; j < width; ++j){
+                result(i, j) = Modint<MOD>::raw(kernel[(i / 2 + row_carry) * stride + j].value());
+            }
+        }
+    }
     return result;
 }
 
@@ -156,19 +175,10 @@ Bivariate<MOD> transpose_projection(Bivariate<MOD> denominator,const Polynomial<
         std::copy(outer.begin(),outer.end(),result.coefficients.begin());
         return result;
     }
-    const std::size_t stride=2*width-1,flat_size=denominator.rows*stride;
+    const std::size_t stride=2*width-1;
     auto compressed=project_products(denominator,stride);
     auto child=transpose_projection<MOD>(std::move(compressed),outer);
-    Polynomial<MOD> adjoint(flat_size*2-1),kernel(flat_size);
-    for(std::size_t i=0;i<child.rows;++i)
-        for(std::size_t j=0;j<child.columns;++j) adjoint[(2*i+degree%2)*stride+j]=child(i,j);
-    for(std::size_t i=0;i<denominator.rows;++i)
-        for(std::size_t j=0;j<width;++j) kernel[i*stride+j]=i%2 ? -denominator(i,j) : denominator(i,j);
-    const auto projected=middle_product<MOD>(adjoint,kernel);
-    Bivariate<MOD> result(denominator.rows,width);
-    for(std::size_t i=0;i<result.rows;++i)
-        for(std::size_t j=0;j<width;++j) result(i,j)=projected[i*stride+j];
-    return result;
+    return transpose_products(denominator,child);
 }
 
 } // namespace polynomial_composition_fast_internal
