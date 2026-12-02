@@ -123,14 +123,16 @@ private:
     }
 
 public:
-    explicit OnlineDynamicConnectivity(int n = (MAX_SIZE < 0 ? 0 : MAX_SIZE)):
+    explicit OnlineDynamicConnectivity(
+        int n = (MAX_SIZE < 0 ? 0 : MAX_SIZE), bool track_vertex_weights = false
+    ):
         LEVEL_COUNT(MAX_SIZE < 0 ? level_count(n < 0 ? 0 : n) : FIXED_LEVEL_COUNT), _n(n), state(nullptr){
         if(n < 0 || (MAX_SIZE >= 0 && MAX_SIZE < n))[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (constructor).");
         }
         state = std::make_unique<State>(LEVEL_COUNT);
         state->group_count = _n;
-        state->forest[0] = std::make_unique<Forest>(_n);
+        state->forest[0] = std::make_unique<Forest>(_n, track_vertex_weights);
     }
 
     OnlineDynamicConnectivity(const OnlineDynamicConnectivity&) = delete;
@@ -158,6 +160,16 @@ public:
     int component_size(int vertex) const{
         check_vertex(vertex, "library assertion fault: range violation (component_size).");
         return state->forest[0]->component_size(vertex);
+    }
+
+    void set_vertex_weight(int vertex, long long weight){
+        check_vertex(vertex, "library assertion fault: range violation (set_vertex_weight).");
+        state->forest[0]->set_vertex_weight(vertex, weight);
+    }
+
+    long long component_sum(int vertex) const{
+        check_vertex(vertex, "library assertion fault: range violation (component_sum).");
+        return state->forest[0]->component_sum(vertex);
     }
 
     int edge_multiplicity(int left, int right) const{

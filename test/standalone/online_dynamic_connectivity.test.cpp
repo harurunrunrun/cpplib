@@ -3,6 +3,7 @@
 #include <cassert>
 #include "../../src/structure/graph/dynamic_connectivity/dynamic_graph_connectivity.hpp"
 #include <iostream>
+#include <limits>
 #include <map>
 #include <queue>
 #include <random>
@@ -154,6 +155,28 @@ int main(){
         assert(graph.erase_edge(0, 1));
         assert(!graph.same(0, 1));
     }
+    {
+        constexpr long long large = std::numeric_limits<long long>::max();
+        OnlineDynamicConnectivity<5> graph(4, true);
+        const auto& view = graph;
+        assert(view.component_sum(3) == 0);
+        graph.set_vertex_weight(0, large);
+        graph.set_vertex_weight(1, large);
+        graph.set_vertex_weight(2, -large);
+        assert(view.component_sum(0) == large);
+        assert(graph.link(0, 1));
+        assert(graph.link(1, 2));
+        assert(view.component_sum(2) == large);
+        assert(graph.link(0, 2));
+        assert(graph.cut(0, 1));
+        assert(view.component_sum(1) == large);
+        assert(graph.cut(0, 2));
+        assert(view.component_sum(0) == large);
+        assert(view.component_sum(1) == 0);
+        graph.set_vertex_weight(0, 0);
+        assert(graph.link(0, 2));
+        assert(view.component_sum(2) == 0);
+    }
 
     {
         constexpr int replacement_n = 2048;
@@ -182,10 +205,11 @@ int main(){
     }
 
     constexpr int n = 35;
-    OnlineDynamicConnectivity<50> graph(n);
+    OnlineDynamicConnectivity<50> graph(n, true);
     std::mt19937 rng(1234567);
     std::map<std::pair<int, int>, int> edge_count;
     std::vector<std::pair<int, int>> active_edges;
+    std::vector<long long> weights(n);
 
     auto normalize = [](int u, int v){
         if(v < u) std::swap(u, v);
@@ -216,11 +240,17 @@ int main(){
             assert(graph.same(u, v) == naive_same(u, v, n, edge_count));
         }
         int sample = static_cast<int>(rng() % n);
+        weights[sample] = 1'000'000'000'000LL * (step % 11 - 5);
+        graph.set_vertex_weight(sample, weights[sample]);
         int expected_size = 0;
+        long long expected_sum = 0;
         for(int v = 0; v < n; v++){
-            expected_size += naive_same(sample, v, n, edge_count);
+            if(!naive_same(sample, v, n, edge_count)) continue;
+            ++expected_size;
+            expected_sum += weights[v];
         }
         assert(graph.component_size(sample) == expected_size);
+        assert(graph.component_sum(sample) == expected_sum);
 
         int a = static_cast<int>(rng() % n);
         int b = static_cast<int>(rng() % n);
