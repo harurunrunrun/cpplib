@@ -2,14 +2,14 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SPANNING_TREE_MANHATTAN_MST_HPP_INCLUDED
 
 #include <algorithm>
-#include <bit>
-#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "../../../structure/bit/packed_index_set.hpp"
 
 template<class T>
 struct ManhattanMstPoint{
@@ -31,51 +31,6 @@ struct ManhattanMstResult{
 };
 
 namespace manhattan_mst_internal{
-
-class SweepSet{
-    int size;
-    std::vector<std::vector<std::uint64_t>> levels;
-
-public:
-    explicit SweepSet(int size_): size(size_){
-        std::size_t count = size;
-        do{
-            count = (count + 63) / 64;
-            levels.emplace_back(count);
-        }while(count > 1);
-    }
-
-    void set(std::size_t position, bool present){
-        for(auto& words: levels){
-            const std::size_t index = position / 64;
-            auto& word = words[index];
-            const bool empty = word == 0;
-            const auto bit = std::uint64_t(1) << (position % 64);
-            if(present) word |= bit;
-            else word &= ~bit;
-            if(empty == (word == 0)) break;
-            position = index;
-        }
-    }
-
-    int next(std::size_t position) const{
-        for(std::size_t level = 0; level < levels.size(); ++level){
-            const std::size_t index = position / 64;
-            if(index >= levels[level].size()) break;
-            const auto suffix = levels[level][index] & (~std::uint64_t(0) << (position % 64));
-            if(suffix != 0){
-                position = index * 64 + std::countr_zero(suffix);
-                while(level > 0){
-                    --level;
-                    position = position * 64 + std::countr_zero(levels[level][position]);
-                }
-                return static_cast<int>(position);
-            }
-            position = index + 1;
-        }
-        return size;
-    }
-};
 
 struct Dsu{
     std::vector<int> parent;
@@ -152,7 +107,7 @@ ManhattanMstResult<T> manhattan_mst(std::vector<ManhattanMstPoint<T>> points){
             });
             for(int swp = 0; swp < 2; swp++){
                 const int count = swp ? x_count : y_count;
-                manhattan_mst_internal::SweepSet sweep(count);
+                cpplib_detail::PackedIndexSet sweep(count);
                 std::vector<int> occupant(count);
                 for(int i: order){
                     const int rank = swp ? (flip ? x_rank[i] : x_count - 1 - x_rank[i])
