@@ -3,6 +3,7 @@
 
 #include "../../../structure/array/static_or_vector.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -15,31 +16,17 @@ struct FunctionalGraph{
     static_assert(MAX_SIZE >= -1);
 
 private:
-    // Doubling levels for the tree parts only (a tree path has fewer than
-    // N edges, so levels with 2^level >= N are never used); steps that reach
-    // the cycle are resolved with the cycle arrays.
-    static constexpr int LOG = MAX_SIZE < 0
-        ? -1
-        : (MAX_SIZE < 1
-            ? 1
-            : static_cast<int>(std::bit_width(static_cast<unsigned>(MAX_SIZE))));
+    using VertexArray = cpplib_detail::StaticOrVector<int, MAX_SIZE>;
 
     int _size = 0;
     int _component_count = 0;
     int _cycle_vertex_count = 0;
-    int _jump_levels = 0;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _successor;
-    cpplib_detail::StaticOrVector<cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))>, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(LOG))> _jump;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _component;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _distance_to_cycle;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _cycle_entry;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _cycle_position;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _cycle_length;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _component_size;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE) + 1))> _cycle_offset;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _cycle_vertices;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _work_indegree;
-    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(static_cast<std::size_t>(MAX_SIZE)))> _work_order;
+    bool _shallow = false;
+    VertexArray _successor, _component, _distance_to_cycle, _cycle_entry;
+    VertexArray _cycle_position, _cycle_length, _component_size, _cycle_vertices;
+    cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE) + 1)> _cycle_offset;
+    VertexArray _chain_head, _chain_index, _chain_vertices;
+    VertexArray _work_indegree, _work_order;
 
     void check_vertex(int v, const char* message) const{
         if(v < 0 || _size <= v)[[unlikely]] throw std::runtime_error(message);
@@ -56,24 +43,6 @@ private:
                 "library assertion fault: capacity violation (FunctionalGraph::build)."
             );
         }
-        _size = n;
-        _successor.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _jump_levels = n < 1
-            ? 1
-            : static_cast<int>(std::bit_width(static_cast<unsigned>(n)));
-        _jump.resize(static_cast<std::size_t>(_jump_levels));
-        for(auto& row: _jump) row.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _component.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _distance_to_cycle.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _cycle_entry.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _cycle_position.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _cycle_length.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _component_size.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _cycle_offset.resize(static_cast<std::size_t>(static_cast<std::size_t>(n) + 1));
-        _cycle_vertices.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _work_indegree.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-        _work_order.resize(static_cast<std::size_t>(static_cast<std::size_t>(n)));
-
         for(int v = 0; v < n; ++v){
             const int to = get_successor(v);
             if(to < 0 || n <= to)[[unlikely]]{
@@ -81,8 +50,18 @@ private:
                     "library assertion fault: range violation (FunctionalGraph::build)."
                 );
             }
-            _successor[static_cast<std::size_t>(v)] = to;
-            _jump[0][static_cast<std::size_t>(v)] = to;
+        }
+        const auto length = static_cast<std::size_t>(n);
+        for(auto* values: {&_successor, &_component, &_distance_to_cycle, &_cycle_entry,
+                          &_cycle_position, &_cycle_length, &_component_size, &_cycle_vertices,
+                          &_chain_head, &_chain_index, &_chain_vertices, &_work_indegree, &_work_order}){
+            values->ensure(length);
+        }
+        _cycle_offset.ensure(length + 1);
+        _size = n;
+
+        for(int v = 0; v < n; ++v){
+            _successor[static_cast<std::size_t>(v)] = get_successor(v);
             _work_indegree[static_cast<std::size_t>(v)] = 0;
             _component[static_cast<std::size_t>(v)] = -1;
         }
@@ -138,6 +117,7 @@ private:
             }
         }
 
+        int max_depth = 0;
         for(int i = removed_count - 1; 0 <= i; --i){
             const int v = _work_order[static_cast<std::size_t>(i)];
             const int to = _successor[static_cast<std::size_t>(v)];
@@ -145,6 +125,7 @@ private:
             _component[static_cast<std::size_t>(v)] = id;
             _distance_to_cycle[static_cast<std::size_t>(v)] =
                 _distance_to_cycle[static_cast<std::size_t>(to)] + 1;
+            max_depth = std::max(max_depth, _distance_to_cycle[v]);
             _cycle_entry[static_cast<std::size_t>(v)] =
                 _cycle_entry[static_cast<std::size_t>(to)];
             _cycle_position[static_cast<std::size_t>(v)] = -1;
@@ -153,12 +134,43 @@ private:
             ++_component_size[static_cast<std::size_t>(id)];
         }
 
-        for(int level = 1; level < _jump_levels; ++level){
-            for(int v = 0; v < n; ++v){
-                _jump[static_cast<std::size_t>(level)][static_cast<std::size_t>(v)] =
-                    _jump[static_cast<std::size_t>(level - 1)][static_cast<std::size_t>(
-                        _jump[static_cast<std::size_t>(level - 1)][static_cast<std::size_t>(v)]
-                    )];
+        // A fixed number of jump rows fits in the chain and DFS work arrays.
+        const std::array<VertexArray*, 6> rows{
+            &_successor, &_chain_head, &_chain_index, &_chain_vertices, &_work_indegree, &_work_order
+        };
+        _shallow = max_depth <= (1 << rows.size());
+        if(_shallow){
+            const int levels = std::bit_width(static_cast<unsigned>(std::max(0, max_depth - 1)));
+            for(int level = 1; level < levels; ++level){
+                auto& row = *rows[level];
+                const auto& previous = *rows[level - 1];
+                for(int v = 0; v < n; ++v) row[v] = previous[previous[v]];
+            }
+            return;
+        }
+        // The peel order visits every tree vertex after all of its children.
+        // Reuse indegrees for subtree sizes and chain heads for heavy children.
+        std::fill_n(_work_indegree.begin(), n, 1);
+        std::fill_n(_chain_head.begin(), n, -1);
+        std::fill_n(_chain_index.begin(), n, -1);
+        for(int i = 0; i < removed_count; ++i){
+            const int v = _work_order[i];
+            const int parent = _successor[v];
+            _work_indegree[parent] += _work_indegree[v];
+            int& heavy = _chain_head[parent];
+            if(heavy == -1 || _work_indegree[heavy] < _work_indegree[v]) heavy = v;
+        }
+
+        int index = 0;
+        for(int i = removed_count; i-- > 0;){
+            const int head = _work_order[i];
+            if(_chain_index[head] != -1) continue;
+            for(int v = head; v != -1;){
+                const int next = _chain_head[v];
+                _chain_head[v] = head;
+                _chain_index[v] = index;
+                _chain_vertices[index++] = v;
+                v = next;
             }
         }
     }
@@ -278,25 +290,27 @@ public:
 
     int jump(int v, unsigned long long step) const{
         check_vertex(v, "library assertion fault: range violation (FunctionalGraph::jump).");
-        const int depth = _distance_to_cycle[static_cast<std::size_t>(v)];
+        if(step == 0) return v;
+        const int depth = _distance_to_cycle[v];
         if(step < static_cast<unsigned long long>(depth)){
-            // Stays in the tree part: step < depth < N <= 2^_jump_levels.
-            int level = 0;
-            while(step != 0){
-                if(step & 1ULL){
-                    v = _jump[static_cast<std::size_t>(level)][static_cast<std::size_t>(v)];
-                }
-                step >>= 1;
-                ++level;
+            if(_shallow){
+                const std::array<const VertexArray*, 6> rows{
+                    &_successor, &_chain_head, &_chain_index, &_chain_vertices, &_work_indegree, &_work_order
+                };
+                for(; step != 0; step &= step - 1) v = (*rows[std::countr_zero(step)])[v];
+                return v;
             }
-            return v;
+            const int target_depth = depth - static_cast<int>(step);
+            while(_distance_to_cycle[_chain_head[v]] > target_depth){
+                v = _successor[_chain_head[v]];
+            }
+            return _chain_vertices[_chain_index[v] - (_distance_to_cycle[v] - target_depth)];
         }
         step -= static_cast<unsigned long long>(depth);
-        const int entry = _cycle_entry[static_cast<std::size_t>(v)];
-        const int id = _component[static_cast<std::size_t>(entry)];
-        const auto length = static_cast<unsigned long long>(
-            _cycle_length[static_cast<std::size_t>(entry)]
-        );
+        const int entry = _cycle_entry[v];
+        const auto length = static_cast<unsigned long long>(_cycle_length[entry]);
+        if(step == 0 || length == 1) return entry;
+        const int id = _component[entry];
         const auto position = (static_cast<unsigned long long>(
             _cycle_position[static_cast<std::size_t>(entry)]
         ) + step % length) % length;
