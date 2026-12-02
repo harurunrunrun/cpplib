@@ -3,7 +3,7 @@ title: Tree Path XOR Basis (木パス XOR 基底)
 documentation_of: ../../../../src/algorithm/tree/query/tree_path_xor_basis.hpp
 ---
 
-木の頂点の値について、任意の単純パス上の値が張る XOR の線形基底をダブリングで求める。
+木の各頂点に対し、その頂点から根までの線形基底を、各ベクトルが利用できる深さとともに保持する。パスの LCA の深さで両端の基底を切り出して結合する。
 
 ## API
 
@@ -19,10 +19,10 @@ using Basis = std::array<std::uint64_t, Bits>;
 
 ## 時間計算量
 
-基底どうしのマージが $O(\mathrm{Bits}^2)$ かかるため、次のとおりである。
+ビット数を $B$、頂点数を $N$ とする。LCA のために頂点の祖先の表を保持する。
 
-- 構築: $O(N \cdot \mathrm{Bits}^2 \log N)$ 時間、$O(N \cdot \mathrm{Bits} \log N)$ 空間
-- `path_basis`, `maximum_xor`: $O(\mathrm{Bits}^2 \log N)$
+- 構築: $O(N(B+\log(N+1)))$ 時間・空間
+- `path_basis`, `maximum_xor`: $O(B^2+\log(N+1))$。片方の頂点がもう片方の祖先の場合は $O(B+\log(N+1))$
 
 ## 注意点
 
