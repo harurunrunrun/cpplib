@@ -126,6 +126,21 @@ void self_test(){
         tree.add('a');
         assert(tree.occurrence_count("a") == 4);
     }
+    {
+        PalindromicTree<4, 5> tree("abc");
+        assert(tree.count_palindromic_substrings() == 3);
+        bool thrown = false;
+        try{
+            tree.add('c');
+        }catch(const std::runtime_error&){
+            thrown = true;
+        }
+        assert(thrown && tree.str() == "abc");
+        assert(tree.count_palindromic_substrings() == 3);
+        tree.add('a');
+        assert(tree.str() == "abca");
+        assert(tree.count_palindromic_substrings() == 4);
+    }
 
     std::mt19937 rng(20260725);
     for(int n = 0; n <= 60; n++){
