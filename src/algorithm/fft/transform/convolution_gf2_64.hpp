@@ -69,21 +69,18 @@ class Gf2_64{
         return portable_carryless_multiply(first, second);
     }
 
+    static std::uint64_t fold(std::uint64_t value){
+        return value ^ (value << 1) ^ (value << 3) ^ (value << 4);
+    }
+
     static std::uint64_t reduce(Wide polynomial){
-        static constexpr std::uint64_t remainder = 0x1B;
         const std::uint64_t low =
             static_cast<std::uint64_t>(polynomial);
         const std::uint64_t high =
             static_cast<std::uint64_t>(polynomial >> 64);
-        const Wide first_fold =
-            carryless_multiply(high, remainder);
-        const std::uint64_t folded_low =
-            low ^ static_cast<std::uint64_t>(first_fold);
-        const std::uint64_t overflow =
-            static_cast<std::uint64_t>(first_fold >> 64);
-        return folded_low ^ static_cast<std::uint64_t>(
-            carryless_multiply(overflow, remainder)
-        );
+        // x^64 = x^4 + x^3 + x + 1。1 回目の折り返しであふれるのは最大 4 ビット。
+        const std::uint64_t overflow = (high >> 63) ^ (high >> 61) ^ (high >> 60);
+        return low ^ fold(high) ^ fold(overflow);
     }
 
 public:
