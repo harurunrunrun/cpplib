@@ -20,22 +20,46 @@ inline void assert_same_power_of_two(std::size_t n, std::size_t m, const char* n
     }
 }
 
-template<bool ToSupersets, bool Inverse, class T>
-void subset_transform(std::vector<T>& a, const char* invalid_size){
+template<class T, class Butterfly>
+void transform_power_of_two(std::vector<T>& a, Butterfly butterfly){
     const std::size_t n = a.size();
-    if(!is_power_of_two(n))[[unlikely]]{
-        throw std::runtime_error(invalid_size);
-    }
-    for(std::size_t bit = 1; bit < n; bit <<= 1){
-        for(std::size_t block = 0; block < n; block += bit << 1){
-            const auto destination = block + (ToSupersets ? bit : 0);
-            const auto source = block + (ToSupersets ? 0 : bit);
-            for(std::size_t i = 0; i < bit; ++i){
-                if constexpr(Inverse) a[destination + i] -= a[source + i];
-                else a[destination + i] += a[source + i];
+    std::size_t bit = 1;
+    if constexpr(!std::is_arithmetic_v<T>){
+        for(; bit < n / 2; bit <<= 2){
+            for(std::size_t block = 0; block < n; block += bit << 2){
+                T* first = a.data() + block;
+                T* second = first + bit;
+                T* third = second + bit;
+                T* fourth = third + bit;
+                for(std::size_t i = 0; i < bit; ++i){
+                    butterfly(first[i], second[i]);
+                    butterfly(third[i], fourth[i]);
+                    butterfly(first[i], third[i]);
+                    butterfly(second[i], fourth[i]);
+                }
             }
         }
     }
+    for(; bit < n; bit <<= 1){
+        for(std::size_t block = 0; block < n; block += bit << 1){
+            for(std::size_t i = 0; i < bit; ++i){
+                butterfly(a[block + i], a[block + bit + i]);
+            }
+        }
+    }
+}
+
+template<bool ToSupersets, bool Inverse, class T>
+void subset_transform(std::vector<T>& a, const char* invalid_size){
+    if(!is_power_of_two(a.size()))[[unlikely]]{
+        throw std::runtime_error(invalid_size);
+    }
+    transform_power_of_two(a, [](T& low, T& high){
+        T& destination = ToSupersets ? high : low;
+        T& source = ToSupersets ? low : high;
+        if constexpr(Inverse) destination -= source;
+        else destination += source;
+    });
 }
 
 } // namespace bitwise_convolution_internal
@@ -70,16 +94,12 @@ void walsh_hadamard_transform(std::vector<T>& a, bool inverse = false){
     if(!bitwise_convolution_internal::is_power_of_two(n))[[unlikely]]{
         throw std::runtime_error("library assertion fault: invalid size (walsh_hadamard_transform).");
     }
-    for(std::size_t bit = 1; bit < n; bit <<= 1){
-        for(std::size_t block = 0; block < n; block += bit << 1){
-            for(std::size_t i = 0; i < bit; i++){
-                const T x = a[block + i];
-                const T y = a[block + bit + i];
-                a[block + i] = x + y;
-                a[block + bit + i] = x - y;
-            }
-        }
-    }
+    bitwise_convolution_internal::transform_power_of_two(a, [](T& low, T& high){
+        const T x = low;
+        const T y = high;
+        low = x + y;
+        high = x - y;
+    });
     if(inverse){
         if constexpr(requires(const T& divisor, T& x){
             { divisor.inv() } -> std::same_as<T>;

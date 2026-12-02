@@ -24,6 +24,8 @@ documentation_of: ../../../../src/algorithm/fft/transform/bitwise_convolution.hp
 
 変換関数は引数の `std::vector<T>` をインプレースで更新する。畳み込み関数は長さ $N$ の新しい列を返す。
 
+`Modint` などのクラス型の変換では、連続する2段のバタフライをまとめて処理する。
+
 ## 計算量
 
 $N$ を入力列の長さ（2 の冪）とし、`T` の四則演算を $O(1)$ とみなす。
