@@ -1,7 +1,10 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_ENUMERATION_KTH_SHORTEST_WALK_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_ENUMERATION_KTH_SHORTEST_WALK_HPP_INCLUDED
 
+#include <cstddef>
 #include <functional>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <queue>
 #include <stdexcept>
@@ -22,6 +25,9 @@ void validate(
     int source,
     int target
 ){
+    if(graph.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+        throw std::length_error("kth_shortest_walk vertex count exceeds int range");
+    }
     const int n = static_cast<int>(graph.size());
     if(source < 0 || n <= source || target < 0 || n <= target)[[unlikely]]{
         throw std::runtime_error(
@@ -29,6 +35,9 @@ void validate(
         );
     }
     for(const auto& edges: graph){
+        if(edges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+            throw std::length_error("kth_shortest_walk adjacency size exceeds int range");
+        }
         for(const auto& edge: edges){
             if(edge.to < 0 || n <= edge.to || edge.cost < T(0))[[unlikely]]{
                 throw std::runtime_error(
@@ -43,38 +52,38 @@ template<class T>
 struct ShortestPathData{
     std::vector<std::optional<T>> distance;
     std::vector<int> parent_edge;
-    std::vector<int> order;
 };
 
 template<class T>
 ShortestPathData<T> shortest_path_tree_to_target(
     const std::vector<std::vector<KthShortestWalkEdge<T>>>& graph,
-    int target
+    int target,
+    int stop
 ){
     struct ReverseEdge{
         int from;
         int index;
-        T cost;
     };
 
     const int n = static_cast<int>(graph.size());
-    std::vector<std::vector<ReverseEdge>> reverse(static_cast<std::size_t>(n));
-    for(int from = 0; from < n; from++){
+    std::vector<std::size_t> offset(static_cast<std::size_t>(n) + 1);
+    for(const auto& edges: graph){
+        for(const auto& edge: edges) ++offset[edge.to];
+    }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<ReverseEdge> reverse(offset.back());
+    for(int from = n; from-- > 0;){
         const auto& edges = graph[static_cast<std::size_t>(from)];
-        for(int index = 0; index < static_cast<int>(edges.size()); index++){
+        for(int index = static_cast<int>(edges.size()); index-- > 0;){
             const auto& edge = edges[static_cast<std::size_t>(index)];
-            reverse[static_cast<std::size_t>(edge.to)].push_back(
-                {from, index, edge.cost}
-            );
+            reverse[--offset[edge.to]] = {from, index};
         }
     }
 
     ShortestPathData<T> result{
         std::vector<std::optional<T>>(static_cast<std::size_t>(n)),
         std::vector<int>(static_cast<std::size_t>(n), -1),
-        {},
     };
-    result.order.reserve(static_cast<std::size_t>(n));
 
     using State = std::pair<T, int>;
     std::priority_queue<State, std::vector<State>, std::greater<State>> queue;
@@ -85,17 +94,18 @@ ShortestPathData<T> shortest_path_tree_to_target(
         queue.pop();
         const auto& best = result.distance[static_cast<std::size_t>(vertex)];
         if(*best < current_distance) continue;
+        if(vertex == stop) break;
 
         // A parent is selected only when a distance strictly improves. Thus a
         // zero-cost tie never changes the tree, and the parent is settled first.
-        result.order.push_back(vertex);
-        for(const auto& edge: reverse[static_cast<std::size_t>(vertex)]){
-            T next_distance = current_distance + edge.cost;
-            auto& next_best = result.distance[static_cast<std::size_t>(edge.from)];
+        for(std::size_t i = offset[vertex]; i < offset[vertex + 1]; ++i){
+            const auto [from, index] = reverse[i];
+            T next_distance = current_distance + graph[from][index].cost;
+            auto& next_best = result.distance[static_cast<std::size_t>(from)];
             if(!next_best || next_distance < *next_best){
                 next_best = next_distance;
-                result.parent_edge[static_cast<std::size_t>(edge.from)] = edge.index;
-                queue.push({next_distance, edge.from});
+                result.parent_edge[static_cast<std::size_t>(from)] = index;
+                queue.push({next_distance, from});
             }
         }
     }
@@ -188,7 +198,7 @@ std::optional<T> enumerate(
     validate(graph, source, target);
     if(required == 0) return std::nullopt;
 
-    auto shortest = shortest_path_tree_to_target(graph, target);
+    auto shortest = shortest_path_tree_to_target(graph, target, required == 1 ? source : -1);
     const auto& source_distance = shortest.distance[static_cast<std::size_t>(source)];
     if(!source_distance) return std::nullopt;
 
@@ -197,39 +207,33 @@ std::optional<T> enumerate(
 
     const int n = static_cast<int>(graph.size());
     PersistentLeftistHeap<T> heap;
-    std::vector<int> roots(static_cast<std::size_t>(n), -1);
-
-    // order starts at target and follows Dijkstra's settled order. Therefore
-    // the heap inherited from the shortest-path-tree parent is already built.
-    for(int vertex: shortest.order){
-        int local_root = -1;
-        const auto& edges = graph[static_cast<std::size_t>(vertex)];
-        for(int index = 0; index < static_cast<int>(edges.size()); index++){
-            const auto& edge = edges[static_cast<std::size_t>(index)];
-            const auto& to_distance = shortest.distance[static_cast<std::size_t>(edge.to)];
-            if(!to_distance) continue;
-            if(index == shortest.parent_edge[static_cast<std::size_t>(vertex)]){
-                continue;
+    constexpr int pending = -2;
+    std::vector<int> roots(static_cast<std::size_t>(n), pending), chain;
+    const auto build_heap = [&](int vertex){
+        int ancestor = vertex;
+        // Extend the known heaps down the requested path in the shortest-path tree.
+        while(ancestor != -1 && roots[ancestor] == pending){
+            chain.push_back(ancestor);
+            const int parent_edge = shortest.parent_edge[ancestor];
+            ancestor = parent_edge == -1 ? -1 : graph[ancestor][parent_edge].to;
+        }
+        int inherited = ancestor == -1 ? -1 : roots[ancestor];
+        while(!chain.empty()){
+            const int from = chain.back();
+            chain.pop_back();
+            int local_root = -1;
+            const auto& edges = graph[from];
+            for(int index = 0; index < static_cast<int>(edges.size()); ++index){
+                const auto& edge = edges[index];
+                const auto& to_distance = shortest.distance[edge.to];
+                if(!to_distance || index == shortest.parent_edge[from]) continue;
+                const T delta = edge.cost + *to_distance - *shortest.distance[from];
+                local_root = heap.meld_local(local_root, heap.singleton(delta, edge.to));
             }
-            const T delta = edge.cost + *to_distance
-                - *shortest.distance[static_cast<std::size_t>(vertex)];
-            local_root = heap.meld_local(
-                local_root,
-                heap.singleton(delta, edge.to)
-            );
+            roots[from] = inherited = heap.meld_persistent(local_root, inherited);
         }
-
-        int inherited_root = -1;
-        const int parent_index = shortest.parent_edge[static_cast<std::size_t>(vertex)];
-        if(parent_index != -1){
-            const int parent = edges[static_cast<std::size_t>(parent_index)].to;
-            inherited_root = roots[static_cast<std::size_t>(parent)];
-        }
-        roots[static_cast<std::size_t>(vertex)] = heap.meld_persistent(
-            local_root,
-            inherited_root
-        );
-    }
+        return inherited;
+    };
 
     struct Candidate{
         T distance;
@@ -248,7 +252,7 @@ std::optional<T> enumerate(
     > queue;
 
     const T base = *source_distance;
-    const int source_root = roots[static_cast<std::size_t>(source)];
+    const int source_root = build_heap(source);
     if(source_root != -1){
         queue.push({base + heap[source_root].delta, T(), source_root});
     }
@@ -278,7 +282,8 @@ std::optional<T> enumerate(
         }
 
         const T next_prefix = current.prefix_delta + node.delta;
-        const int next_root = roots[static_cast<std::size_t>(node.to)];
+        const int next_vertex = node.to;
+        const int next_root = build_heap(next_vertex);
         if(next_root != -1){
             queue.push({
                 base + next_prefix + heap[next_root].delta,
