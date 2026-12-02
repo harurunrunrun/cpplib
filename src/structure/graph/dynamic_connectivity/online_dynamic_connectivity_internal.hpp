@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -29,8 +30,14 @@ private:
         bool subtree_non_tree = false;
     };
 
+    struct NodeWeight{
+        long long weight = 0;
+        unsigned long long sum = 0;
+    };
+
     int _n = 0;
     std::vector<Node> nodes;
+    std::unique_ptr<std::vector<NodeWeight>> node_weights;
     std::vector<int> free_nodes;
     std::map<int, int> vertex_node;
     std::map<std::pair<int, int>, std::pair<int, int>> tree_edge;
@@ -56,6 +63,10 @@ private:
         return node != -1 && nodes[static_cast<std::size_t>(node)].subtree_non_tree;
     }
 
+    unsigned long long sum_of(int node) const{
+        return node == -1 ? 0 : (*node_weights)[static_cast<std::size_t>(node)].sum;
+    }
+
     void pull(int node){
         Node& current = nodes[static_cast<std::size_t>(node)];
         current.vertex_count = (current.from == current.to ? 1 : 0) +
@@ -64,6 +75,12 @@ private:
             exact_of(current.left) || exact_of(current.right);
         current.subtree_non_tree = current.own_non_tree ||
             non_tree_of(current.left) || non_tree_of(current.right);
+        if(node_weights){
+            NodeWeight& weight = (*node_weights)[static_cast<std::size_t>(node)];
+            // Unsigned subtotals allow signed weights to cancel after intermediate additions.
+            weight.sum = static_cast<unsigned long long>(weight.weight) +
+                sum_of(current.left) + sum_of(current.right);
+        }
     }
 
     void rotate(int node){
@@ -151,6 +168,7 @@ private:
         if(!free_nodes.empty()){
             int index = free_nodes.back();
             free_nodes.pop_back();
+            if(node_weights) (*node_weights)[static_cast<std::size_t>(index)] = NodeWeight{};
             return index;
         }
         if(nodes.size() >= (MAX_SIZE < 0 ? static_cast<std::size_t>(_n) * 3 : NODE_CAPACITY)
@@ -161,6 +179,14 @@ private:
         }
         int index = static_cast<int>(nodes.size());
         nodes.emplace_back();
+        if(node_weights){
+            try{
+                node_weights->emplace_back();
+            }catch(...){
+                nodes.pop_back();
+                throw;
+            }
+        }
         return index;
     }
 
@@ -215,10 +241,11 @@ private:
     }
 
 public:
-    explicit EulerTourForest(int n): _n(n){
+    explicit EulerTourForest(int n, bool track_vertex_weights = false): _n(n){
         if(n < 0 || (MAX_SIZE >= 0 && MAX_SIZE < n))[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (Euler Tour Tree).");
         }
+        if(track_vertex_weights) node_weights = std::make_unique<std::vector<NodeWeight>>();
     }
 
     EulerTourForest(const EulerTourForest&) = delete;
@@ -241,6 +268,25 @@ public:
         if(node == -1) return 1;
         splay(node);
         return nodes[static_cast<std::size_t>(node)].vertex_count;
+    }
+
+    void set_vertex_weight(int vertex, long long weight){
+        if(!node_weights)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: vertex weights are disabled.");
+        }
+        int node = materialize_vertex(vertex);
+        splay(node);
+        (*node_weights)[static_cast<std::size_t>(node)].weight = weight;
+        pull(node);
+    }
+
+    long long component_sum(int vertex){
+        if(!node_weights)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: vertex weights are disabled.");
+        }
+        int node = find_vertex_node(vertex);
+        if(node == -1) return 0;
+        return static_cast<long long>(sum_of(splay(node)));
     }
 
     void link(int left, int right, bool exact){
