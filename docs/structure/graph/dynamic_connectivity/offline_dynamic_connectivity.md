@@ -4,7 +4,7 @@ documentation_of: ../../../../src/structure/graph/dynamic_connectivity/offline_d
 ---
 
 辺の追加・削除がすべて先に分かっている場合の動的連結性。
-辺の有効区間を時刻上のセグメント木に載せ、ロールバック可能な DSU で DFS しながら、各時刻 $t$ の状態でコールバックを呼び出す。
+辺の有効区間を時刻上のセグメント木に載せ、各節の辺を連続した配列に格納する。ロールバック可能な DSU で DFS しながら、各時刻 $t$ の状態でコールバックを呼び出す。
 
 ## テンプレート引数
 
@@ -29,7 +29,7 @@ OfflineDynamicConnectivity<100000, 200000, 200000> fixed(vertex_count, time_coun
 explicit OfflineDynamicConnectivity(int n = MAX_SIZE, int time_size = MAX_TIME)
 ```
 
-$n$ 頂点、時刻 $0, \dots, \texttt{time_size} - 1$ の構造を作る。区間セグメント木の各ノードに対応する空の辺列を構築する。
+$n$ 頂点、時刻 $0, \dots, \texttt{time_size} - 1$ の構造を作る。有効区間を初回の `run` でセグメント木に展開する。
 
 ## 辺の追加・削除
 
@@ -65,10 +65,9 @@ int time_size() const
 
 頂点数を $N$、時刻数を $Q$、辺が有効な区間の数を $M$、異なる辺の種類数を $E$、時刻 $t$ のコールバックの実行時間を $C_t$ とする。
 
-- コンストラクタ: $O(Q)$（固定長版は $O(\texttt{MAX_TIME})$）
-- `add_edge`: 償却 $O(\log E)$
-- `erase_edge`: $O(\log E+\log Q)$
-- `run`: $O((Q + M \log Q) \log N+\sum_{t=0}^{Q-1} C_t)$。初回の `run` で行う、有効区間のセグメント木への展開 $O(M\log Q)$ もこれに含まれる。ロールバック DSU の構築に、さらに $O(N)$（固定長版は $O(\texttt{MAX_SIZE}+\texttt{MAX_HISTORY})$）かかる
+- コンストラクタ: 可変長版は $O(1)$、固定長版は $O(\texttt{MAX_TIME})$
+- `add_edge`、`erase_edge`: 償却 $O(\log(E+1))$
+- `run`: $O(Q + M\log(Q+1)\log(N+1)+\sum_{t=0}^{Q-1} C_t)$。初回の `run` で行うセグメント木への展開も含む。ロールバック DSU の構築に、さらに $O(N)$（固定長版は $O(\texttt{MAX_SIZE}+\texttt{MAX_HISTORY})$）かかる
 - `size`、`time_size`: $O(1)$
 
 ## 空間計算量
