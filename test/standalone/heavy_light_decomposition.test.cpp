@@ -101,6 +101,19 @@ void test_root_change(){
     assert(hld.jump(0, 2) == 3);
 }
 
+void test_equal_subtrees(){
+    HeavyLightDecomposition hld(4);
+    hld.add_edge(0, 3);
+    hld.add_edge(0, 1);
+    hld.add_edge(0, 2);
+    hld.build(0);
+    assert(hld[1] == 3 && hld.head(3) == 0);
+    assert((hld.path_query(1, 2) == std::vector<std::pair<int, int>>{{3, 4}, {0, 1}, {2, 3}}));
+    hld.build(3);
+    assert(hld[0] == 3 && hld[2] == 1);
+    assert(hld.out(0) == 4);
+}
+
 void test_exceptions(){
     bool thrown = false;
     try{
@@ -199,5 +212,6 @@ int main(){
 
     test_fixed_tree();
     test_root_change();
+    test_equal_subtrees();
     test_exceptions();
 }
