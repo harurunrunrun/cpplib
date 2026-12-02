@@ -5,29 +5,31 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
-#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 template<int MAX_SIZE = -1>
 class TreeMo{
     static_assert(MAX_SIZE >= -1);
 
-    static constexpr int EDGE_CAPACITY =
-        MAX_SIZE == 0 ? 0 : 2 * (MAX_SIZE - 1);
-    static constexpr int MAX_LOG = static_cast<int>(
-        std::bit_width(static_cast<unsigned int>(MAX_SIZE == 0 ? 1 : MAX_SIZE))
-    );
+    static constexpr std::ptrdiff_t EDGE_CAPACITY =
+        MAX_SIZE <= 0 ? 0 : 2 * (static_cast<std::ptrdiff_t>(MAX_SIZE) - 1);
 
     struct Query{
         int left;
         int right;
         int extra;
         int index;
+    };
+
+    struct ChainStep{
+        int head_time;
+        int parent;
     };
 
     struct State{
@@ -38,14 +40,14 @@ class TreeMo{
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> depth{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> tin{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> tout{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(2 * MAX_SIZE))> euler{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_LOG * MAX_SIZE))> up{};
+        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : 2 * static_cast<std::ptrdiff_t>(MAX_SIZE))> euler{};
+        cpplib_detail::StaticOrVector<int, MAX_SIZE> heavy{};
+        cpplib_detail::StaticOrVector<ChainStep, MAX_SIZE> chain{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack_vertex{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack_edge{};
     };
 
     int _n;
-    int log_ = 1;
     int directed_edge_count = 0;
     int _root = -1;
     bool built = false;
@@ -64,8 +66,21 @@ class TreeMo{
         }
     }
 
-    int table(int level, int vertex) const{
-        return state->up[static_cast<std::size_t>(level * (MAX_SIZE < 0 ? _n : MAX_SIZE) + vertex)];
+    int ancestor(int left, int right) const{
+        const auto* chain = state->chain.data();
+        auto first = chain[left], second = chain[right];
+        // A chain beginning later in the DFS cannot contain an ancestor
+        // of the other chain's vertices on this path.
+        while(first.head_time != second.head_time){
+            if(first.head_time > second.head_time){
+                left = first.parent;
+                first = chain[left];
+            }else{
+                right = second.parent;
+                second = chain[right];
+            }
+        }
+        return state->tin[left] < state->tin[right] ? left : right;
     }
 
 public:
@@ -75,10 +90,9 @@ public:
                 "library assertion fault: range violation (constructor)."
             );
         }
-        state = std::make_unique<State>();
-        log_ = static_cast<int>(std::bit_width(static_cast<unsigned>(std::max(1, _n))));
-        if(_n > std::numeric_limits<int>::max() / std::max(2, log_))
+        if(_n > std::numeric_limits<int>::max() / 2)
             throw std::length_error("tree tables exceed int index range");
+        state = std::make_unique<State>();
         state->head.resize(static_cast<std::size_t>(_n));
         state->to.resize(static_cast<std::size_t>(2 * std::max(0, _n - 1)));
         state->next.resize(static_cast<std::size_t>(2 * std::max(0, _n - 1)));
@@ -87,7 +101,8 @@ public:
         state->tin.resize(static_cast<std::size_t>(_n));
         state->tout.resize(static_cast<std::size_t>(_n));
         state->euler.resize(static_cast<std::size_t>(2 * _n));
-        state->up.resize(static_cast<std::size_t>(log_ * _n));
+        state->heavy.resize(static_cast<std::size_t>(_n));
+        state->chain.resize(static_cast<std::size_t>(_n));
         state->stack_vertex.resize(static_cast<std::size_t>(_n));
         state->stack_edge.resize(static_cast<std::size_t>(_n));
 
@@ -135,7 +150,10 @@ public:
             right,
             "library assertion fault: range violation (add_edge)."
         );
-        if(directed_edge_count + 2 > (MAX_SIZE < 0 ? static_cast<std::size_t>(2) * static_cast<std::size_t>(std::max(0, _n - 1)) : EDGE_CAPACITY))[[unlikely]]{
+        const auto capacity = MAX_SIZE < 0
+            ? static_cast<std::size_t>(2 * std::max(0, _n - 1))
+            : static_cast<std::size_t>(EDGE_CAPACITY);
+        if(static_cast<std::size_t>(directed_edge_count) + 2 > capacity)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: edge capacity exceeded (add_edge)."
             );
@@ -182,6 +200,7 @@ public:
         std::fill_n(state->depth.begin(), _n, 0);
         std::fill_n(state->tin.begin(), _n, -1);
         std::fill_n(state->tout.begin(), _n, -1);
+        std::fill_n(state->heavy.begin(), _n, -1);
 
         _root = root;
         state->parent[static_cast<std::size_t>(root)] = -1;
@@ -200,6 +219,14 @@ public:
             if(edge == -1){
                 state->tout[static_cast<std::size_t>(vertex)] = timer;
                 state->euler[static_cast<std::size_t>(timer++)] = vertex;
+                const int parent = state->parent[vertex];
+                if(parent != -1){
+                    int& heavy = state->heavy[parent];
+                    const int length = timer - state->tin[vertex];
+                    if(heavy == -1 || length > state->tout[heavy] + 1 - state->tin[heavy]){
+                        heavy = vertex;
+                    }
+                }
                 --stack_size;
                 continue;
             }
@@ -233,22 +260,12 @@ public:
             );
         }
 
-        for(int vertex = 0; vertex < _n; ++vertex){
-            state->up[static_cast<std::size_t>(vertex)] =
-                state->parent[static_cast<std::size_t>(vertex)] == -1
-                    ? vertex
-                    : state->parent[static_cast<std::size_t>(vertex)];
-        }
-        for(int level = 1; level < log_; ++level){
-            const int base = level * (MAX_SIZE < 0 ? _n : MAX_SIZE);
-            const int previous = (level - 1) * (MAX_SIZE < 0 ? _n : MAX_SIZE);
-            for(int vertex = 0; vertex < _n; ++vertex){
-                const int middle = state->up[
-                    static_cast<std::size_t>(previous + vertex)
-                ];
-                state->up[static_cast<std::size_t>(base + vertex)] =
-                    state->up[static_cast<std::size_t>(previous + middle)];
-            }
+        for(int event = 0; event < timer; ++event){
+            const int vertex = state->euler[event];
+            if(state->tin[vertex] != event) continue;
+            const int parent = state->parent[vertex];
+            state->chain[vertex] = parent != -1 && state->heavy[parent] == vertex
+                ? state->chain[parent] : ChainStep{event, parent};
         }
         built = true;
     }
@@ -294,28 +311,7 @@ public:
             right,
             "library assertion fault: range violation (lca)."
         );
-        if(state->depth[static_cast<std::size_t>(left)]
-            < state->depth[static_cast<std::size_t>(right)]){
-            std::swap(left, right);
-        }
-        int difference = state->depth[static_cast<std::size_t>(left)]
-            - state->depth[static_cast<std::size_t>(right)];
-        for(int level = 0; difference != 0; ++level){
-            if(difference & 1){
-                left = table(level, left);
-            }
-            difference >>= 1;
-        }
-        if(left == right){
-            return left;
-        }
-        for(int level = log_ - 1; level >= 0; --level){
-            if(table(level, left) != table(level, right)){
-                left = table(level, left);
-                right = table(level, right);
-            }
-        }
-        return state->parent[static_cast<std::size_t>(left)];
+        return ancestor(left, right);
     }
 
     int add_query(int left, int right){
@@ -334,10 +330,10 @@ public:
             > state->tin[static_cast<std::size_t>(right)]){
             std::swap(left, right);
         }
-        const int ancestor = lca(left, right);
+        const int common = ancestor(left, right);
         const int index = cpplib_detail::checked_int_size(queries.size());
         if(index == std::numeric_limits<int>::max()) throw std::length_error("too many tree queries");
-        if(ancestor == left){
+        if(common == left){
             queries.push_back({
                 state->tin[static_cast<std::size_t>(left)],
                 state->tin[static_cast<std::size_t>(right)] + 1,
@@ -348,7 +344,7 @@ public:
             queries.push_back({
                 state->tout[static_cast<std::size_t>(left)],
                 state->tin[static_cast<std::size_t>(right)] + 1,
-                ancestor,
+                common,
                 index
             });
         }
