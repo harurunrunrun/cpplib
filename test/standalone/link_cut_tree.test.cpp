@@ -15,7 +15,9 @@
 #include "../../src/structure/bbst/sequence/dynamic_power_moment_sequence.hpp"
 
 #include <cassert>
+#include <cstdint>
 #include <iostream>
+#include <limits>
 #include <queue>
 #include <random>
 #include <string>
@@ -121,6 +123,19 @@ void dynamic_capacity_wrapper_regression(){
     assert(contours.contour_sum(0, 1, 3) == 5);
     TreeContourFenwick<long long, int, -1, true> dual(std::vector<long long>{1, 2, 3}, weighted);
     dual.contour_add(0, 1, 2, 7); assert(dual.point_get(1) == 9); assert(dual.point_get(2) == 3);
+
+    const std::vector<std::tuple<int, int, std::uint64_t>> unsigned_edges{{0, 1, 1}, {1, 2, 1}};
+    TreeContourFenwick<long long, std::uint64_t> unsigned_contours({1, 2, 3}, unsigned_edges);
+    assert(unsigned_contours.contour_sum(0, 0, 2) == 3);
+    TreeContourFenwick<long long, std::uint64_t, -1, true> unsigned_dual({1, 2, 3}, unsigned_edges);
+    unsigned_dual.contour_add(0, 0, 2, 7);
+    assert(unsigned_dual.point_get(0) == 8 && unsigned_dual.point_get(1) == 9);
+    assert(unsigned_dual.point_get(2) == 3);
+
+    constexpr auto maximum = std::numeric_limits<long long>::max();
+    constexpr auto minimum = std::numeric_limits<long long>::lowest();
+    TreeContourFenwick<long long, long long> wide_contours({1, 2}, {{0, 1, maximum}});
+    assert(wide_contours.contour_sum(1, minimum, maximum) == 2);
 }
 
 int main(){
