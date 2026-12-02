@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <map>
+#include <numeric>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -557,94 +557,84 @@ inline bool direction_less(const Point& first, const Point& second){
     return first.y < second.y;
 }
 
-inline std::vector<std::vector<int>> bounded_faces(
+template<class Emit>
+void for_each_bounded_face(
     const std::vector<Point>& points,
-    const std::vector<std::pair<int, int>>& edges
+    const std::vector<std::pair<int, int>>& edges,
+    Emit emit
 ){
-    std::vector<std::vector<int>> adjacency(points.size());
+    std::vector<std::size_t> offset(points.size() + 1);
     for(const auto& [first, second]: edges){
-        adjacency[static_cast<std::size_t>(first)].push_back(second);
-        adjacency[static_cast<std::size_t>(second)].push_back(first);
+        ++offset[first + 1];
+        ++offset[second + 1];
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<std::size_t> outgoing(offset.back());
+    {
+        auto cursor = offset;
+        for(std::size_t index = 0; index < edges.size(); ++index){
+            const auto [first, second] = edges[index];
+            outgoing[cursor[first]++] = 2 * index;
+            outgoing[cursor[second]++] = 2 * index + 1;
+        }
+    }
+    const auto target = [&](std::size_t half_edge){
+        const auto& [first, second] = edges[half_edge / 2];
+        return (half_edge & 1) ? first : second;
+    };
+    const auto lower_half = [](const Point& direction){
+        return direction.y < 0.0L
+            || (direction.y == 0.0L && direction.x < 0.0L);
+    };
+    std::vector<std::size_t> around_face(outgoing.size());
     for(std::size_t vertex = 0; vertex < points.size(); ++vertex){
-        std::sort(
-            adjacency[vertex].begin(),
-            adjacency[vertex].end(),
-            [&](int first, int second){
-                const Point& first_point = points[static_cast<std::size_t>(first)];
-                const Point& second_point = points[static_cast<std::size_t>(second)];
+        const auto begin = offset[vertex], end = offset[vertex + 1];
+        std::sort(outgoing.begin() + begin, outgoing.begin() + end,
+            [&](std::size_t first, std::size_t second){
+                const Point& first_point = points[target(first)];
+                const Point& second_point = points[target(second)];
                 const Point first_direction = first_point - points[vertex];
                 const Point second_direction = second_point - points[vertex];
-                const auto lower_half = [](const Point& direction){
-                    return direction.y < 0.0L
-                        || (direction.y == 0.0L && direction.x < 0.0L);
-                };
                 if(lower_half(first_direction) == lower_half(second_direction)){
-                    const int direction = orientation(
-                        points[vertex], first_point, second_point
-                    );
+                    const int direction = orientation(points[vertex], first_point, second_point);
                     if(direction != 0) return direction > 0;
                 }
                 return direction_less(first_direction, second_direction);
-            }
-        );
-    }
-    std::vector<std::map<int, std::size_t>> neighbor_positions(points.size());
-    for(std::size_t vertex = 0; vertex < points.size(); ++vertex){
-        for(std::size_t index = 0; index < adjacency[vertex].size(); ++index){
-            neighbor_positions[vertex].emplace(
-                adjacency[vertex][index], index
-            );
+            });
+        for(std::size_t index = begin; index < end; ++index){
+            // An incoming half-edge continues at the preceding outgoing ray.
+            around_face[outgoing[index] ^ 1] = outgoing[index == begin ? end - 1 : index - 1];
         }
     }
 
-    std::set<std::pair<int, int>> visited;
-    std::vector<std::vector<int>> faces;
-    for(const auto& [edge_first, edge_second]: edges){
-        for(const auto& [start_first, start_second]: {
-            std::pair{edge_first, edge_second},
-            std::pair{edge_second, edge_first},
-        }){
-            if(visited.contains({start_first, start_second})) continue;
-            std::vector<int> face;
-            int first = start_first;
-            int second = start_second;
-            while(!visited.contains({first, second})){
-                visited.insert({first, second});
-                face.push_back(first);
-                const std::vector<int>& neighbors =
-                    adjacency[static_cast<std::size_t>(second)];
-                const std::size_t index = neighbor_positions[
-                    static_cast<std::size_t>(second)].at(first);
-                const int next = neighbors[
-                    (index + neighbors.size() - 1) % neighbors.size()
-                ];
-                first = second;
-                second = next;
-            }
-            if(first != start_first || second != start_second || face.size() < 3) continue;
-            long double twice_area = 0.0L;
-            long double magnitude = 0.0L;
-            for(std::size_t index = 0; index < face.size(); ++index){
-                const Point& current = points[static_cast<std::size_t>(face[index])];
-                const Point& next = points[static_cast<std::size_t>(
-                    face[(index + 1) % face.size()]
-                )];
-                const long double term = cross(current, next);
-                twice_area += term;
-                magnitude += std::abs(term);
-            }
-            const int area_sign = face.size() == 3
-                ? orientation(
-                    points[static_cast<std::size_t>(face[0])],
-                    points[static_cast<std::size_t>(face[1])],
-                    points[static_cast<std::size_t>(face[2])]
-                )
-                : robust_sign(twice_area, magnitude);
-            if(area_sign > 0) faces.push_back(std::move(face));
+    std::vector<unsigned char> visited(around_face.size());
+    std::vector<int> face;
+    for(std::size_t start = 0; start < around_face.size(); ++start){
+        if(visited[start]) continue;
+        face.clear();
+        std::size_t half_edge = start;
+        do{
+            visited[half_edge] = 1;
+            face.push_back(target(half_edge ^ 1));
+            half_edge = around_face[half_edge];
+        }while(!visited[half_edge]);
+        if(half_edge != start || face.size() < 3) continue;
+        if(face.size() == 3){
+            if(orientation(points[face[0]], points[face[1]], points[face[2]]) > 0) emit(face);
+            continue;
         }
+
+        long double twice_area = 0.0L;
+        long double magnitude = 0.0L;
+        for(std::size_t index = 0; index < face.size(); ++index){
+            const Point& current = points[face[index]];
+            const Point& next = points[face[(index + 1) % face.size()]];
+            const long double term = cross(current, next);
+            twice_area += term;
+            magnitude += std::abs(term);
+        }
+        if(robust_sign(twice_area, magnitude) > 0) emit(face);
     }
-    return faces;
 }
 
 inline void canonicalize_triangle(std::array<std::size_t, 3>& triangle){
@@ -722,35 +712,34 @@ inline DelaunayTriangulationResult delaunay_triangulation(
     }
 
     if(unique_points.size() < 2) return result;
-    delaunay_triangulation_detail::Builder builder(unique_points);
-    std::vector<std::pair<int, int>> unique_edges = builder.edges();
-    const std::vector<std::vector<int>> faces =
-        delaunay_triangulation_detail::bounded_faces(unique_points, unique_edges);
-
-    for(const std::vector<int>& face: faces){
-        for(std::size_t index = 1; index + 1 < face.size(); ++index){
-            std::array<std::size_t, 3> triangle = {
-                result.sites[static_cast<std::size_t>(face[0])],
-                result.sites[static_cast<std::size_t>(face[index])],
-                result.sites[static_cast<std::size_t>(face[index + 1])],
-            };
-            delaunay_triangulation_detail::canonicalize_triangle(triangle);
-            result.triangles.push_back(triangle);
-            unique_edges.push_back({face[0], face[index + 1]});
-        }
-    }
+    const auto unique_edges = delaunay_triangulation_detail::Builder(unique_points).edges();
+    result.edges.reserve(unique_edges.size());
+    const auto append_edge = [&](int first, int second){
+        auto first_index = result.sites[first];
+        auto second_index = result.sites[second];
+        if(first_index > second_index) std::swap(first_index, second_index);
+        result.edges.push_back({first_index, second_index});
+    };
+    for(const auto& [first, second]: unique_edges) append_edge(first, second);
+    delaunay_triangulation_detail::for_each_bounded_face(unique_points, unique_edges,
+        [&](const std::vector<int>& face){
+            for(std::size_t index = 1; index + 1 < face.size(); ++index){
+                std::array<std::size_t, 3> triangle = {
+                    result.sites[face[0]],
+                    result.sites[face[index]],
+                    result.sites[face[index + 1]],
+                };
+                delaunay_triangulation_detail::canonicalize_triangle(triangle);
+                result.triangles.push_back(triangle);
+                if(index + 2 < face.size()) append_edge(face[0], face[index + 1]);
+            }
+        });
     std::sort(result.triangles.begin(), result.triangles.end());
     result.triangles.erase(
         std::unique(result.triangles.begin(), result.triangles.end()),
         result.triangles.end()
     );
 
-    for(auto [first, second]: unique_edges){
-        std::size_t first_index = result.sites[static_cast<std::size_t>(first)];
-        std::size_t second_index = result.sites[static_cast<std::size_t>(second)];
-        if(first_index > second_index) std::swap(first_index, second_index);
-        result.edges.push_back({first_index, second_index});
-    }
     std::sort(result.edges.begin(), result.edges.end());
     result.edges.erase(std::unique(result.edges.begin(), result.edges.end()), result.edges.end());
     return result;
