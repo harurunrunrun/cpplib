@@ -2,6 +2,9 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_STRONGLY_CONNECTED_STRONGLY_CONNECTED_COMPONENTS_HPP_INCLUDED
 
 #include <algorithm>
+#include <cstddef>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -24,17 +27,49 @@ struct StronglyConnectedComponentsResult{
     }
 };
 
+namespace strongly_connected_components_detail{
+
+class ReverseAdjacency{
+    std::vector<std::size_t> offsets_;
+    std::vector<int> sources_;
+
+public:
+    template<class ValidateEdge>
+    ReverseAdjacency(const std::vector<std::vector<int>>& graph, ValidateEdge validate_edge)
+        : offsets_(graph.size() + 1){
+        for(const auto& edges: graph){
+            for(int to: edges){
+                validate_edge(to);
+                ++offsets_[static_cast<std::size_t>(to) + 1];
+            }
+        }
+        std::partial_sum(offsets_.begin(), offsets_.end(), offsets_.begin());
+        sources_.resize(offsets_.back());
+        for(std::size_t vertex = 0; vertex < graph.size(); ++vertex){
+            for(int to: graph[vertex]){
+                sources_[offsets_[static_cast<std::size_t>(to)]++] = static_cast<int>(vertex);
+            }
+        }
+        // Filling the ranges advanced each offset to the end of its range.
+        std::move_backward(offsets_.begin(), offsets_.end() - 1, offsets_.end());
+        offsets_.front() = 0;
+    }
+
+    std::span<const int> operator[](std::size_t vertex) const{
+        const std::size_t begin = offsets_[vertex];
+        return std::span<const int>(sources_).subspan(begin, offsets_[vertex + 1] - begin);
+    }
+};
+
+}  // namespace strongly_connected_components_detail
+
 inline StronglyConnectedComponentsResult strongly_connected_components(const std::vector<std::vector<int>>& graph){
     const int n = static_cast<int>(graph.size());
-    std::vector<std::vector<int>> reverse_graph(static_cast<std::size_t>(n));
-    for(int v = 0; v < n; v++){
-        for(int to: graph[static_cast<std::size_t>(v)]){
-            if(to < 0 || n <= to)[[unlikely]]{
-                throw std::runtime_error("library assertion fault: range violation (strongly_connected_components).");
-            }
-            reverse_graph[static_cast<std::size_t>(to)].push_back(v);
+    const strongly_connected_components_detail::ReverseAdjacency reverse_graph(graph, [n](int to){
+        if(to < 0 || n <= to)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: range violation (strongly_connected_components).");
         }
-    }
+    });
 
     std::vector<char> seen(static_cast<std::size_t>(n), 0);
     std::vector<int> order;

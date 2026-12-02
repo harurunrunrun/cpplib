@@ -3,6 +3,7 @@
 #include "../../src/structure/types/monoid/common_monoids.hpp"
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <cassert>
 #include "../../src/structure/range_query/extrema/static_range_minimum.hpp"
 #include <numeric>
@@ -89,6 +90,18 @@ void test_against_naive(){
     }
 }
 
+void test_block_ranges(){
+    std::vector<int> values(193, 5);
+    values[30] = 1;
+    values[80] = -8;
+    values[140] = 2;
+    const StaticRangeMinimum<int, 200> minimum(values);
+    assert(minimum.minimum(31, 160) == -8);
+    assert(minimum.minimum(90, 154) == 2);
+    assert(minimum.minimum(64, 129) == -8);
+    assert(minimum.minimum(193, 193) == std::numeric_limits<int>::max());
+}
+
 int main(){
     {
         constexpr MinMonoid<bool> monoid{};
@@ -135,4 +148,5 @@ int main(){
     test_empty();
     test_exceptions();
     test_against_naive();
+    test_block_ranges();
 }

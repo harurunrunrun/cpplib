@@ -12,7 +12,7 @@ documentation_of: ../../../../src/algorithm/fft/transform/bitwise_convolution.hp
 - `and_zeta_transform(a)`, `and_mobius_transform(a)`
     - AND に関するゼータ変換（上位集合和）とその逆変換。
 - `walsh_hadamard_transform(a, inverse = false)`
-    - XOR 畳み込み用の Walsh-Hadamard 変換。`inverse == true` なら最後に各要素を `T(n)` で割る。
+    - XOR 畳み込み用の Walsh-Hadamard 変換。`inverse == true` なら最後に各要素を `T(n)` で割る。`T` が `inv()` と乗算代入を提供する場合は、逆元を一度計算して全要素に掛ける。
 - `or_convolution(a, b)`
     - $c_k = \sum_{i \mathbin{\mathrm{or}} j = k} a_i b_j$ を返す。
 - `and_convolution(a, b)`

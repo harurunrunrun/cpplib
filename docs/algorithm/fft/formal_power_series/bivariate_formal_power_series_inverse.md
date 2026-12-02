@@ -4,6 +4,7 @@ documentation_of: ../../../../src/algorithm/fft/formal_power_series/bivariate_fo
 ---
 
 長方形領域で打ち切った二変数形式的冪級数の乗法逆元を、二次元 NTT と Newton 法で計算する。Newton 法では、まず列方向（$y$ の次数）、次に行方向（$x$ の次数）の順に、一軸ずつ打ち切り次数を倍にしていく。
+各段階で新たに必要となる高次係数だけを求める。循環畳み込みにより伸ばす軸の変換長を抑え、現在の逆元の変換を 2 回の積で再利用する。
 
 ## `bivariate_formal_power_series_inverse`
 
@@ -15,13 +16,7 @@ bivariate_formal_power_series_inverse(
 );
 ```
 
-`series[i][j]` を $x^i y^j$ の係数とする。入力が $N \times M$ の行列のとき、同じ $N \times M$ の係数行列 `inverse` を返す。これは
-
-$$
-\mathtt{series} \cdot \mathtt{inverse} \equiv 1 \pmod{(x^N, y^M)}
-$$
-
-を満たす。
+`series[i][j]` を $x^i y^j$ の係数とする。入力が $N \times M$ の行列のとき、$\mathtt{series} \cdot \mathtt{inverse} \equiv 1 \pmod{(x^N, y^M)}$ を満たす同じ形の係数行列 `inverse` を返す。
 
 - 時間計算量: $O(NM (\log N + \log M))$
 - 空間計算量: $O(NM)$

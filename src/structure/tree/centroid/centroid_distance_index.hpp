@@ -1,9 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_TREE_CENTROID_CENTROID_DISTANCE_INDEX_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_TREE_CENTROID_CENTROID_DISTANCE_INDEX_HPP_INCLUDED
 
-#include <array>
 #include <algorithm>
-#include "../../array/static_or_vector.hpp"
 #include <bit>
 #include <cstddef>
 #include <limits>
@@ -14,6 +12,9 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "../../../algorithm/tree/decomposition/tree_centroid.hpp"
+#include "../../array/static_or_vector.hpp"
 
 namespace centroid_distance_index_internal{
 
@@ -54,6 +55,8 @@ struct CentroidDistanceIndex{
 
 private:
     static constexpr int EDGE_CAPACITY = MAX_SIZE < 0 ? 0 : 2 * (MAX_SIZE - 1);
+    static constexpr std::ptrdiff_t PATH_CAPACITY = MAX_SIZE < 0
+        ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE) * MAX_LOG;
 
     struct State{
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> head{};
@@ -67,10 +70,14 @@ private:
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> component_parent{};
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> removed{};
 
-        cpplib_detail::StaticOrVector<std::array<Entry, MAX_LOG>, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> path{};
+        cpplib_detail::StaticOrVector<Entry, PATH_CAPACITY> path{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> path_size{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : MAX_BRANCH)> branch_centroid{};
-        explicit State(int n){
+        const int path_stride;
+
+        explicit State(int n): path_stride(MAX_SIZE < 0
+            ? static_cast<int>(std::bit_width(static_cast<unsigned int>(n)))
+            : MAX_LOG){
             if(n < 0 || (MAX_SIZE < 0 && n > std::numeric_limits<int>::max() / 2)) throw std::length_error("tree index capacity exceeded");
             head.resize(static_cast<std::size_t>(n));
             to.resize(static_cast<std::size_t>(2 * std::max(0, n - 1)));
@@ -81,9 +88,17 @@ private:
             subtree_size.resize(static_cast<std::size_t>(n));
             component_parent.resize(static_cast<std::size_t>(n));
             removed.resize(static_cast<std::size_t>(n));
-            path.resize(static_cast<std::size_t>(n));
+            if(path_stride > 0 && static_cast<std::size_t>(n) >
+                std::numeric_limits<std::size_t>::max() / path_stride){
+                throw std::length_error("tree path capacity exceeded");
+            }
+            path.resize(path_offset(n));
             path_size.resize(static_cast<std::size_t>(n));
             branch_centroid.resize(static_cast<std::size_t>(2 * n));
+        }
+
+        std::size_t path_offset(int vertex) const{
+            return static_cast<std::size_t>(vertex) * path_stride;
         }
     };
 
@@ -107,7 +122,6 @@ private:
     void initialize_metadata(){
         state->centroid_parent.fill(-1);
         state->centroid_depth.fill(-1);
-        state->subtree_size.fill(0);
         state->component_parent.fill(-1);
         state->removed.fill(0);
         state->path_size.fill(0);
@@ -155,17 +169,17 @@ private:
                 "library assertion fault: graph is not connected (build)."
             );
         }
-        state->component_parent.fill(-1);
     }
 
-    void collect_component(int start, std::vector<int>& nodes){
+    void collect_component(int start, std::vector<int>& nodes, std::vector<int>& stack){
         nodes.clear();
-        std::vector<int> stack = {start};
+        stack.push_back(start);
         state->component_parent[start] = -2;
         while(!stack.empty()){
             const int vertex = stack.back();
             stack.pop_back();
             nodes.push_back(vertex);
+            state->subtree_size[vertex] = 1;
             for(int edge = state->head[vertex]; edge != -1; edge = state->next[edge]){
                 const int to = state->to[edge];
                 if(state->removed[to] || to == state->component_parent[vertex]) continue;
@@ -173,35 +187,6 @@ private:
                 stack.push_back(to);
             }
         }
-    }
-
-    int find_centroid(const std::vector<int>& nodes){
-        for(auto iterator = nodes.rbegin(); iterator != nodes.rend(); ++iterator){
-            const int vertex = *iterator;
-            state->subtree_size[vertex] = 1;
-            for(int edge = state->head[vertex]; edge != -1; edge = state->next[edge]){
-                const int to = state->to[edge];
-                if(!state->removed[to] && state->component_parent[to] == vertex){
-                    state->subtree_size[vertex] += state->subtree_size[to];
-                }
-            }
-        }
-
-        const int component_size = cpplib_detail::checked_int_size(nodes.size());
-        for(const int vertex: nodes){
-            int largest = component_size - state->subtree_size[vertex];
-            for(int edge = state->head[vertex]; edge != -1; edge = state->next[edge]){
-                const int to = state->to[edge];
-                if(!state->removed[to] && state->component_parent[to] == vertex
-                    && largest < state->subtree_size[to]){
-                    largest = state->subtree_size[to];
-                }
-            }
-            if(largest * 2 <= component_size) return vertex;
-        }
-        throw std::runtime_error(
-            "library assertion fault: centroid was not found (build)."
-        );
     }
 
     int make_branch(int centroid){
@@ -217,12 +202,12 @@ private:
 
     void append_entry(int vertex, int centroid, int branch, Distance distance){
         int& count = state->path_size[vertex];
-        if(count == MAX_LOG)[[unlikely]]{
+        if(count == state->path_stride)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: centroid path capacity exceeded (build)."
             );
         }
-        state->path[vertex][count++] = Entry{centroid, branch, distance};
+        state->path[state->path_offset(vertex) + count++] = Entry{centroid, branch, distance};
     }
 
 public:
@@ -280,6 +265,7 @@ public:
         std::vector<std::tuple<int, int, int>> pending = {{0, -1, 0}};
         std::vector<int> nodes;
         nodes.reserve(static_cast<std::size_t>(_n));
+        std::vector<int> traversal_stack;
         std::vector<std::tuple<int, int, Distance>> distance_stack;
         distance_stack.reserve(static_cast<std::size_t>(_n));
         int processed = 0;
@@ -289,8 +275,10 @@ public:
             pending.pop_back();
             if(state->removed[start]) continue;
 
-            collect_component(start, nodes);
-            const int centroid = find_centroid(nodes);
+            collect_component(start, nodes, traversal_stack);
+            const int centroid = tree_centroid_detail::find_rooted_centroids(
+                nodes, state->component_parent, state->subtree_size
+            ).first;
             state->removed[centroid] = 1;
             state->centroid_parent[centroid] = centroid_parent;
             state->centroid_depth[centroid] = centroid_depth;
@@ -328,8 +316,6 @@ public:
                     }
                 }
             }
-
-            for(const int vertex: nodes) state->component_parent[vertex] = -1;
         }
 
         if(processed != _n)[[unlikely]]{
@@ -380,7 +366,7 @@ public:
         require_built("library assertion fault: index is not built (entries).");
         check_vertex(vertex, "library assertion fault: range violation (entries).");
         return std::span<const Entry>(
-            state->path[vertex].data(),
+            state->path.data() + state->path_offset(vertex),
             static_cast<std::size_t>(state->path_size[vertex])
         );
     }

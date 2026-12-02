@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_FFT_FORMAL_POWER_SERIES_FORMAL_POWER_SERIES_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <limits>
 #include <optional>
@@ -13,7 +14,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wpedantic"
 #endif
-#include "../transform/convolution.hpp"
+#include "../transform/montgomery_ntt.hpp"
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
@@ -60,6 +61,131 @@ std::vector<mint<MOD>> multiply_truncated(
         std::move(truncated_left), std::move(truncated_right)
     );
     if(result.size() > size) result.resize(size);
+    return result;
+}
+
+template<int MOD>
+std::vector<mint<MOD>> inverse_ntt(const std::vector<mint<MOD>>& values, std::size_t size){
+    using Residue = montgomery_ntt_internal::Residue<MOD>;
+    const std::size_t input_size = std::min(values.size(), size);
+    const std::size_t initial_size = input_size <= 8 ? size
+        : std::min(size, convolution_internal::direct_convolution_threshold);
+    if(initial_size < size && (MOD - 1) % std::bit_ceil(size) != 0)[[unlikely]]{
+        throw std::runtime_error("formal power series exceeds the NTT capacity of the modulus");
+    }
+    std::vector<mint<MOD>> result(size);
+    result[0] = values[0].inv();
+    for(std::size_t i = 1; i < initial_size; ++i){
+        mint<MOD> coefficient{};
+        const std::size_t last = std::min(i, input_size - 1);
+        for(std::size_t j = 1; j <= last; ++j) coefficient += values[j] * result[i - j];
+        result[i] = -coefficient * result[0];
+    }
+
+    std::vector<Residue> spectrum, work;
+    for(std::size_t known = initial_size; known < size;){
+        const std::size_t next = std::min(size, known * 2);
+        const std::size_t length = std::bit_ceil(next);
+        spectrum.assign(length, Residue{});
+        work.assign(length, Residue{});
+        for(std::size_t i = 0; i < known; ++i) spectrum[i] = Residue(result[i].val());
+        for(std::size_t i = 0; i < std::min(next, input_size); ++i) work[i] = Residue(values[i].val());
+        montgomery_ntt_internal::transform<MOD>(spectrum);
+        montgomery_ntt_internal::transform<MOD>(work);
+        for(std::size_t i = 0; i < length; ++i) work[i] *= spectrum[i];
+        montgomery_ntt_internal::transform<MOD>(work, true);
+
+        // 循環畳み込みの折り返しは既知の次数より下に限られる。
+        const std::size_t extra = next - known;
+        for(std::size_t i = 0; i < extra; ++i) work[i] = Residue{} - work[known + i];
+        std::fill(work.begin() + extra, work.end(), Residue{});
+        montgomery_ntt_internal::transform<MOD>(work);
+        for(std::size_t i = 0; i < length; ++i) work[i] *= spectrum[i];
+        montgomery_ntt_internal::transform<MOD>(work, true);
+        for(std::size_t i = 0; i < extra; ++i) result[known + i] = mint<MOD>::raw(work[i].value());
+        known = next;
+    }
+    return result;
+}
+
+template<int MOD>
+std::vector<mint<MOD>> exponential_ntt(
+    const std::vector<mint<MOD>>& values,
+    const std::vector<mint<MOD>>& inverse_integer,
+    std::size_t size
+){
+    using Residue = montgomery_ntt_internal::Residue<MOD>;
+    const std::size_t terms = std::min(values.size(), size);
+    std::vector<mint<MOD>> result(size);
+    result[0] = 1;
+    if(terms <= 1) return result;
+
+    std::vector<mint<MOD>> derivative(terms - 1);
+    for(std::size_t i = 1; i < terms; ++i) derivative[i - 1] = mint<MOD>(i) * values[i];
+    const std::size_t initial = terms <= 8 ? size
+        : std::min(size, convolution_internal::direct_convolution_threshold);
+    for(std::size_t i = 1; i < initial; ++i){
+        mint<MOD> coefficient{};
+        const std::size_t last = std::min(i, derivative.size());
+        for(std::size_t j = 1; j <= last; ++j) coefficient += derivative[j - 1] * result[i - j];
+        result[i] = coefficient * inverse_integer[i];
+    }
+    if(initial == size) return result;
+
+    auto inverse = inverse_ntt<MOD>(result, initial);
+    inverse.resize(size);
+    std::vector<Residue> series_spectrum, inverse_spectrum, work, difference;
+    const auto multiply_in_spectrum = [&](const std::vector<Residue>& spectrum){
+        for(std::size_t i = 0; i < work.size(); ++i) work[i] *= spectrum[i];
+        montgomery_ntt_internal::transform<MOD>(work, true);
+    };
+    for(std::size_t known = initial; known < size;){
+        const std::size_t next = std::min(size, known * 2);
+        const std::size_t length = std::bit_ceil(next), extra = next - known;
+        series_spectrum.assign(length, Residue{});
+        inverse_spectrum.assign(length, Residue{});
+        work.assign(length, Residue{});
+        for(std::size_t i = 0; i < known; ++i){
+            series_spectrum[i] = Residue(result[i].val());
+            inverse_spectrum[i] = Residue(inverse[i].val());
+        }
+        const std::size_t derivative_count = std::min(derivative.size(), next - 1);
+        for(std::size_t i = 0; i < derivative_count; ++i) work[i] = Residue(derivative[i].val());
+        montgomery_ntt_internal::transform<MOD>(series_spectrum);
+        montgomery_ntt_internal::transform<MOD>(inverse_spectrum);
+        montgomery_ntt_internal::transform<MOD>(work);
+        multiply_in_spectrum(series_spectrum);
+
+        // f'g-g' は次数 known-1 から始まる。この範囲では g' の寄与と
+        // 循環畳み込みの折り返しがないので、積 f'g の上側を使う。
+        for(std::size_t i = 0; i < extra; ++i) work[i] = work[known - 1 + i];
+        std::fill(work.begin() + extra, work.end(), Residue{});
+        montgomery_ntt_internal::transform<MOD>(work);
+        multiply_in_spectrum(inverse_spectrum);
+
+        difference.resize(extra);
+        for(std::size_t i = 0; i < extra; ++i){
+            work[i] *= Residue(inverse_integer[known + i].val());
+            difference[i] = work[i];
+        }
+        std::fill(work.begin() + extra, work.end(), Residue{});
+        montgomery_ntt_internal::transform<MOD>(work);
+        multiply_in_spectrum(series_spectrum);
+        for(std::size_t i = 0; i < extra; ++i) result[known + i] = mint<MOD>::raw(work[i].value());
+        if(next == size) break;
+
+        // 逆数の補正には g*inverse の高次係数と f-log(g) をまとめて使う。
+        for(std::size_t i = 0; i < length; ++i) work[i] = series_spectrum[i] * inverse_spectrum[i];
+        montgomery_ntt_internal::transform<MOD>(work, true);
+        for(std::size_t i = 0; i < extra; ++i) work[i] = work[known + i] + difference[i];
+        std::fill(work.begin() + extra, work.end(), Residue{});
+        montgomery_ntt_internal::transform<MOD>(work);
+        multiply_in_spectrum(inverse_spectrum);
+        for(std::size_t i = 0; i < extra; ++i){
+            inverse[known + i] = mint<MOD>::raw((Residue{} - work[i]).value());
+        }
+        known = next;
+    }
     return result;
 }
 
@@ -191,6 +317,9 @@ std::vector<Modint<MOD>> fps_inv(
     if(values.empty() || values[0] == Modint<MOD>(0))[[unlikely]]{
         throw std::runtime_error("formal power series inverse requires a nonzero constant term");
     }
+    if constexpr(convolution_internal::native_ntt_modulus<MOD>){
+        return formal_power_series_internal::inverse_ntt<MOD>(values, size);
+    }
     std::vector<Modint<MOD>> result{values[0].inv()};
     while(result.size() < size){
         const std::size_t next_size = std::min(size, result.size() * 2);
@@ -261,6 +390,9 @@ std::vector<Modint<MOD>> fps_exp(
     }
     const std::vector<Modint<MOD>> inverse_integer =
         formal_power_series_internal::integer_inverses<MOD>(size);
+    if constexpr(convolution_internal::native_ntt_modulus<MOD>){
+        return formal_power_series_internal::exponential_ntt<MOD>(values, inverse_integer, size);
+    }
     // Invariant: result = exp(f) mod x^m and inverse = result^{-1} mod x^m, where m = result.size().
     std::vector<Modint<MOD>> inverse{Modint<MOD>(1)};
     while(result.size() < size){

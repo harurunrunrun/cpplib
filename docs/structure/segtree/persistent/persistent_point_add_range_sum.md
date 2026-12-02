@@ -57,7 +57,7 @@ int latest_version() const
 int add(int version, int position, const T& delta)
 ```
 
-`version` の `position` 番目に `delta` を加えた新しい version を作り、その番号を返す。指定した version は変更しない。時間計算量は $O(\log\texttt{MAX_SIZE})$ で、更新により保持する追加の空間は $O(\log\texttt{MAX_SIZE})$ である。
+`version` の `position` 番目に `delta` を加えた新しい version を作り、その番号を返す。1 回の探索で元の値を取得し、その経路から新しい version を組み立てる。時間計算量は $O(\log\texttt{MAX_SIZE})$ で、更新により保持する追加の空間は $O(\log\texttt{MAX_SIZE})$ である。
 
 ## `sum`
 

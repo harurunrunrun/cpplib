@@ -25,34 +25,33 @@ class OfflinePersistentDSU{
         return size;
     }
 
-    struct VersionEdge{
-        int child;
-        int left;
-        int right;
+    struct Version{
+        int left = -1;
+        int right = -1;
+        int first_child = -1;
+        int next_sibling = -1;
+        int first_query = -1;
     };
     struct Query{
-        int index;
         int left;
         int right;
+        int next;
     };
+    using History = RollbackArray<int, MAX_SIZE, (MAX_VERSION < 0 ? -1 : 2 * MAX_VERSION)>;
     struct State{
-        RollbackArray<int, MAX_SIZE, (MAX_VERSION < 0 ? -1 : 2 * MAX_VERSION)> parent_or_size;
+        History parent_or_size;
 
         explicit State(int size): parent_or_size(size, -1){}
     };
     struct Frame{
-        int version;
-        std::size_t next_child;
-        typename RollbackArray<int, MAX_SIZE, (MAX_VERSION < 0 ? -1 : 2 * MAX_VERSION)>::Snapshot snapshot;
-        bool entered;
+        int next_child;
+        typename History::Snapshot snapshot;
     };
 
     int size_ = 0;
-    int version_count_ = 1;
-    int query_count_ = 0;
     std::unique_ptr<State> state_;
-    std::vector<std::vector<VersionEdge>> children_;
-    std::vector<std::vector<Query>> queries_;
+    std::vector<Version> versions_{Version{}};
+    std::vector<Query> queries_;
 
     void check_vertex(int vertex, const char* operation) const{
         if(vertex < 0 || size_ <= vertex)[[unlikely]]{
@@ -60,15 +59,16 @@ class OfflinePersistentDSU{
         }
     }
     void check_version(int version, const char* operation) const{
-        if(version < 0 || version_count_ <= version)[[unlikely]]{
+        if(version < 0 || versions() <= version)[[unlikely]]{
             throw std::out_of_range(operation);
         }
     }
     int leader_unchecked(int vertex) const{
-        while(state_->parent_or_size.get(vertex) >= 0){
-            vertex = state_->parent_or_size.get(vertex);
+        while(true){
+            const int parent = state_->parent_or_size.get(vertex);
+            if(parent < 0) return vertex;
+            vertex = parent;
         }
-        return vertex;
     }
     void merge_unchecked(int left, int right){
         left = leader_unchecked(left);
@@ -87,27 +87,21 @@ class OfflinePersistentDSU{
     }
     int append_version(int parent, int left, int right){
         check_version(parent, "OfflinePersistentDSU version is out of range");
-        if(version_count_ == std::numeric_limits<int>::max() || (MAX_VERSION >= 0 && version_count_ > MAX_VERSION))[[unlikely]]{
+        const int created = versions();
+        if(created == std::numeric_limits<int>::max() || (MAX_VERSION >= 0 && created > MAX_VERSION))[[unlikely]]{
             throw std::length_error("OfflinePersistentDSU version capacity exceeded");
         }
-        const int created = version_count_;
-        if constexpr(MAX_VERSION < 0){
-            children_.resize(static_cast<std::size_t>(created) + 1);
-            queries_.resize(static_cast<std::size_t>(created) + 1);
-        }
-        children_[static_cast<std::size_t>(parent)].push_back({
-            created, left, right
-        });
-        ++version_count_;
+        versions_.push_back({left, right, -1, versions_[parent].first_child, -1});
+        versions_[parent].first_child = created;
         return created;
     }
 
 public:
     explicit OfflinePersistentDSU(int size = (MAX_SIZE < 0 ? 0 : MAX_SIZE)):
         size_(checked_size(size)),
-        state_(std::make_unique<State>(size_)),
-        children_(static_cast<std::size_t>(MAX_VERSION < 0 ? 1 : MAX_VERSION + 1)),
-        queries_(static_cast<std::size_t>(MAX_VERSION < 0 ? 1 : MAX_VERSION + 1)){}
+        state_(std::make_unique<State>(size_)){
+        if constexpr(MAX_VERSION >= 0) versions_.reserve(static_cast<std::size_t>(MAX_VERSION) + 1);
+    }
 
     OfflinePersistentDSU(const OfflinePersistentDSU&) = delete;
     OfflinePersistentDSU& operator=(const OfflinePersistentDSU&) = delete;
@@ -115,8 +109,8 @@ public:
     OfflinePersistentDSU& operator=(OfflinePersistentDSU&&) noexcept = default;
 
     int size() const noexcept{ return size_; }
-    int versions() const noexcept{ return version_count_; }
-    int query_count() const noexcept{ return query_count_; }
+    int versions() const noexcept{ return static_cast<int>(versions_.size()); }
+    int query_count() const noexcept{ return static_cast<int>(queries_.size()); }
 
     int merge(int version, int left, int right){
         check_vertex(left, "OfflinePersistentDSU merge vertex is out of range");
@@ -132,44 +126,47 @@ public:
         check_version(version, "OfflinePersistentDSU query version is out of range");
         check_vertex(left, "OfflinePersistentDSU query vertex is out of range");
         check_vertex(right, "OfflinePersistentDSU query vertex is out of range");
-        if(query_count_ == std::numeric_limits<int>::max() || query_count_ == MAX_QUERY)[[unlikely]]{
+        const int index = query_count();
+        if(index == std::numeric_limits<int>::max() || index == MAX_QUERY)[[unlikely]]{
             throw std::length_error("OfflinePersistentDSU query capacity exceeded");
         }
-        const int index = query_count_;
-        queries_[static_cast<std::size_t>(version)].push_back({
-            index, left, right
-        });
-        ++query_count_;
+        queries_.push_back({left, right, versions_[version].first_query});
+        versions_[version].first_query = index;
         return index;
     }
 
     std::vector<int> solve(){
-        std::vector<int> answer(static_cast<std::size_t>(query_count_), -1);
+        std::vector<int> answer(queries_.size());
         std::vector<Frame> stack;
-        stack.reserve(static_cast<std::size_t>(version_count_));
-        stack.push_back({0, 0, state_->parent_or_size.snapshot(), false});
-        while(!stack.empty()){
-            Frame& frame = stack.back();
-            if(!frame.entered){
-                for(const Query& query:
-                    queries_[static_cast<std::size_t>(frame.version)]){
-                    answer[static_cast<std::size_t>(query.index)] =
-                        leader_unchecked(query.left) ==
-                        leader_unchecked(query.right);
+        stack.reserve(versions_.size());
+        const auto enter = [&](int version, typename History::Snapshot snapshot){
+            const Version& node = versions_[version];
+            for(int index = node.first_query; index != -1; index = queries_[index].next){
+                const Query& query = queries_[index];
+                answer[index] = leader_unchecked(query.left) == leader_unchecked(query.right);
+            }
+            stack.push_back({node.first_child, snapshot});
+        };
+        const auto initial = state_->parent_or_size.snapshot();
+        try{
+            enter(0, initial);
+            while(!stack.empty()){
+                Frame& frame = stack.back();
+                if(frame.next_child == -1){
+                    state_->parent_or_size.rollback(frame.snapshot);
+                    stack.pop_back();
+                    continue;
                 }
-                frame.entered = true;
-            }
-            auto& children = children_[static_cast<std::size_t>(frame.version)];
-            if(frame.next_child < children.size()){
-                const VersionEdge edge = children[frame.next_child++];
+                const int child = frame.next_child;
+                const Version& node = versions_[child];
+                frame.next_child = node.next_sibling;
                 const auto snapshot = state_->parent_or_size.snapshot();
-                if(edge.left != -1) merge_unchecked(edge.left, edge.right);
-                stack.push_back({edge.child, 0, snapshot, false});
-            }else{
-                const auto snapshot = frame.snapshot;
-                stack.pop_back();
-                state_->parent_or_size.rollback(snapshot);
+                if(node.left != -1) merge_unchecked(node.left, node.right);
+                enter(child, snapshot);
             }
+        }catch(...){
+            state_->parent_or_size.rollback(initial);
+            throw;
         }
         return answer;
     }

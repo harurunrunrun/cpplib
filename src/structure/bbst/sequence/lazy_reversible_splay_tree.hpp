@@ -1,14 +1,14 @@
 #ifndef CPPLIB_SRC_STRUCTURE_BBST_SEQUENCE_LAZY_REVERSIBLE_SPLAY_TREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_BBST_SEQUENCE_LAZY_REVERSIBLE_SPLAY_TREE_HPP_INCLUDED
 
-#include <array>
-#include "../../array/static_or_vector.hpp"
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "../../array/static_or_vector.hpp"
 
 template<auto MonoidActLen, int MAX_SIZE = -1>
 struct LazyReversibleSplayTree{
@@ -17,13 +17,16 @@ struct LazyReversibleSplayTree{
     using T = typename std::remove_cvref_t<decltype(MonoidActLen)>::T;
 
 private:
+    static constexpr unsigned char REVERSED = 1;
+    static constexpr unsigned char PENDING_ACTION = 2;
+
     struct State{
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> left{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> right{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> parent{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> size{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> free_stack{};
-        cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> reversed{};
+        cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> flags{};
         cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> value;
         cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> aggregate;
         cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> rev_aggregate;
@@ -34,7 +37,7 @@ private:
             parent.ensure(n);
             size.ensure(n);
             free_stack.ensure(n);
-            reversed.ensure(n);
+            flags.ensure(n);
             value.ensure(n);
             aggregate.ensure(n);
             rev_aggregate.ensure(n);
@@ -66,23 +69,25 @@ private:
         if(l < 0 || r < l || size() < r)[[unlikely]] throw std::runtime_error(message);
     }
     int new_node(const S& x){
-        if constexpr(MAX_SIZE < 0) state->ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(used) + 1));
-        int v;
-        if(free_count > 0){
-            v = state->free_stack[--free_count];
-        }else{
+        const bool reuse = free_count > 0;
+        if(!reuse){
             if(used == MAX_SIZE)[[unlikely]]{
                 throw std::runtime_error("library assertion fault: capacity exceeded (insert).");
             }
-            v = used++;
+            if constexpr(MAX_SIZE < 0){
+                state->ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(used) + 1));
+            }
         }
+        const int v = reuse ? state->free_stack[free_count - 1] : used;
         state->left[v] = state->right[v] = state->parent[v] = -1;
         state->size[v] = 1;
-        state->reversed[v] = false;
+        state->flags[v] = 0;
         state->value[v] = x;
         state->aggregate[v] = x;
         state->rev_aggregate[v] = x;
         state->lazy[v] = MonoidActLen.id();
+        if(reuse) --free_count;
+        else ++used;
         return v;
     }
     void pull(int v){
@@ -102,24 +107,28 @@ private:
         state->aggregate[v] = MonoidActLen.mapping(f, state->aggregate[v], state->size[v]);
         state->rev_aggregate[v] = MonoidActLen.mapping(f, state->rev_aggregate[v], state->size[v]);
         state->lazy[v] = MonoidActLen.composition(f, state->lazy[v]);
+        state->flags[v] |= PENDING_ACTION;
     }
     void toggle(int v){
         if(v == -1) return;
         std::swap(state->left[v], state->right[v]);
         using std::swap;
         swap(state->aggregate[v], state->rev_aggregate[v]);
-        state->reversed[v] = !state->reversed[v];
+        state->flags[v] ^= REVERSED;
     }
     void push(int v){
-        if(v == -1) return;
-        if(state->reversed[v]){
+        const unsigned char flags = state->flags[v];
+        if(flags == 0) return;
+        if(flags & REVERSED){
             toggle(state->left[v]);
             toggle(state->right[v]);
-            state->reversed[v] = false;
         }
-        all_apply(state->left[v], state->lazy[v]);
-        all_apply(state->right[v], state->lazy[v]);
-        state->lazy[v] = MonoidActLen.id();
+        if(flags & PENDING_ACTION){
+            all_apply(state->left[v], state->lazy[v]);
+            all_apply(state->right[v], state->lazy[v]);
+            state->lazy[v] = MonoidActLen.id();
+        }
+        state->flags[v] = 0;
     }
     void rotate(int v){
         int p = state->parent[v];
@@ -143,17 +152,12 @@ private:
         pull(p);
         pull(v);
     }
-    void splay(int v){
-        if(v == -1) return;
-        static cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> stack;
-        if constexpr(MAX_SIZE < 0) stack.ensure(static_cast<std::size_t>(used));
-        int count = 0;
-        for(int x = v; x != -1; x = state->parent[x]) stack[count++] = x;
-        while(count > 0) push(stack[--count]);
-        while(state->parent[v] != -1){
+    // kth_node が根から v までの遅延情報を伝播済み。
+    void splay(int v, int ancestor){
+        while(state->parent[v] != ancestor){
             int p = state->parent[v];
             int g = state->parent[p];
-            if(g == -1){
+            if(g == ancestor){
                 rotate(v);
             }else{
                 bool zigzig = (state->left[g] == p) == (state->left[p] == v);
@@ -166,9 +170,9 @@ private:
                 }
             }
         }
-        root_node = v;
+        if(ancestor == -1) root_node = v;
     }
-    int kth_node(int root, int k){
+    int kth_node(int root, int k, int ancestor = -1){
         int v = root;
         while(true){
             push(v);
@@ -176,13 +180,28 @@ private:
             if(k < ls){
                 v = state->left[v];
             }else if(k == ls){
-                splay(v);
+                splay(v, ancestor);
                 return v;
             }else{
                 k -= ls + 1;
                 v = state->right[v];
             }
         }
+    }
+    int expose_range(int l, int r){
+        if(l == 0){
+            if(r == size()) return root_node;
+            const int right_boundary = kth_node(root_node, r);
+            return state->left[right_boundary];
+        }
+        const int left_boundary = kth_node(root_node, l - 1);
+        if(r == size()) return state->right[left_boundary];
+        // 右境界を左境界の子にすると、その左部分木が [l,r) に対応する。
+        const int right_boundary = kth_node(state->right[left_boundary], r - l, left_boundary);
+        return state->left[right_boundary];
+    }
+    void pull_range_ancestors(int v){
+        for(int p = state->parent[v]; p != -1; p = state->parent[p]) pull(p);
     }
     std::pair<int, int> split_root(int root, int k){
         if(root == -1) return {-1, -1};
@@ -245,57 +264,55 @@ public:
 
     void insert(int p, const S& x){
         check_insert_position(p, "library assertion fault: range violation (insert).");
+        const int v = new_node(x);
         auto [a, b] = split_root(root_node, p);
-        root_node = merge_root(merge_root(a, new_node(x)), b);
+        state->left[v] = a;
+        state->right[v] = b;
+        if(a != -1) state->parent[a] = v;
+        if(b != -1) state->parent[b] = v;
+        pull(v);
+        root_node = v;
     }
     void push_front(const S& x){ insert(0, x); }
     void push_back(const S& x){ insert(size(), x); }
 
     void erase(int p){
         check_position(p, "library assertion fault: range violation (erase).");
-        auto [a, b] = split_root(root_node, p);
-        auto [c, d] = split_root(b, 1);
-        state->free_stack[free_count++] = c;
-        root_node = merge_root(a, d);
+        const int v = kth_node(root_node, p);
+        const int a = state->left[v], b = state->right[v];
+        if(a != -1) state->parent[a] = -1;
+        if(b != -1) state->parent[b] = -1;
+        state->free_stack[free_count++] = v;
+        root_node = merge_root(a, b);
     }
     void set(int p, const S& x){
         check_position(p, "library assertion fault: range violation (set).");
-        auto [a, b] = split_root(root_node, p);
-        auto [c, d] = split_root(b, 1);
-        state->value[c] = x;
-        state->lazy[c] = MonoidActLen.id();
-        pull(c);
-        root_node = merge_root(merge_root(a, c), d);
+        const int v = kth_node(root_node, p);
+        state->value[v] = x;
+        pull(v);
     }
     S get(int p){
         check_position(p, "library assertion fault: range violation (get).");
-        auto [a, b] = split_root(root_node, p);
-        auto [c, d] = split_root(b, 1);
-        S result = state->value[c];
-        root_node = merge_root(merge_root(a, c), d);
-        return result;
+        return state->value[kth_node(root_node, p)];
     }
     void apply(int l, int r, const T& f){
         check_range(l, r, "library assertion fault: range violation (apply).");
-        auto [a, b] = split_root(root_node, l);
-        auto [c, d] = split_root(b, r - l);
-        all_apply(c, f);
-        root_node = merge_root(merge_root(a, c), d);
+        if(l == r) return;
+        const int v = expose_range(l, r);
+        all_apply(v, f);
+        pull_range_ancestors(v);
     }
     void reverse(int l, int r){
         check_range(l, r, "library assertion fault: range violation (reverse).");
-        auto [a, b] = split_root(root_node, l);
-        auto [c, d] = split_root(b, r - l);
-        toggle(c);
-        root_node = merge_root(merge_root(a, c), d);
+        if(r - l <= 1) return;
+        const int v = expose_range(l, r);
+        toggle(v);
+        pull_range_ancestors(v);
     }
     S prod(int l, int r){
         check_range(l, r, "library assertion fault: range violation (prod).");
-        auto [a, b] = split_root(root_node, l);
-        auto [c, d] = split_root(b, r - l);
-        S result = aggregate_or_e(c);
-        root_node = merge_root(merge_root(a, c), d);
-        return result;
+        if(l == r) return MonoidActLen.e();
+        return state->aggregate[expose_range(l, r)];
     }
     S all_prod() const{
         return aggregate_or_e(root_node);

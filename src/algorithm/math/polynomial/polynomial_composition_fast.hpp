@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_POLYNOMIAL_COMPOSITION_FAST_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <stdexcept>
@@ -47,20 +48,121 @@ Bivariate<MOD> negative_variable(Bivariate<MOD> value){
 }
 
 template<int MOD>
-Polynomial<MOD> middle_product(const Polynomial<MOD>& values,const Polynomial<MOD>& kernel){
-    using residue=montgomery_ntt_internal::Residue<MOD>;
-    const std::size_t size=std::bit_ceil(values.size());
-    if((MOD-1)%size!=0) throw std::length_error("middle product exceeds NTT root order");
-    std::vector<residue> left(size),right(size);
-    for(std::size_t i=0;i<values.size();++i) left[i]=residue(values[i].val());
-    for(std::size_t i=0;i<kernel.size();++i) right[kernel.size()-1-i]=residue(kernel[i].val());
-    montgomery_ntt_internal::transform<MOD>(left);
-    montgomery_ntt_internal::transform<MOD>(right);
-    for(std::size_t i=0;i<size;++i) left[i]*=right[i];
-    montgomery_ntt_internal::transform<MOD>(left,true);
-    Polynomial<MOD> result(values.size()-kernel.size()+1);
-    for(std::size_t i=0;i<result.size();++i)
-        result[i]=Modint<MOD>::raw(left[kernel.size()-1+i].value());
+Bivariate<MOD> project_products(
+    const Bivariate<MOD>& denominator,
+    std::size_t columns,
+    Bivariate<MOD>* numerator = nullptr,
+    bool odd = false
+){
+    const std::size_t rows = (denominator.rows + 1) / 2;
+    const std::size_t stride = 2 * denominator.columns - 1;
+    if(denominator.coefficients.size() <= 128){
+        const auto signed_denominator = negative_variable<MOD>(denominator);
+        const auto compress = [&](const Bivariate<MOD>& product, bool parity){
+            Bivariate<MOD> result(rows, columns);
+            for(std::size_t i = 0; i < rows; ++i){
+                std::copy_n(product.coefficients.begin() + (2 * i + parity) * stride,
+                            columns, result.coefficients.begin() + i * columns);
+            }
+            return result;
+        };
+        if(numerator) *numerator = compress(multiply(*numerator, signed_denominator), odd);
+        return compress(multiply(denominator, signed_denominator), false);
+    }
+
+    using Residue = montgomery_ntt_internal::Residue<MOD>;
+    constexpr std::size_t max_length =
+        std::size_t{1} << std::countr_zero(static_cast<unsigned>(MOD - 1));
+    if(denominator.rows > max_length / stride){
+        throw std::length_error("projection exceeds NTT root order");
+    }
+    const std::size_t length = std::bit_ceil(denominator.rows * stride);
+    const auto prepare = [&](const Bivariate<MOD>& polynomial){
+        std::array<std::vector<Residue>, 2> coefficients{
+            std::vector<Residue>(length), std::vector<Residue>(length)
+        };
+        for(std::size_t i = 0; i < polynomial.rows; ++i){
+            for(std::size_t j = 0; j < polynomial.columns; ++j){
+                coefficients[i % 2][i / 2 * stride + j] = Residue(polynomial(i, j).val());
+            }
+        }
+        for(auto& parity: coefficients) montgomery_ntt_internal::transform<MOD>(parity);
+        return coefficients;
+    };
+    const auto extract = [&](std::vector<Residue>& spectrum){
+        montgomery_ntt_internal::transform<MOD>(spectrum, true);
+        Bivariate<MOD> result(rows, columns);
+        for(std::size_t i = 0; i < rows; ++i){
+            for(std::size_t j = 0; j < columns; ++j){
+                result(i, j) = Modint<MOD>::raw(spectrum[i * stride + j].value());
+            }
+        }
+        return result;
+    };
+
+    auto [q_even, q_odd] = prepare(denominator);
+    const Residue row_shift = convolution_internal::transform_roots<MOD, Residue, false>()[
+        std::countr_zero(length)
+    ].pow(stride);
+    if(numerator){
+        auto [p_even, p_odd] = prepare(*numerator);
+        if(odd){
+            for(std::size_t i = 0; i < length; ++i){
+                p_even[i] = p_odd[i] * q_even[i] - p_even[i] * q_odd[i];
+            }
+        }else{
+            Residue phase(1);
+            for(std::size_t i = 0; i < length; ++i){
+                p_even[i] = p_even[i] * q_even[i] - phase * p_odd[i] * q_odd[i];
+                phase *= row_shift;
+            }
+        }
+        *numerator = extract(p_even);
+    }
+
+    // Q(x,y)Q(-x,y) の偶数行は Q_even(t,y)^2 - t Q_odd(t,y)^2。
+    Residue phase(1);
+    for(std::size_t i = 0; i < length; ++i){
+        q_even[i] = q_even[i] * q_even[i] - phase * q_odd[i] * q_odd[i];
+        phase *= row_shift;
+    }
+    return extract(q_even);
+}
+
+template<int MOD>
+Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivariate<MOD>& child){
+    using Residue = montgomery_ntt_internal::Residue<MOD>;
+    const std::size_t rows = denominator.rows, width = denominator.columns, stride = child.columns;
+    const std::size_t size = std::bit_ceil(rows * stride);
+    if((MOD - 1) % size != 0) throw std::length_error("middle product exceeds NTT root order");
+    std::vector<Residue> values(size), kernel(size);
+    for(std::size_t i = 0; i < child.coefficients.size(); ++i) values[i] = Residue(child.coefficients[i].val());
+    montgomery_ntt_internal::transform<MOD>(values);
+
+    Bivariate<MOD> result(rows, width);
+    const std::size_t selected_parity = (rows - 1) % 2;
+    for(std::size_t parity = 0; parity < 2; ++parity){
+        const std::size_t kernel_parity = selected_parity ^ parity;
+        const std::size_t row_carry = parity & kernel_parity;
+        std::fill(kernel.begin(), kernel.end(), Residue{});
+        // Only the parity selected in the forward projection contributes.
+        // Reversing the kernel modulo size computes correlation in a cyclic convolution.
+        for(std::size_t i = kernel_parity; i < rows; i += 2){
+            for(std::size_t j = 0; j < width; ++j){
+                const auto coefficient = kernel_parity ? -denominator(i, j) : denominator(i, j);
+                const auto index = i / 2 * stride + j;
+                kernel[(size - index) & (size - 1)] = Residue(coefficient.val());
+            }
+        }
+        montgomery_ntt_internal::transform<MOD>(kernel);
+        for(std::size_t i = 0; i < size; ++i) kernel[i] *= values[i];
+        montgomery_ntt_internal::transform<MOD>(kernel, true);
+        for(std::size_t i = parity; i < rows; i += 2){
+            for(std::size_t j = 0; j < width; ++j){
+                result(i, j) = Modint<MOD>::raw(kernel[(i / 2 + row_carry) * stride + j].value());
+            }
+        }
+    }
     return result;
 }
 
@@ -73,24 +175,10 @@ Bivariate<MOD> transpose_projection(Bivariate<MOD> denominator,const Polynomial<
         std::copy(outer.begin(),outer.end(),result.coefficients.begin());
         return result;
     }
-    auto signed_denominator=negative_variable<MOD>(denominator);
-    auto product=multiply<MOD>(denominator,signed_denominator);
-    Bivariate<MOD> compressed(degree/2+1,product.columns);
-    for(std::size_t i=0;i<compressed.rows;++i)
-        for(std::size_t j=0;j<compressed.columns;++j) compressed(i,j)=product(2*i,j);
-    product.coefficients.clear();product.coefficients.shrink_to_fit();
+    const std::size_t stride=2*width-1;
+    auto compressed=project_products(denominator,stride);
     auto child=transpose_projection<MOD>(std::move(compressed),outer);
-    const std::size_t stride=2*width-1,flat_size=denominator.rows*stride;
-    Polynomial<MOD> adjoint(flat_size*2-1),kernel(flat_size);
-    for(std::size_t i=0;i<child.rows;++i)
-        for(std::size_t j=0;j<child.columns;++j) adjoint[(2*i+degree%2)*stride+j]=child(i,j);
-    for(std::size_t i=0;i<denominator.rows;++i)
-        for(std::size_t j=0;j<width;++j) kernel[i*stride+j]=signed_denominator(i,j);
-    const auto projected=middle_product<MOD>(adjoint,kernel);
-    Bivariate<MOD> result(denominator.rows,width);
-    for(std::size_t i=0;i<result.rows;++i)
-        for(std::size_t j=0;j<width;++j) result(i,j)=projected[i*stride+j];
-    return result;
+    return transpose_products(denominator,child);
 }
 
 } // namespace polynomial_composition_fast_internal
@@ -131,18 +219,9 @@ Polynomial<MOD> polynomial_power_projection(
         if(i<weight.size()) numerator(i,0)=weight[i];
     }
     while(degree>0){
-        const auto signed_denominator=negative_variable<MOD>(denominator);
-        const auto product_p=multiply<MOD>(numerator,signed_denominator);
-        const auto product_q=multiply<MOD>(denominator,signed_denominator);
-        const std::size_t width=std::min(count,product_p.columns);
-        Bivariate<MOD> next_p(degree/2+1,width),next_q(degree/2+1,width);
-        for(std::size_t i=0;i<next_p.rows;++i){
-            for(std::size_t j=0;j<width;++j){
-                next_p(i,j)=product_p(2*i+degree%2,j);
-                next_q(i,j)=product_q(2*i,j);
-            }
-        }
-        numerator=std::move(next_p);denominator=std::move(next_q);degree/=2;
+        const std::size_t width=std::min(count,2*denominator.columns-1);
+        denominator=project_products(denominator,width,&numerator,degree%2!=0);
+        degree/=2;
     }
     numerator.coefficients.resize(count);denominator.coefficients.resize(count);
     if(function.empty() || function[0]==mint(0)) return numerator.coefficients;

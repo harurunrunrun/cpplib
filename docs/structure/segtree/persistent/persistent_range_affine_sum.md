@@ -17,6 +17,8 @@ documentation_of: ../../../../src/structure/segtree/persistent/persistent_range_
 
 $N$ を列の長さとする。構築は $O(N)$、更新・コピー・クエリは各 $O(\log(N+1))$ である。$Q$ 回の更新・コピー後の保存領域は $O(N+Q\log(N+1))$ である。空区間の更新は $O(1)$ である。
 
+更新・コピーでは祖先の遅延作用を再帰に渡し、必要なノードを生成する段階でまとめて反映する。全体をそのまま再利用できる部分木は共有する。
+
 ## 注意点
 
 - 区間は半開区間で、version 番号は `0 <= version < versions()` を満たす必要がある。違反時は `std::out_of_range` を送出する。

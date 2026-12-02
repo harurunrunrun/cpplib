@@ -2,12 +2,16 @@
 #define CPPLIB_SRC_ALGORITHM_FFT_TRANSFORM_MULTIVARIATE_CONVOLUTION_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
-#include "convolution.hpp"
+#include "montgomery_ntt.hpp"
 #include "../../math/number_theory/prime/prime_factorization.hpp"
 
 namespace multivariate_convolution_internal{
@@ -20,108 +24,265 @@ inline std::size_t shape_size(const std::vector<int>& shape){
     }
     return result;
 }
-inline std::vector<std::uint32_t> convolution_mod(
-    const std::vector<std::uint32_t>& a,const std::vector<std::uint32_t>& b,std::uint32_t modulus
-){
-    if(a.empty() || b.empty())return {};
-    if(std::min(a.size(),b.size())<=32){
-        std::vector<std::uint32_t> c(a.size()+b.size()-1);
-        for(std::size_t i=0;i<a.size();++i)for(std::size_t j=0;j<b.size();++j)
-            c[i+j]=(c[i+j]+std::uint64_t(a[i])*b[j])%modulus;
-        return c;
-    }
-    constexpr long long p1=754974721,p2=167772161,p3=469762049;
-    std::vector<Modint<p1>>a1(a.size()),b1(b.size());
-    std::vector<Modint<p2>>a2(a.size()),b2(b.size());
-    std::vector<Modint<p3>>a3(a.size()),b3(b.size());
-    for(std::size_t i=0;i<a.size();++i){a1[i]=a[i];a2[i]=a[i];a3[i]=a[i];}
-    for(std::size_t i=0;i<b.size();++i){b1[i]=b[i];b2[i]=b[i];b3[i]=b[i];}
-    const auto c1=convolution_ntt(std::move(a1),std::move(b1));
-    const auto c2=convolution_ntt(std::move(a2),std::move(b2));
-    const auto c3=convolution_ntt(std::move(a3),std::move(b3));
-    const long long inv1=Modint<p2>(p1).inv().val();
-    const long long inv12=(Modint<p3>(p1)*Modint<p3>(p2)).inv().val();
-    const std::uint64_t p12=std::uint64_t(p1)*p2%modulus;
-    std::vector<std::uint32_t> c(c1.size());
-    for(std::size_t i=0;i<c.size();++i){
-        const long long x=c1[i].val();
-        const long long y=((c2[i].val()-x)%p2+p2)*inv1%p2;
-        const long long residue=(x+(p1%p3)*y)%p3;
-        const long long z=((c3[i].val()-residue)%p3+p3)*inv12%p3;
-        c[i]=(std::uint64_t(x)+std::uint64_t(p1%modulus)*y+p12*z)%modulus;
-    }
-    return c;
-}
 inline std::uint32_t power(std::uint32_t a,std::uint64_t e,std::uint32_t p){
     std::uint64_t result=1;
     for(;e;e>>=1,a=std::uint64_t(a)*a%p)if(e&1)result=result*a%p;
     return static_cast<std::uint32_t>(result);
 }
-inline void axis_dft(std::vector<std::uint32_t>& data,std::size_t stride,int length,
-    std::uint32_t modulus,std::uint32_t root,bool inverse){
-    if(inverse)root=power(root,modulus-2,modulus);
-    std::vector<std::uint32_t> line(length),out(length),twiddle;
-    std::vector<std::uint32_t> chirp,inverse_chirp,kernel;
-    if(length<=128){
-        twiddle.resize(std::size_t(length)*length);
-        std::uint32_t row_root=1;
-        for(int i=0;i<length;++i){
-            std::uint64_t value=1;
-            for(int j=0;j<length;++j){twiddle[std::size_t(i)*length+j]=value;value=value*row_root%modulus;}
-            row_root=std::uint64_t(row_root)*root%modulus;
+
+template<class Transform>
+void transform_lines(std::vector<std::uint32_t>& data, std::size_t stride,
+    std::size_t length, Transform transform
+){
+    if(stride == 1){
+        for(std::size_t i = 0; i < data.size(); i += length){
+            transform(std::span<std::uint32_t>(data.data() + i, length));
         }
-    }else{
-        chirp.resize(2*length-1);inverse_chirp.resize(length);
-        std::uint64_t value=1,step=1;
-        for(int i=0;i<2*length-1;++i){chirp[i]=value;value=value*step%modulus;step=step*root%modulus;}
-        const auto inv_root=power(root,modulus-2,modulus);
-        value=1;step=1;
-        for(int i=0;i<length;++i){inverse_chirp[i]=value;value=value*step%modulus;step=step*inv_root%modulus;}
-        kernel=chirp;
+        return;
     }
-    const std::uint32_t scale=inverse?power(length,modulus-2,modulus):1;
-    for(std::size_t block=0;block<data.size();block+=stride*length)for(std::size_t offset=0;offset<stride;++offset){
-        for(int j=0;j<length;++j)line[j]=data[block+offset+stride*j];
-        if(length<=128){
-            for(int i=0;i<length;++i){
-                __uint128_t sum=0;
-                for(int j=0;j<length;++j)sum+=std::uint64_t(line[j])*twiddle[std::size_t(i)*length+j];
-                out[i]=sum%modulus;
+    std::vector<std::uint32_t> scratch(length);
+    for(std::size_t block = 0; block < data.size(); block += stride * length){
+        for(std::size_t offset = 0; offset < stride; ++offset){
+            auto* line = data.data() + block + offset;
+            for(std::size_t i = 0; i < length; ++i) scratch[i] = line[stride * i];
+            transform(std::span<std::uint32_t>(scratch));
+            for(std::size_t i = 0; i < length; ++i) line[stride * i] = scratch[i];
+        }
+    }
+}
+
+inline void axis_radix_two(std::vector<std::uint32_t>& data, std::size_t stride,
+    int length, std::uint32_t modulus, std::uint32_t root, std::uint32_t scale
+){
+    std::vector<int> reversed(length);
+    for(int i = 1; i < length; ++i) reversed[i] = (reversed[i / 2] >> 1) + (i & 1) * (length / 2);
+    std::vector<std::uint32_t> weights(length);
+    for(int half = 1; half < length; half *= 2){
+        const auto step = power(root, length / (2 * half), modulus);
+        weights[half] = 1;
+        for(int j = 1; j < half; ++j) weights[half + j] = std::uint64_t(weights[half + j - 1]) * step % modulus;
+    }
+    transform_lines(data, stride, length, [&](std::span<std::uint32_t> line){
+        for(int i = 1; i < length; ++i){
+            if(i < reversed[i]) std::swap(line[i], line[reversed[i]]);
+        }
+        for(int half = 1; half < length; half *= 2){
+            for(int i = 0; i < length; i += 2 * half){
+                const auto butterfly = [&](int first, int second, std::uint32_t right){
+                    const auto left = line[first], sum = left + right;
+                    line[first] = sum >= modulus ? sum - modulus : sum;
+                    line[second] = left >= right ? left - right : left + modulus - right;
+                };
+                butterfly(i, i + half, line[i + half]);
+                for(int j = 1; j < half; ++j){
+                    butterfly(i + j, i + j + half,
+                        std::uint64_t(line[i + j + half]) * weights[half + j] % modulus);
+                }
             }
-        }else{
-            std::vector<std::uint32_t> left(length);
-            for(int j=0;j<length;++j)left[length-1-j]=std::uint64_t(line[j])*inverse_chirp[j]%modulus;
-            const auto product=convolution_mod(left,kernel,modulus);
-            for(int i=0;i<length;++i)out[i]=std::uint64_t(product[length-1+i])*inverse_chirp[i]%modulus;
         }
-        for(int j=0;j<length;++j)data[block+offset+stride*j]=std::uint64_t(out[j])*scale%modulus;
+        if(scale != 1){
+            for(auto& coefficient: line) coefficient = std::uint64_t(coefficient) * scale % modulus;
+        }
+    });
+}
+
+inline void axis_direct(std::vector<std::uint32_t>& data, std::size_t stride,
+    int length, std::uint32_t modulus, std::uint32_t root, std::uint32_t scale
+){
+    std::vector<std::uint32_t> weights(std::size_t(length) * length), output(length);
+    std::uint64_t row_root = 1;
+    for(int i = 0; i < length; ++i){
+        std::uint64_t value = 1;
+        for(int j = 0; j < length; ++j){
+            weights[std::size_t(i) * length + j] = value;
+            value = value * row_root % modulus;
+        }
+        row_root = row_root * root % modulus;
     }
+    const std::uint64_t maximum = modulus - 1;
+    const auto limit = (std::numeric_limits<std::uint64_t>::max() - maximum) / (maximum * maximum);
+    const int batch = static_cast<int>(std::min<std::uint64_t>(length, limit));
+    transform_lines(data, stride, length, [&](std::span<std::uint32_t> line){
+        for(int i = 0; i < length; ++i){
+            const auto* row = weights.data() + std::size_t(i) * length;
+            std::uint64_t sum = 0;
+            for(int j = 0; j < length;){
+                const int end = j + std::min(batch, length - j);
+                for(; j < end; ++j) sum += std::uint64_t(line[j]) * row[j];
+                sum %= modulus;
+            }
+            output[i] = scale == 1 ? sum : sum * scale % modulus;
+        }
+        std::copy(output.begin(), output.end(), line.begin());
+    });
+}
+
+template<int MOD>
+class ChirpConvolution{
+    using Ring = montgomery_ntt_internal::Residue<MOD>;
+    std::vector<Ring> kernel, work;
+
+public:
+    ChirpConvolution(const std::vector<std::uint32_t>& chirp, std::size_t transform_size):
+        kernel(transform_size), work(transform_size){
+        for(std::size_t i = 0; i < chirp.size(); ++i) kernel[i] = Ring(chirp[i]);
+        montgomery_ntt_internal::transform<MOD>(kernel);
+    }
+
+    void multiply(const std::vector<std::uint32_t>& input, std::vector<std::uint32_t>& output){
+        for(std::size_t i = 0; i < input.size(); ++i) work[i] = Ring(input[i]);
+        std::fill(work.begin() + input.size(), work.end(), Ring{});
+        montgomery_ntt_internal::transform<MOD>(work);
+        for(std::size_t i = 0; i < work.size(); ++i) work[i] *= kernel[i];
+        montgomery_ntt_internal::transform<MOD>(work, true);
+        // 折り返しは input.size()-1 未満に限られるので、中央部分は正確に残る。
+        const auto start = input.size() - 1;
+        for(std::size_t i = 0; i < output.size(); ++i) output[i] = work[start + i].value();
+    }
+};
+
+inline void axis_bluestein(std::vector<std::uint32_t>& data, std::size_t stride,
+    int length, std::uint32_t modulus, std::uint32_t root, std::uint32_t scale
+){
+    std::vector<std::uint32_t> chirp(2 * std::size_t(length) - 1), inverse_chirp(length);
+    const auto fill_chirp = [&](std::vector<std::uint32_t>& output, std::uint32_t multiplier){
+        std::uint64_t value = 1, step = 1;
+        for(auto& coefficient: output){
+            coefficient = value;
+            value = value * step % modulus;
+            step = step * multiplier % modulus;
+        }
+    };
+    fill_chirp(chirp, root);
+    fill_chirp(inverse_chirp, power(root, modulus - 2, modulus));
+    const auto transform_size = std::bit_ceil(chirp.size());
+    std::vector<std::uint32_t> input(length), output(length);
+    const auto apply = [&](auto multiply){
+        transform_lines(data, stride, length, [&](std::span<std::uint32_t> line){
+            for(int j = 0; j < length; ++j){
+                input[length - 1 - j] = std::uint64_t(line[j]) * inverse_chirp[j] % modulus;
+            }
+            multiply();
+            for(int j = 0; j < length; ++j){
+                line[j] = std::uint64_t(output[j]) * inverse_chirp[j] % modulus * scale % modulus;
+            }
+        });
+    };
+
+    const auto native = [&]<int MOD>(){
+        ChirpConvolution<MOD> plan(chirp, transform_size);
+        apply([&]{ plan.multiply(input, output); });
+    };
+    if(modulus == 998244353 && (modulus - 1) % transform_size == 0) return native.template operator()<998244353>();
+    if(modulus == 754974721 && (modulus - 1) % transform_size == 0) return native.template operator()<754974721>();
+    if(modulus == 167772161 && (modulus - 1) % transform_size == 0) return native.template operator()<167772161>();
+    if(modulus == 469762049 && (modulus - 1) % transform_size == 0) return native.template operator()<469762049>();
+
+    constexpr long long p1 = 754974721, p2 = 167772161, p3 = 469762049;
+    ChirpConvolution<p1> first(chirp, transform_size);
+    ChirpConvolution<p2> second(chirp, transform_size);
+    ChirpConvolution<p3> third(chirp, transform_size);
+    std::vector<std::uint32_t> residue2(length), residue3(length);
+    static const long long inv1 = Modint<p2>(p1).inv().val();
+    static const long long inv12 = (Modint<p3>(p1) * Modint<p3>(p2)).inv().val();
+    const std::uint64_t p12 = std::uint64_t(p1) * p2 % modulus;
+    apply([&]{
+        first.multiply(input, output);
+        second.multiply(input, residue2);
+        third.multiply(input, residue3);
+        for(int i = 0; i < length; ++i){
+            const long long x = output[i];
+            const long long y = ((residue2[i] - x) % p2 + p2) * inv1 % p2;
+            const long long xy = (x + (p1 % p3) * y) % p3;
+            const long long z = ((residue3[i] - xy) % p3 + p3) * inv12 % p3;
+            output[i] = (x + std::uint64_t(p1 % modulus) * y + p12 * z) % modulus;
+        }
+    });
+}
+
+inline void axis_dft(std::vector<std::uint32_t>& data, std::size_t stride,
+    int length, std::uint32_t modulus, std::uint32_t root, bool inverse
+){
+    if(inverse) root = power(root, modulus - 2, modulus);
+    const auto scale = inverse ? power(length, modulus - 2, modulus) : 1U;
+    if(std::has_single_bit(static_cast<unsigned>(length))){
+        axis_radix_two(data, stride, length, modulus, root, scale);
+    }else if(length <= 128){
+        axis_direct(data, stride, length, modulus, root, scale);
+    }else axis_bluestein(data, stride, length, modulus, root, scale);
 }
 }  // namespace multivariate_convolution_internal
 
-template<int MOD=998244353>
+template<int MOD = 998244353>
 std::vector<Modint<MOD>> multivariate_truncated_convolution(
-    const std::vector<int>& shape,const std::vector<Modint<MOD>>& a,const std::vector<Modint<MOD>>& b
+    const std::vector<int>& shape,
+    const std::vector<Modint<MOD>>& a,
+    const std::vector<Modint<MOD>>& b
 ){
-    using Mint=Modint<MOD>;using namespace multivariate_convolution_internal;
-    const std::size_t size=shape_size(shape),dimensions=shape.size();
-    if(a.size()!=size || b.size()!=size)throw std::invalid_argument("multivariate_truncated_convolution: shape mismatch");
-    if(dimensions==0)return {a[0]*b[0]};
-    std::vector<int> color(size);
-    for(std::size_t i=0;i<size;++i){std::size_t rank=0,prefix=1;for(int n:shape){prefix*=n;rank+=i/prefix;}color[i]=rank%dimensions;}
-    std::size_t length=1;while(length<2*size-1)length*=2;
-    std::vector<std::vector<Mint>> left(dimensions,std::vector<Mint>(length)),right=left;
-    for(std::size_t i=0;i<size;++i){left[color[i]][i]=a[i];right[color[i]][i]=b[i];}
-    for(std::size_t c=0;c<dimensions;++c){number_theoretic_transform(left[c]);number_theoretic_transform(right[c]);}
-    std::vector<Mint> temporary(dimensions);
-    for(std::size_t i=0;i<length;++i){
-        std::fill(temporary.begin(),temporary.end(),Mint{});
-        for(std::size_t x=0;x<dimensions;++x)for(std::size_t y=0;y<dimensions;++y)
-            temporary[(x+y)%dimensions]+=left[x][i]*right[y][i];
-        for(std::size_t c=0;c<dimensions;++c)left[c][i]=temporary[c];
+    static_assert(MOD >= 2);
+    using Mint = Modint<MOD>;
+    constexpr bool montgomery = convolution_internal::native_ntt_modulus<MOD>;
+    using Ring = std::conditional_t<montgomery, montgomery_ntt_internal::Residue<MOD>, Mint>;
+
+    const auto size = multivariate_convolution_internal::shape_size(shape);
+    const auto dimensions = shape.size();
+    if(a.size() != size || b.size() != size){
+        throw std::invalid_argument("multivariate_truncated_convolution: shape mismatch");
     }
-    for(auto& row:left)number_theoretic_transform(row,true);
-    std::vector<Mint> result(size);for(std::size_t i=0;i<size;++i)result[i]=left[color[i]][i];
+    if(dimensions == 0) return {a[0] * b[0]};
+    const auto length = std::bit_ceil(size + (size - 1));
+    if((MOD - 1) % length != 0){
+        throw std::runtime_error("library assertion fault: transform size is too large (number_theoretic_transform).");
+    }
+    const auto value = [](const Ring& coefficient){
+        if constexpr(montgomery) return static_cast<std::uint64_t>(coefficient.value());
+        else return static_cast<std::uint64_t>(coefficient.val());
+    };
+    std::vector<std::vector<Ring>> left(dimensions, std::vector<Ring>(length)), right = left;
+    std::vector<unsigned char> color(size);
+    std::vector<int> digit(dimensions);
+    std::size_t current_color = 0;
+    for(std::size_t i = 0; i < size; ++i){
+        color[i] = static_cast<unsigned char>(current_color);
+        left[current_color][i] = Ring(a[i].val());
+        right[current_color][i] = Ring(b[i].val());
+        // 色の変化は、混合基数で添字を増やしたときの桁上がりの数。
+        for(std::size_t axis = 0; axis < dimensions; ++axis){
+            if(++digit[axis] < shape[axis]) break;
+            digit[axis] = 0;
+            if(++current_color == dimensions) current_color = 0;
+        }
+    }
+    for(std::size_t row = 0; row < dimensions; ++row){
+        convolution_internal::radix_four_transform<MOD>(left[row], false);
+        convolution_internal::radix_four_transform<MOD>(right[row], false);
+    }
+
+    constexpr std::uint64_t maximum = MOD - 1;
+    constexpr auto block = (std::numeric_limits<std::uint64_t>::max() - maximum) / (maximum * maximum);
+    constexpr auto array_size = std::numeric_limits<std::size_t>::digits;
+    std::array<std::uint64_t, array_size> temporary, right_values;
+    for(std::size_t i = 0; i < length; ++i){
+        for(std::size_t row = 0; row < dimensions; ++row) right_values[row] = value(right[row][i]);
+        std::fill_n(temporary.begin(), dimensions, std::uint64_t{0});
+        std::uint64_t pending = 0;
+        for(std::size_t x = 0; x < dimensions; ++x){
+            const auto scale = value(left[x][i]);
+            const std::size_t split = dimensions - x;
+            for(std::size_t y = 0; y < split; ++y) temporary[x + y] += scale * right_values[y];
+            for(std::size_t y = split; y < dimensions; ++y) temporary[y - split] += scale * right_values[y];
+            if(++pending == block){
+                for(std::size_t row = 0; row < dimensions; ++row) temporary[row] %= MOD;
+                pending = 0;
+            }
+        }
+        for(std::size_t row = 0; row < dimensions; ++row) left[row][i] = Ring(temporary[row] % MOD);
+    }
+    for(auto& row: left) convolution_internal::radix_four_transform<MOD>(row, true);
+    std::vector<Mint> result(size);
+    for(std::size_t i = 0; i < size; ++i){
+        result[i] = Mint::raw(static_cast<int>(value(left[color[i]][i])));
+    }
     return result;
 }
 

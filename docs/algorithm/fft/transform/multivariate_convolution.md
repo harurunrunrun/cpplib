@@ -28,7 +28,7 @@ std::vector<std::uint32_t> multivariate_twisted_cyclic_convolution(
 次元数を $d$、全係数の個数を $L$ とする。
 
 - 切り詰め版: 時間 $O(dL\log L + d^2 L)$、空間 $O(dL)$。
-- 周期版: 各軸について、$N_i \le 128$ なら直接 DFT（$O(L N_i)$）、それより大きければ chirp 変換と 3 素数 CRT による畳み込み（$O(L \log N_i)$）を行う。全体の時間は $O(L \sum_i c_i)$（$c_i$ は $N_i \le 128$ なら $N_i$、そうでなければ $\log N_i$）、空間は $O(L + \max_i N_i)$ である。
+- 周期版の各軸では、$N_i$ が 2 のべきなら基数 2 の DFT、$N_i \le 128$ のそれ以外の長さなら直接 DFT、それより長い軸なら Bluestein 変換を使う。Bluestein 変換では畳み込み核の変換結果を軸内で再利用する。全体の時間は $O(L \sum_i c_i)$ で、直接 DFT の軸では $c_i = N_i$、他の軸では $c_i = \log N_i$ とする。空間は $O(L + \max_i N_i)$ である。
 - ねじれ版: 周期版に加えて $O(dL + \sum_i N_i + d \log p)$ である。
 
 ## 注意点
@@ -37,4 +37,4 @@ std::vector<std::uint32_t> multivariate_twisted_cyclic_convolution(
 - 配列の長さは次元の積と一致させる。満たさない場合や、次元の積が `std::size_t` に収まらない場合は `std::invalid_argument` を送出する。
 - 周期版・ねじれ版の法 `prime` は $10^9$ 以下の素数で、各 $N_i$ は $\texttt{prime} - 1$ の約数でなければならない。違反すると `std::invalid_argument` を送出する。
 - ねじれ係数は法 `prime` で非零でなければならず、$0$ なら `std::invalid_argument` を送出する。
-- 切り詰め版の変換長は `MOD` の NTT 長の上限に、周期版の chirp 畳み込みは 3 素数で整数畳み込みを復元できる大きさと NTT 長に制限される。
+- 切り詰め版の変換長は `MOD` の NTT 長の上限に制限される。周期版の Bluestein 変換は対応する法と変換長なら直接 NTT を使い、それ以外では 3 素数 CRT で積を復元する。後者では整数畳み込みを復元できる大きさと NTT 長に制限される。

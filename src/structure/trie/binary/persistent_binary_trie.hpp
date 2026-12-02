@@ -2,11 +2,13 @@
 #define CPPLIB_SRC_STRUCTURE_TRIE_BINARY_PERSISTENT_BINARY_TRIE_HPP_INCLUDED
 
 #include <array>
-#include "../../array/static_or_vector.hpp"
+#include <cstddef>
 #include <limits>
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+
+#include "../../array/static_or_vector.hpp"
 
 template<class T, int BIT = std::numeric_limits<std::make_unsigned_t<T>>::digits, int MAX_NODES = -1, int MAX_VERSIONS = -1>
 struct PersistentBinaryTrie{
@@ -33,32 +35,62 @@ private:
             throw std::runtime_error("library assertion fault: range violation (version).");
         }
     }
-    int new_node(){
-        if constexpr(MAX_NODES < 0) nodes.ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(used) + 1));
-        if(used == MAX_NODES)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: capacity exceeded (node).");
-        }
-        int v = used++;
-        nodes[v] = Node();
-        return v;
-    }
-    int clone_node(int v){
-        int u = new_node();
-        if(v != 0) nodes[u] = nodes[v];
-        return u;
-    }
-    int new_version(int root){
-        if constexpr(MAX_VERSIONS < 0) roots.ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(version_count) + 1));
+    void ensure_version_capacity(){
         if(version_count == MAX_VERSIONS)[[unlikely]]{
             throw std::runtime_error("library assertion fault: capacity exceeded (version).");
         }
+        if constexpr(MAX_VERSIONS < 0){
+            roots.ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(version_count) + 1));
+        }
+    }
+    int append_version(int root) noexcept{
         roots[version_count] = root;
         return version_count++;
     }
-    void check_version_capacity() const{
-        if(version_count == MAX_VERSIONS)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: capacity exceeded (version).");
+    template<int Delta>
+    int update(int version, T value){
+        check_version(version);
+        ensure_version_capacity();
+        const U x = static_cast<U>(value);
+        const int old_root = roots[version];
+        std::array<int, BIT + 1> path;
+        if constexpr(Delta < 0){
+            int vertex = old_root;
+            path[0] = vertex;
+            for(int depth = 0; depth < BIT; ++depth){
+                if(vertex == 0) return append_version(old_root);
+                const int bit = static_cast<int>((x >> (BIT - 1 - depth)) & 1U);
+                vertex = nodes[vertex].next[bit];
+                path[depth + 1] = vertex;
+            }
+            if(nodes[vertex].count == 0) return append_version(old_root);
         }
+        const std::size_t needed = static_cast<std::size_t>(used) + BIT + 1;
+        if constexpr(MAX_NODES >= 0){
+            if(needed > static_cast<std::size_t>(MAX_NODES))[[unlikely]]{
+                throw std::runtime_error("library assertion fault: capacity exceeded (node).");
+            }
+        }
+        const int next_used = cpplib_detail::checked_int_size(needed);
+        if constexpr(MAX_NODES < 0) nodes.ensure(needed);
+
+        // 容量を確保してから経路を連続領域へコピーする。ノード 0 は空の番兵。
+        const int new_root = used;
+        int old_vertex = old_root;
+        int vertex = new_root;
+        for(int depth = 0; depth < BIT; ++depth, ++vertex){
+            const int bit = static_cast<int>((x >> (BIT - 1 - depth)) & 1U);
+            Node copy = nodes[old_vertex];
+            if constexpr(Delta < 0) old_vertex = path[depth + 1];
+            else old_vertex = copy.next[bit];
+            copy.next[bit] = vertex + 1;
+            copy.count += Delta;
+            nodes[vertex] = copy;
+        }
+        nodes[vertex] = nodes[old_vertex];
+        nodes[vertex].count += Delta;
+        used = next_used;
+        return append_version(new_root);
     }
     int count_or_zero(int v) const{
         return v == 0 ? 0 : nodes[v].count;
@@ -75,7 +107,8 @@ public:
     }
     int fork(int version){
         check_version(version);
-        return new_version(roots[version]);
+        ensure_version_capacity();
+        return append_version(roots[version]);
     }
     int size(int version) const{
         check_version(version);
@@ -98,55 +131,10 @@ public:
         return count(version, value) > 0;
     }
     int insert(int version, T value){
-        check_version(version);
-        check_version_capacity();
-        int snapshot = used;
-        try{
-            U x = static_cast<U>(value);
-            int old_cur = roots[version];
-            int new_root = clone_node(old_cur);
-            int new_cur = new_root;
-            nodes[new_cur].count++;
-            for(int b = BIT - 1; b >= 0; b--){
-                int bit = static_cast<int>((x >> b) & 1U);
-                int old_next = old_cur == 0 ? 0 : nodes[old_cur].next[bit];
-                int new_next = clone_node(old_next);
-                nodes[new_cur].next[bit] = new_next;
-                old_cur = old_next;
-                new_cur = new_next;
-                nodes[new_cur].count++;
-            }
-            return new_version(new_root);
-        }catch(...){
-            used = snapshot;
-            throw;
-        }
+        return update<1>(version, value);
     }
     int erase(int version, T value){
-        check_version(version);
-        if(count(version, value) == 0) return fork(version);
-        check_version_capacity();
-        int snapshot = used;
-        try{
-            U x = static_cast<U>(value);
-            int old_cur = roots[version];
-            int new_root = clone_node(old_cur);
-            int new_cur = new_root;
-            nodes[new_cur].count--;
-            for(int b = BIT - 1; b >= 0; b--){
-                int bit = static_cast<int>((x >> b) & 1U);
-                int old_next = nodes[old_cur].next[bit];
-                int new_next = clone_node(old_next);
-                nodes[new_cur].next[bit] = new_next;
-                old_cur = old_next;
-                new_cur = new_next;
-                nodes[new_cur].count--;
-            }
-            return new_version(new_root);
-        }catch(...){
-            used = snapshot;
-            throw;
-        }
+        return update<-1>(version, value);
     }
 
     std::optional<T> kth(int version, int k, T xor_value = 0) const{

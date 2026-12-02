@@ -3,35 +3,44 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 #include "../segment_point_set/advanced_convex_geometry_detail.hpp"
 
 namespace convex_hull_detail{
 
-inline std::vector<Point> sorted_unique_points(std::vector<Point> points){
+template<class PointType>
+inline std::vector<PointType> sorted_unique_points(std::vector<PointType> points){
     std::sort(points.begin(), points.end());
     points.erase(std::unique(
         points.begin(), points.end(),
-        [](const Point& left, const Point& right){
+        [](const PointType& left, const PointType& right){
             return left.x == right.x && left.y == right.y;
         }
     ), points.end());
     return points;
 }
 
-inline std::vector<Point> build_chain_from_sorted(
-    const std::vector<Point>& points,
+struct FloatingTurn{
+    int operator()(const Point& first, const Point& middle, const Point& last) const{
+        return advanced_geometry_detail::cross_sign(middle - first, last - middle);
+    }
+};
+
+template<class PointType, class Turn = FloatingTurn>
+inline std::vector<PointType> build_chain_from_sorted(
+    const std::vector<PointType>& points,
     bool upper,
-    bool keep_collinear
+    bool keep_collinear,
+    Turn orientation = {}
 ){
-    std::vector<Point> chain;
+    std::vector<PointType> chain;
     chain.reserve(points.size());
-    for(const Point& point: points){
+    for(const PointType& point: points){
         while(chain.size() >= 2){
-            const int turn = advanced_geometry_detail::cross_sign(
-                chain.back() - chain[chain.size() - 2],
-                point - chain.back()
+            const int turn = orientation(
+                chain[chain.size() - 2], chain.back(), point
             );
             const bool invalid = upper
                 ? (keep_collinear ? turn > 0 : turn >= 0)
@@ -42,6 +51,25 @@ inline std::vector<Point> build_chain_from_sorted(
         chain.push_back(point);
     }
     return chain;
+}
+
+template<class PointType, class Turn = FloatingTurn>
+inline std::vector<PointType> build_hull_from_sorted(
+    const std::vector<PointType>& points,
+    bool keep_collinear,
+    Turn orientation = {}
+){
+    std::vector<PointType> lower = build_chain_from_sorted(
+        points, false, keep_collinear, orientation
+    );
+    const std::vector<PointType> upper = build_chain_from_sorted(
+        points, true, keep_collinear, orientation
+    );
+    lower.reserve(lower.size() + upper.size() - 2);
+    for(std::size_t index = upper.size() - 1; index-- > 1;){
+        lower.push_back(upper[index]);
+    }
+    return lower;
 }
 
 inline std::vector<Point> build_convex_hull(
@@ -64,17 +92,7 @@ inline std::vector<Point> build_convex_hull(
         if(all_collinear) return points;
     }
 
-    std::vector<Point> lower = build_chain_from_sorted(
-        points, false, keep_collinear
-    );
-    std::vector<Point> upper = build_chain_from_sorted(
-        points, true, keep_collinear
-    );
-    lower.reserve(lower.size() + upper.size() - 2);
-    for(std::size_t index = upper.size() - 1; index-- > 1;){
-        lower.push_back(upper[index]);
-    }
-    return lower;
+    return build_hull_from_sorted(points, keep_collinear);
 }
 
 }  // namespace convex_hull_detail

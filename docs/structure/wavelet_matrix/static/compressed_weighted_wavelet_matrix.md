@@ -79,16 +79,17 @@ optional<T> next_value(int l, int r, const T& lower) const
 
 ## 時間計算量
 
-$N$ を列長、$D$ を相異なる値の個数、$H = \texttt{ID_BIT_WIDTH}$ とする。
+$N$ を列長、$D$ を相異なる値の個数、$H = \texttt{ID_BIT_WIDTH}$、$B = \lceil \log_2 \max(1, D) \rceil$ とする。
+圧縮した ID の行列には $B$ 段を使う。
 
-- コンストラクタ: 可変長版は $O(N \log N + H N)$、固定長版は配列の初期化を含めて $O(N \log N + H \cdot \texttt{MAX_SIZE})$
-- `size`, `value_count`, `value`, `sum`: $O(1)$
-- `access`, `operator[]`, `kth_smallest`, `kth_largest`, `quantile`, `sum_k_smallest`, `sum_k_largest`, `range_min`, `range_max`, `median_floor`, `median_ceil`: $O(H)$
-- `rank`, `range_freq`, `range_sum`, `prev_value`, `next_value`: $O(\log D + H)$
+- 可変長版の構築は $O(H + (N+1)\log(N+2))$、固定長版の構築は配列の初期化を含めて最悪 $O((N+1)\log(N+2) + H(\texttt{MAX_SIZE}+1))$。
+- `size`, `value_count`, `value`, `sum` は $O(1)$。
+- `access`, `operator[]`, `kth_smallest`, `kth_largest`, `quantile`, `sum_k_smallest`, `sum_k_largest`, `range_min`, `range_max`, `median_floor`, `median_ceil` は $O(B+1)$。
+- `rank`, `range_freq`, `range_sum`, `prev_value`, `next_value` は二分探索を含めて $O(B+1)$。
 
 ## 空間計算量
 
-$O(H N)$（固定長版では $O(H \cdot \texttt{MAX_SIZE})$）。
+可変長版は $O(H + (B+1)(N+1))$、固定長版は $O(H(\texttt{MAX_SIZE}+1))$。
 
 ## 注意点
 

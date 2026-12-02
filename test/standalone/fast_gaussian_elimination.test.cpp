@@ -1,5 +1,6 @@
 // competitive-verifier: STANDALONE
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <iostream>
@@ -54,6 +55,23 @@ void self_test(){
     );
     assert(empty_inverse && empty_inverse->empty());
     assert(fast_gaussian_determinant(std::vector<Mint>{}, 0) == Mint(1));
+
+    constexpr std::size_t order = 65;
+    std::vector<Mint> reversed_diagonal(order * order);
+    for(std::size_t row = 0; row < order; ++row){
+        reversed_diagonal[row * order + order - 1 - row] = Mint(row + 1);
+    }
+    const auto inverse = fast_gaussian_inverse(reversed_diagonal, order);
+    assert(inverse.has_value());
+    for(std::size_t row = 0; row < order; ++row){
+        for(std::size_t column = 0; column < order; ++column){
+            const Mint expected = row + column == order - 1 ? Mint(1) / Mint(column + 1) : Mint{};
+            assert((*inverse)[row * order + column] == expected);
+        }
+    }
+    std::copy_n(reversed_diagonal.begin(), order, reversed_diagonal.end() - order);
+    assert(!fast_gaussian_inverse(reversed_diagonal, order));
+    assert(!fast_gaussian_inverse(std::vector<Mint>{1, 2, 2, 4}, 2));
 
     Matrix<Mint, 4, 6> no_rows(0, 5);
     assert(fast_gaussian_rank(no_rows) == 0);

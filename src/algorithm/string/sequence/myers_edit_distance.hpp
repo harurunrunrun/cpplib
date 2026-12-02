@@ -8,6 +8,37 @@
 #include <utility>
 #include <vector>
 
+namespace myers_edit_distance_detail{
+
+inline std::size_t single_word(std::string_view pattern, std::string_view text){
+    std::array<std::uint64_t, 256> equality{};
+    for(std::size_t i = 0; i < pattern.size(); ++i){
+        equality[static_cast<unsigned char>(pattern[i])] |= std::uint64_t{1} << i;
+    }
+
+    const std::uint64_t score_bit = std::uint64_t{1} << (pattern.size() - 1);
+    std::uint64_t positive = ~std::uint64_t{0};
+    std::uint64_t negative = 0;
+    std::size_t score = pattern.size();
+    for(char character: text){
+        const std::uint64_t equal = equality[static_cast<unsigned char>(character)];
+        const std::uint64_t horizontal = (((equal & positive) + positive) ^ positive) | equal;
+        const std::uint64_t vertical = equal | negative;
+        const std::uint64_t positive_horizontal = negative | ~(horizontal | positive);
+        const std::uint64_t negative_horizontal = positive & horizontal;
+        score += (positive_horizontal & score_bit) != 0;
+        score -= (negative_horizontal & score_bit) != 0;
+
+        const std::uint64_t shifted_positive = (positive_horizontal << 1) | 1;
+        const std::uint64_t shifted_negative = negative_horizontal << 1;
+        positive = shifted_negative | ~(vertical | shifted_positive);
+        negative = shifted_positive & vertical;
+    }
+    return score;
+}
+
+}  // namespace myers_edit_distance_detail
+
 inline std::size_t myers_bit_parallel_edit_distance(
     std::string_view first,
     std::string_view second
@@ -18,8 +49,11 @@ inline std::size_t myers_bit_parallel_edit_distance(
     if(pattern.empty()) return text.size();
 
     constexpr std::size_t word_bits = 64;
+    if(pattern.size() <= word_bits){
+        return myers_edit_distance_detail::single_word(pattern, text);
+    }
     const std::size_t block_count =
-        (pattern.size() + word_bits - 1) / word_bits;
+        (pattern.size() - 1) / word_bits + 1;
     const std::size_t final_bits = pattern.size() % word_bits;
     const std::uint64_t final_mask = final_bits == 0
         ? ~std::uint64_t(0)

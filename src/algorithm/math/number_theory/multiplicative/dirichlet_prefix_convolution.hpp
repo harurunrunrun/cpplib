@@ -49,11 +49,6 @@ public:
     }
 };
 
-struct IndexInterval{
-    std::size_t first;
-    std::size_t last;
-};
-
 template<bool Reverse, class T, class Callback>
 void accumulate_cross_terms(
     std::uint64_t maximum,
@@ -65,72 +60,61 @@ void accumulate_cross_terms(
 ){
     const std::size_t count = index.size();
     const std::size_t root = static_cast<std::size_t>(index.square_root());
+    struct Coefficients{
+        T first;
+        T second;
+    };
+    std::vector<Coefficients> small_terms(root + 1);
 
-    const auto add_rectangle = [&](
-        IndexInterval x,
-        IndexInterval y,
-        IndexInterval destination
-    ){
-        const T first_x = first[x.last] - first[x.first - 1];
-        const T first_y = first[y.last] - first[y.first - 1];
-        const T second_x = Reverse
-            ? second[x.first - 1] - second[x.last]
-            : second[x.last] - second[x.first - 1];
-        const T second_y = Reverse
-            ? second[y.first - 1] - second[y.last]
-            : second[y.last] - second[y.first - 1];
-        T contribution = first_x * second_y;
-        if(x.first != y.first || x.last != y.last){
-            contribution += first_y * second_x;
-        }
-        result[destination.first] += contribution;
-        if(destination.last < count){
-            result[destination.last + 1] -= contribution;
-        }
+    const auto coefficients = [&](std::size_t begin, std::size_t end){
+        return Coefficients{
+            first[end] - first[begin - 1],
+            Reverse ? second[begin - 1] - second[end] : second[end] - second[begin - 1]
+        };
+    };
+    const auto cross = [](const Coefficients& x, const Coefficients& y){
+        return x.first * y.second + y.first * x.second;
+    };
+    const auto add_interval = [&](std::size_t begin, std::size_t end, const T& contribution){
+        result[begin] += contribution;
+        if(end < count) result[end + 1] -= contribution;
     };
 
     for(std::size_t order = 2; order <= count; ++order){
         if(order > root){
-            const std::size_t quotient_denominator = count - order + 1;
+            const std::size_t denominator = count - order + 1;
+            const std::uint64_t quotient = maximum / denominator;
+            T contribution{};
             for(std::size_t x = 2; ; ++x){
-                const std::size_t y_first =
-                    std::max(x, quotient_denominator) + 1;
-                const std::uint64_t product_quotient =
-                    (maximum / static_cast<std::uint64_t>(x))
-                    / static_cast<std::uint64_t>(quotient_denominator);
-                const std::size_t y_last = index.ordinal(product_quotient);
+                const std::size_t y_first = std::max(x, denominator) + 1;
+                const std::uint64_t value = quotient / x;
+                // sqrt(N) を超える商に対応する除数は一意。
+                const std::size_t y_last = value <= root
+                    ? static_cast<std::size_t>(value) : count - x * denominator + 1;
                 if(y_last < y_first) break;
-                add_rectangle(
-                    {x, x}, {y_first, y_last}, {order, order}
-                );
+                contribution += cross(small_terms[x], coefficients(y_first, y_last));
             }
+            add_interval(order, order, contribution);
         }
 
         result[order] = finalize(order);
 
         if(order <= root){
             const std::size_t x = order;
-            for(std::size_t y = 2; y < order; ++y){
-                const std::uint64_t product =
-                    static_cast<std::uint64_t>(x)
-                    * static_cast<std::uint64_t>(y);
-                const std::size_t destination_first =
-                    index.ordinal(product);
-                const std::size_t destination_last =
-                    index.ordinal(maximum / static_cast<std::uint64_t>(x));
-                if(destination_last < destination_first) break;
-                add_rectangle(
-                    {x, x},
-                    {y, y},
-                    {destination_first, destination_last}
-                );
+            const Coefficients current = coefficients(x, x);
+            // 除算時は、この位置までの結果が確定したところで係数を保存する。
+            small_terms[x] = current;
+            const std::uint64_t quotient = maximum / x;
+            const std::size_t last = count - x + 1;
+            const std::size_t last_y = std::min<std::uint64_t>(x - 1, quotient / x);
+            for(std::size_t y = 2; y <= last_y; ++y){
+                const std::uint64_t product = static_cast<std::uint64_t>(x) * y;
+                const std::size_t begin = product <= root
+                    ? static_cast<std::size_t>(product) : count - quotient / y + 1;
+                add_interval(begin, last, cross(current, small_terms[y]));
             }
-            const std::uint64_t square =
-                static_cast<std::uint64_t>(x)
-                * static_cast<std::uint64_t>(x);
-            add_rectangle(
-                {x, x}, {x, x}, {index.ordinal(square), count}
-            );
+            add_interval(index.ordinal(static_cast<std::uint64_t>(x) * x), count,
+                         current.first * current.second);
         }
     }
 }

@@ -52,6 +52,7 @@ MinCostFlowResult<T> result =
 現在の残余グラフから、最大 `flow_limit` まで追加で流す。`flow_limit` と `inf` のデフォルトはともに `numeric_limits<T>::max() / 4` である。それ以上流せない場合は、流せた量だけを返す。呼び出し後は残余グラフと `edges[id].flow` が更新される。複数回呼ぶと前回の状態から続行する。
 
 負コストの辺も利用できる。`source` から残余グラフで到達可能な負閉路がある場合は `runtime_error` を送出する。`flow_limit == 0` ならグラフを探索せずに `{0, 0}` を返す。
+初期ポテンシャルの計算では、最初に頂点番号順に緩和し、以後は距離が更新された頂点から緩和を続ける。
 
 ## `min_cost_for_exact_flow`
 

@@ -5,6 +5,7 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../../src/algorithm/string/sequence/longest_common_subsequence.hpp"
@@ -133,6 +134,22 @@ int main(){
             const auto expected = static_cast<std::size_t>(lcs_dp(a, b));
             assert(longest_common_subsequence_length_bytes(a, b) == expected);
             assert(longest_common_subsequence_length_bytes(b, a) == expected);
+            assert(longest_common_subsequence_length(a, b) == static_cast<int>(expected));
+            assert(longest_common_subsequence_length(std::string_view(a), std::string_view(b))
+                   == static_cast<int>(expected));
+        }
+    }
+    for(int n: {8, 63, 64, 65, 129, 513}){
+        for(int m: {8, 63, 64, 65, 129, 513}){
+            // Repeated bytes produce multiple optimal paths through the DP table.
+            const char alphabet[] = {'\0', 'a', 'b', static_cast<char>(255)};
+            std::string a(n, '\0'), b(m, '\0');
+            for(char& c: a) c = alphabet[rng() % 4];
+            for(char& c: b) c = alphabet[rng() % 4];
+            const auto expected = longest_common_subsequence(
+                std::vector<char>(a.begin(), a.end()), std::vector<char>(b.begin(), b.end())
+            );
+            assert(longest_common_subsequence(a, b) == std::string(expected.begin(), expected.end()));
         }
     }
     for(int step = 0; step < 1000; step++){

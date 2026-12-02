@@ -81,6 +81,23 @@ void self_test(){
         assert(graph.max_flow(0, 1) == 4);
     }
     {
+        Dinic<long long> graph(8);
+        const int stem = graph.add_edge(0, 1, 3);
+        for(int branch = 2; branch < 5; ++branch){
+            graph.add_edge(1, branch, 1);
+            graph.add_edge(branch, 5, 1);
+        }
+        graph.add_edge(0, 6, 1);
+        graph.add_edge(6, 7, 1);
+        assert(graph.bfs(0, 5));
+        assert(graph.level[7] == 2);
+        assert(graph.max_flow(0, 5, 2) == 2);
+        assert(graph.edges[stem].flow == 2);
+        assert(graph.max_flow(0, 5) == 1);
+        assert(graph.edges[stem].flow == 3);
+        assert(graph.max_flow(0, 5) == 0);
+    }
+    {
         Dinic<long long> graph(1);
         assert(graph.max_flow(0, 0, 123) == 0);
         bool thrown = false;

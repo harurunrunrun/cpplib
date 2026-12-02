@@ -2,12 +2,14 @@
 #define CPPLIB_SRC_ALGORITHM_FFT_FORMAL_POWER_SERIES_BIVARIATE_FORMAL_POWER_SERIES_INVERSE_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
-#include "../transform/convolution.hpp"
+#include "../transform/montgomery_ntt.hpp"
 
 namespace bivariate_formal_power_series_inverse_detail{
 
@@ -26,18 +28,21 @@ inline std::size_t transform_size(std::size_t required){
 }
 
 template<int MOD>
+inline constexpr bool use_montgomery = convolution_internal::native_ntt_modulus<MOD>;
+
+template<int MOD>
+using Ring = std::conditional_t<use_montgomery<MOD>,
+    montgomery_ntt_internal::Residue<MOD>, Modint<MOD>>;
+
+template<int MOD>
 void transform_2d(
-    std::vector<Modint<MOD>>& values,
+    std::vector<Ring<MOD>>& values,
     std::size_t row_count,
     std::size_t column_count,
     bool inverse
 ){
-    using Mint = Modint<MOD>;
     const auto validate_length = [](std::size_t length){
-        if(!convolution_internal::is_power_of_two(length)
-            || length > static_cast<std::size_t>(
-                std::numeric_limits<int>::max()
-            )
+        if(length > static_cast<std::size_t>(std::numeric_limits<int>::max())
             || static_cast<std::size_t>(MOD - 1) % length != 0)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: invalid bivariate transform size"
@@ -46,167 +51,114 @@ void transform_2d(
     };
     validate_length(row_count);
     validate_length(column_count);
-    const Mint root{convolution_internal::primitive_root<MOD>()};
-
-    if(column_count > 1){
+    if constexpr(MOD > 1){
+        if(row_count == 1 || column_count == 1){
+            convolution_internal::radix_four_transform<MOD>(values, inverse);
+            return;
+        }
+        std::vector<Ring<MOD>> row_buffer(column_count);
         for(std::size_t row = 0; row < row_count; ++row){
-            const std::size_t base = row * column_count;
-            for(std::size_t index = 1, reverse = 0;
-                index < column_count; ++index){
-                std::size_t bit = column_count >> 1;
-                while((reverse & bit) != 0){
-                    reverse ^= bit;
-                    bit >>= 1;
-                }
-                reverse ^= bit;
-                if(index < reverse){
-                    std::swap(
-                        values[base + index], values[base + reverse]
-                    );
-                }
+            auto* data = values.data() + row * column_count;
+            std::copy_n(data, column_count, row_buffer.begin());
+            convolution_internal::radix_four_transform<MOD>(row_buffer, inverse);
+            std::copy(row_buffer.begin(), row_buffer.end(), data);
+        }
+        const auto& roots = inverse
+            ? convolution_internal::transform_roots<MOD, Ring<MOD>, true>()
+            : convolution_internal::transform_roots<MOD, Ring<MOD>, false>();
+        for(std::size_t index = 1, reversed = 0; index < row_count; ++index){
+            std::size_t bit = row_count >> 1;
+            while(reversed & bit){
+                reversed ^= bit;
+                bit >>= 1;
+            }
+            reversed ^= bit;
+            if(index < reversed){
+                auto* first = values.data() + index * column_count;
+                std::swap_ranges(first, first + column_count,
+                    values.data() + reversed * column_count);
             }
         }
-        for(std::size_t length = 2; length <= column_count;
-            length <<= 1){
-            Mint root_step = root.pow(
-                static_cast<long long>((MOD - 1) / length)
-            );
-            if(inverse) root_step = root_step.inv();
+        for(std::size_t length = 2; length <= row_count; length <<= 1){
+            const auto step = roots[std::countr_zero(length)];
             const std::size_t half = length >> 1;
-            for(std::size_t row = 0; row < row_count; ++row){
-                const std::size_t row_base = row * column_count;
-                for(std::size_t block = 0; block < column_count;
-                    block += length){
-                    Mint factor{1};
-                    for(std::size_t offset = 0; offset < half; ++offset){
-                        const std::size_t first =
-                            row_base + block + offset;
-                        const std::size_t second = first + half;
-                        const Mint left = values[first];
-                        const Mint right = values[second] * factor;
-                        values[first] = left + right;
-                        values[second] = left - right;
-                        factor *= root_step;
+            for(std::size_t block = 0; block < row_count; block += length){
+                Ring<MOD> factor{1};
+                for(std::size_t offset = 0; offset < half; ++offset){
+                    auto* first = values.data() + (block + offset) * column_count;
+                    auto* second = first + half * column_count;
+                    for(std::size_t column = 0; column < column_count; ++column){
+                        const auto left = first[column];
+                        const auto right = second[column] * factor;
+                        first[column] = left + right;
+                        second[column] = left - right;
                     }
+                    factor *= step;
                 }
             }
         }
         if(inverse){
-            const Mint inverse_columns{
-                static_cast<long long>(column_count)
-            };
-            const Mint scale = inverse_columns.inv();
-            for(Mint& value: values) value *= scale;
+            const auto scale = Ring<MOD>(row_count).inv();
+            for(auto& coefficient: values) coefficient *= scale;
         }
-    }
-
-    if(row_count <= 1) return;
-    for(std::size_t index = 1, reverse = 0; index < row_count; ++index){
-        std::size_t bit = row_count >> 1;
-        while((reverse & bit) != 0){
-            reverse ^= bit;
-            bit >>= 1;
-        }
-        reverse ^= bit;
-        if(index < reverse){
-            for(std::size_t column = 0; column < column_count; ++column){
-                std::swap(
-                    values[index * column_count + column],
-                    values[reverse * column_count + column]
-                );
-            }
-        }
-    }
-    for(std::size_t length = 2; length <= row_count; length <<= 1){
-        Mint root_step = root.pow(
-            static_cast<long long>((MOD - 1) / length)
-        );
-        if(inverse) root_step = root_step.inv();
-        const std::size_t half = length >> 1;
-        for(std::size_t block = 0; block < row_count; block += length){
-            Mint factor{1};
-            for(std::size_t offset = 0; offset < half; ++offset){
-                const std::size_t first =
-                    (block + offset) * column_count;
-                const std::size_t second = first + half * column_count;
-                for(std::size_t column = 0; column < column_count; ++column){
-                    const Mint left = values[first + column];
-                    const Mint right = values[second + column] * factor;
-                    values[first + column] = left + right;
-                    values[second + column] = left - right;
-                }
-                factor *= root_step;
-            }
-        }
-    }
-    if(inverse){
-        const Mint inverse_rows{static_cast<long long>(row_count)};
-        const Mint scale = inverse_rows.inv();
-        for(Mint& value: values) value *= scale;
     }
 }
 
-template<int MOD>
-Matrix<MOD> truncated_product(
-    const Matrix<MOD>& left,
-    const Matrix<MOD>& right,
-    std::size_t result_rows,
-    std::size_t result_columns
+template<int MOD, bool ExtendRows>
+void extend_inverse(
+    const Matrix<MOD>& series,
+    Matrix<MOD>& inverse,
+    std::size_t next
 ){
-    const std::size_t full_rows =
-        left.size() + right.size() - 1;
-    const std::size_t full_columns =
-        left.front().size() + right.front().size() - 1;
-    const std::size_t transform_rows = transform_size(full_rows);
-    const std::size_t transform_columns = transform_size(full_columns);
-    if(transform_rows > std::numeric_limits<std::size_t>::max()
-        / transform_columns)[[unlikely]]{
+    const std::size_t old = ExtendRows ? inverse.size() : inverse.front().size();
+    const std::size_t width = ExtendRows ? inverse.front().size() : inverse.size();
+    const std::size_t rows = transform_size(next);
+    const std::size_t columns = transform_size(width + (width - 1));
+    if(rows > std::numeric_limits<std::size_t>::max() / columns)[[unlikely]]{
         throw std::length_error("bivariate transform storage overflow");
     }
-    const std::size_t transform_count =
-        transform_rows * transform_columns;
-    std::vector<Modint<MOD>> left_values(transform_count);
-    std::vector<Modint<MOD>> right_values(transform_count);
-    for(std::size_t row = 0; row < left.size(); ++row){
-        std::copy(
-            left[row].begin(), left[row].end(),
-            left_values.begin()
-                + static_cast<std::ptrdiff_t>(row * transform_columns)
-        );
-    }
-    for(std::size_t row = 0; row < right.size(); ++row){
-        std::copy(
-            right[row].begin(), right[row].end(),
-            right_values.begin()
-                + static_cast<std::ptrdiff_t>(row * transform_columns)
-        );
-    }
-    transform_2d(
-        left_values, transform_rows, transform_columns, false
-    );
-    transform_2d(
-        right_values, transform_rows, transform_columns, false
-    );
-    for(std::size_t index = 0; index < transform_count; ++index){
-        left_values[index] *= right_values[index];
-    }
-    transform_2d(
-        left_values, transform_rows, transform_columns, true
-    );
+    const auto pack = [columns](const Matrix<MOD>& input, std::size_t height,
+        std::size_t width, std::vector<Ring<MOD>>& output){
+        for(std::size_t row = 0; row < height; ++row){
+            for(std::size_t column = 0; column < width; ++column){
+                const auto& coefficient = ExtendRows ? input[row][column] : input[column][row];
+                output[row * columns + column] = Ring<MOD>(coefficient.val());
+            }
+        }
+    };
+    std::vector<Ring<MOD>> current(rows * columns), work(rows * columns);
+    pack(inverse, old, width, current);
+    pack(series, next, width, work);
+    transform_2d<MOD>(current, rows, columns, false);
+    transform_2d<MOD>(work, rows, columns, false);
+    for(std::size_t index = 0; index < work.size(); ++index) work[index] *= current[index];
+    transform_2d<MOD>(work, rows, columns, true);
 
-    Matrix<MOD> result(
-        result_rows,
-        std::vector<Modint<MOD>>(result_columns)
-    );
-    for(std::size_t row = 0; row < result_rows; ++row){
-        std::copy_n(
-            left_values.begin()
-                + static_cast<std::ptrdiff_t>(row * transform_columns),
-            result_columns,
-            result[row].begin()
-        );
+    // 循環畳み込みで折り返すのは次数 old 未満だけ。必要な誤差の上半分を取り出す。
+    const std::size_t added = next - old;
+    for(std::size_t row = 0; row < added; ++row){
+        auto* destination = work.data() + row * columns;
+        const auto* source = work.data() + (row + old) * columns;
+        for(std::size_t column = 0; column < width; ++column){
+            destination[column] = Ring<MOD>{} - source[column];
+        }
+        std::fill(destination + width, destination + columns, Ring<MOD>{});
     }
-    return result;
+    std::fill(work.begin() + added * columns, work.end(), Ring<MOD>{});
+    transform_2d<MOD>(work, rows, columns, false);
+    for(std::size_t index = 0; index < work.size(); ++index) work[index] *= current[index];
+    transform_2d<MOD>(work, rows, columns, true);
+
+    if constexpr(ExtendRows) inverse.resize(next, std::vector<Modint<MOD>>(width));
+    else for(auto& row: inverse) row.resize(next);
+    for(std::size_t row = 0; row < added; ++row){
+        for(std::size_t column = 0; column < width; ++column){
+            const auto& coefficient = work[row * columns + column];
+            auto& destination = ExtendRows ? inverse[row + old][column] : inverse[column][row + old];
+            if constexpr(use_montgomery<MOD>) destination = Modint<MOD>::raw(coefficient.value());
+            else destination = coefficient;
+        }
+    }
 }
 
 template<int MOD>
@@ -243,34 +195,13 @@ bivariate_formal_power_series_inverse(
     const std::size_t row_count = series.size();
     const std::size_t column_count = series.front().size();
     Matrix<MOD> inverse{{series[0][0].inv()}};
-    while(inverse.size() < row_count
-        || inverse.front().size() < column_count){
-        std::size_t next_rows = inverse.size();
-        std::size_t next_columns = inverse.front().size();
-        if(next_columns < column_count){
-            next_columns = std::min(column_count, next_columns * 2);
-        }else{
-            next_rows = std::min(row_count, next_rows * 2);
-        }
-        Matrix<MOD> prefix(
-            next_rows,
-            std::vector<Modint<MOD>>(next_columns)
-        );
-        for(std::size_t row = 0; row < next_rows; ++row){
-            std::copy_n(
-                series[row].begin(), next_columns, prefix[row].begin()
-            );
-        }
-        Matrix<MOD> correction = truncated_product(
-            prefix, inverse, next_rows, next_columns
-        );
-        for(auto& row: correction){
-            for(auto& coefficient: row) coefficient = -coefficient;
-        }
-        correction[0][0] += Modint<MOD>{2};
-        inverse = truncated_product(
-            inverse, correction, next_rows, next_columns
-        );
+    while(inverse.front().size() < column_count){
+        const auto next = std::min(column_count, 2 * inverse.front().size());
+        extend_inverse<MOD, false>(series, inverse, next);
+    }
+    while(inverse.size() < row_count){
+        const auto next = std::min(row_count, 2 * inverse.size());
+        extend_inverse<MOD, true>(series, inverse, next);
     }
     return inverse;
 }

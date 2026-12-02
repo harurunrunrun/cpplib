@@ -5,7 +5,7 @@ documentation_of: ../../../../src/algorithm/string/automata/dynamic_aho_corasick
 
 パターンの追加・削除ができる Aho--Corasick オートマトンである。
 登録パターンを、パターン数が 2 冪の静的な Aho--Corasick オートマトン群（二進カウンタ方式）で管理する。
-削除したパターンは別のオートマトン群に追加し、検索時に差し引く。遷移は `std::map<unsigned char, int>` で持つ。
+削除したパターンは別のオートマトン群に追加し、検索時に差し引く。遷移は状態ごとに連続配置する。根の遷移は 256 要素の表で引き、出辺が多い状態では整列した区間を二分探索する。
 
 ## API
 
@@ -25,13 +25,13 @@ long long count_matches(std::string_view text) const
 ## 時間計算量・空間計算量
 
 $P$ を 1 回の操作で渡すパターンの長さ、$Q$ をこれまでの `insert` と `erase` の総回数、$T$ をテキスト長とする。
-遷移の探索は `std::map` によるため、1 回あたり $O(\log 256)=O(1)$ とみなせるが定数は大きい。
+バイトの種類は 256 通りなので、遷移の探索は $O(1)$ とする。
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
-| `insert`, `erase` | 償却 $O(P\log Q)$ | 一時領域 $O(P\log Q)$、全体 $O(S)$ |
-| `pattern_count` | 期待 $O(P)$（文字列のハッシュ計算） | $O(1)$ |
-| `count_matches` | 償却 $O(T\log Q)$ | $O(1)$ |
+| `insert`, `erase` | 償却 $O((P+1)\log(Q+2))$ | 全体 $O(S+Q+1)$ |
+| `pattern_count` | 期待 $O(P+1)$（文字列のハッシュ計算） | $O(1)$ |
+| `count_matches` | $O((T+1)\log(Q+2))$ | $O(1)$ |
 
 $S$ は正負の静的オートマトン群が保持する総文字数である。削除しても正の側から取り除かれるわけではないため、$S$ は削除後も減らない。
 

@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "modint_product.hpp"
+
 template<class T, int MAX_SIZE = -1>
 struct SquareMatrix{
     static_assert(MAX_SIZE >= -1);
@@ -201,6 +203,16 @@ public:
 
         SquareMatrix res(lhs._n);
         const int n = lhs._n;
+        constexpr int modulus = matrix_detail::modint_modulus<T>::value;
+        if constexpr(modulus != 0){
+            if(matrix_detail::use_modint_product(n, n, n)){
+                matrix_detail::multiply_modint<modulus>(
+                    lhs.data.data(), lhs.stride(), rhs.data.data(), rhs.stride(),
+                    res.data.data(), res.stride(), n, n, n
+                );
+                return res;
+            }
+        }
         if constexpr(std::is_same_v<T, bool>){
             for(int i = 0; i < n; i++){
                 for(int k = 0; k < n; k++){
@@ -246,12 +258,17 @@ public:
             );
         }
 
+        if(exponent == 0) return identity(_n);
         SquareMatrix base = *this;
-        SquareMatrix res = identity(_n);
-        while(exponent > 0){
-            if(exponent & 1LL) res *= base;
+        while((exponent & 1LL) == 0){
+            base *= base;
             exponent >>= 1;
-            if(exponent > 0) base *= base;
+        }
+
+        SquareMatrix res = base;
+        for(exponent >>= 1; exponent > 0; exponent >>= 1){
+            base *= base;
+            if(exponent & 1LL) res *= base;
         }
         return res;
     }

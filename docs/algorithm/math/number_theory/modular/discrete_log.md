@@ -19,7 +19,7 @@ $a^x \equiv b \pmod{m}$ を満たす最小の非負整数 $x$ を baby-step gian
 | `math::discrete_log_coprime(a, b, mod)` | 期待 $O(\sqrt{\mathrm{mod}})$ | $O(\sqrt{\mathrm{mod}})$ |
 | `math::discrete_log(a, b, mod)` | 期待 $O(\sqrt{\mathrm{mod}} + \log \mathrm{mod})$ | $O(\sqrt{\mathrm{mod}})$ |
 
-baby-step の表に `std::unordered_map` を使うので、表の検索・挿入を期待 $O(1)$ とみなした計算量である。ハッシュの衝突が偏った場合の最悪計算量は保証しない。互いに素でない場合の前処理（共通因子の除去）は $O(\log \mathrm{mod})$ 回の反復である。
+baby-step の表は Robin Hood ハッシュで構築する。表の検索と挿入を期待 $O(1)$ とみなした計算量である。奇数の法では剰余乗算に Montgomery 表現を使う。短い周期や小さい指数で答えが決まる場合は、表の確保前に処理する。互いに素でない場合の前処理（共通因子の除去）は $O(\log \mathrm{mod})$ 回の反復である。
 
 ## 注意点
 

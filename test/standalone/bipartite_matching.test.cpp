@@ -52,6 +52,34 @@ void verify_matching(const BipartiteMatching& graph, const BipartiteMatchingResu
 
 void self_test(){
     {
+        BipartiteMatching graph(2, 2);
+        graph.add_edge(0, 0);
+        graph.add_edge(1, 0);
+        assert(graph.bfs());
+        assert(graph.dfs(0));
+        assert(!graph.dfs(1));
+        graph.add_edge(0, 1);
+        assert(graph.bfs());
+        assert(graph.dfs(1));
+        assert(!graph.bfs());
+        const auto result = graph.solve();
+        assert(result.size == 2);
+        verify_matching(graph, result);
+    }
+    {
+        constexpr int size = 200000;
+        BipartiteMatching graph(size, size);
+        for(int v = 0; v + 1 < size; ++v){
+            graph.add_edge(v, v);
+            graph.add_edge(v, v + 1);
+        }
+        graph.add_edge(size - 1, 0);
+        const auto result = graph.solve();
+        assert(result.size == size);
+        assert(result.left_match.back() == 0);
+        verify_matching(graph, result);
+    }
+    {
         BipartiteMatching graph(3, 3);
         graph.add_edge(0, 0);
         graph.add_edge(0, 1);

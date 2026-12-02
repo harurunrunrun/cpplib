@@ -46,11 +46,9 @@ public:
     }
 
     int add(int version, int position, const T& delta){
-        return tree_.set(
-            version,
-            position,
-            tree_.get(version, position) + delta
-        );
+        return tree_.update_point(version, position, [&](const T& value){
+            return value + delta;
+        });
     }
 
     T sum(int version, int left, int right) const{

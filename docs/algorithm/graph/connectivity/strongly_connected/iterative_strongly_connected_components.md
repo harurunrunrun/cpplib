@@ -3,7 +3,7 @@ title: Iterative Strongly Connected Components (反復強連結成分分解)
 documentation_of: ../../../../../src/algorithm/graph/connectivity/strongly_connected/iterative_strongly_connected_components.hpp
 ---
 
-有向グラフの強連結成分分解を、再帰を使わない Kosaraju 法で行う。深いグラフでもコールスタックを消費しない。
+有向グラフの強連結成分分解を、再帰を使わない Kosaraju 法で行う。深いグラフでもコールスタックを消費しない。逆グラフの辺は1本の配列に格納する。
 
 ## iterative_strongly_connected_components
 

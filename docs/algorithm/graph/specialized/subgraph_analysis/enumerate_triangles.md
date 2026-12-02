@@ -3,7 +3,7 @@ title: Enumerate Triangles (三角形列挙)
 documentation_of: ../../../../../src/algorithm/graph/specialized/subgraph_analysis/enumerate_triangles.hpp
 ---
 
-単純無向グラフの三角形を 1 回ずつ列挙する。各辺を次数の小さい頂点から大きい頂点へ（次数が等しければ番号の小さい方から）向け、長さ 2 の有向パスを調べる。
+単純無向グラフの三角形を 1 回ずつ列挙する。各辺を次数の小さい頂点から大きい頂点へ（次数が等しければ番号の小さい方から）向ける。出辺を頂点ごとに連続配置し、長さ 2 の有向パスを調べる。
 
 ## 三角形の列挙
 

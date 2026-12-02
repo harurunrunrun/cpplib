@@ -5,6 +5,7 @@
 #include <iostream>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "../../src/algorithm/string/sequence/diff.hpp"
 #include "../../src/algorithm/string/sequence/edit_distance.hpp"
@@ -85,6 +86,16 @@ int main(){
     }
 
     std::mt19937 rng(20260723);
+    for(int n: {15, 16, 31, 63, 64, 65, 127, 128, 129}){
+        std::string a(n, '\0'), b(n + 5, '\0');
+        for(char& byte: a) byte = static_cast<char>(rng());
+        for(char& byte: b) byte = static_cast<char>(rng());
+        const int expected = edit_distance_naive(a, b);
+        assert(edit_distance(a, b) == expected);
+        assert(edit_distance(std::string_view(b), std::string_view(a)) == expected);
+        const std::vector<char> first(a.begin(), a.end()), second(b.begin(), b.end());
+        assert(edit_distance(a, b, 2, 3, 5) == edit_distance(first, second, 2, 3, 5));
+    }
     for(int n = 0; n <= 10; n++){
         for(int m = 0; m <= 10; m++){
             for(int step = 0; step < 50; step++){

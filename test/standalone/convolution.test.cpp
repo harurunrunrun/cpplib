@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "../../src/algorithm/fft/transform/convolution.hpp"
+#include "../../src/algorithm/fft/transform/large_convolution_ntt.hpp"
 #include "../../src/algorithm/fft/transform/montgomery_ntt.hpp"
 #include "../../src/algorithm/fft/transform/multiplicative_convolution_power.hpp"
 
@@ -60,6 +61,26 @@ void test_fast_and_multiplicative(){
     const std::vector<mint> unit{0, 37};
     assert_equal(prime_multiplicative_power(unit, exponent),
                  std::vector<mint>{0, mint(37).pow(exponent % (998244353 - 1))});
+}
+
+void test_large_convolution(){
+    using mint = Modint998244353;
+    const auto check = [](int n, int m, std::size_t limit){
+        std::vector<mint> a(n), b(m);
+        for(int i = 0; i < n; ++i) a[i] = i * i - 8 * i - 163;
+        for(int i = 0; i < m; ++i) b[i] = 117 - i * i * i;
+        const auto expected = naive_convolution(a, b);
+        assert_equal(large_convolution_ntt(a, b, limit), expected);
+        assert_equal(large_convolution_ntt(b, a, limit), expected);
+        assert_equal(large_convolution_ntt(a, a, limit), naive_convolution(a, a));
+    };
+    check(3, 450, 128);
+    check(43, 251, 128);
+    check(43, 186, 128);
+    check(71, 74, 128);
+    check(128, 129, 64);
+    check(223, 251, 128);
+    check(503, 137, 128);
 }
 
 void test_ntt(){
@@ -122,6 +143,23 @@ void test_transform(){
     number_theoretic_transform(b);
     number_theoretic_transform(b, true);
     assert_equal(a, b);
+
+    using small_mint = Modint<97>;
+    for(int n: {1, 2, 4, 8, 16, 32}){
+        std::vector<small_mint> sequence(n), expected(n);
+        for(int i = 0; i < n; ++i) sequence[i] = 7 * i * i + 3 * i - 4;
+        const auto root = small_mint(convolution_internal::primitive_root<97>()).pow(96 / n);
+        for(int i = 0; i < n; ++i){
+            for(int j = 0; j < n; ++j){
+                expected[i] += sequence[j] * root.pow(i * j);
+            }
+        }
+        auto transformed = sequence;
+        number_theoretic_transform(transformed);
+        assert_equal(transformed, expected);
+        number_theoretic_transform(transformed, true);
+        assert_equal(transformed, sequence);
+    }
 }
 
 void test_exceptions(){
@@ -145,6 +183,7 @@ void test_exceptions(){
 
 int main(){
     test_fast_and_multiplicative();
+    test_large_convolution();
     int q;
     if(std::cin >> q){
         while(q--){

@@ -48,7 +48,8 @@ struct Dinic{
         return id;
     }
 
-    bool bfs(int s, int t){
+private:
+    bool build_levels(int s, int t, bool stop_at_sink){
         std::fill(level.begin(), level.end(), -1);
         std::queue<int> que;
         level[static_cast<std::size_t>(s)] = 0;
@@ -60,26 +61,46 @@ struct Dinic{
                 const auto& e = edges[static_cast<std::size_t>(id)];
                 if(e.cap - e.flow <= T(0) || level[static_cast<std::size_t>(e.to)] != -1) continue;
                 level[static_cast<std::size_t>(e.to)] = level[static_cast<std::size_t>(v)] + 1;
+                // All vertices on earlier levels already have labels.
+                if(stop_at_sink && e.to == t) return true;
                 que.push(e.to);
             }
         }
         return level[static_cast<std::size_t>(t)] != -1;
     }
 
-    T dfs(int v, int t, T f){
-        if(v == t) return f;
+    template<bool Blocking>
+    T send_flow(int v, int t, T limit){
+        if(v == t) return limit;
+        if constexpr(Blocking){
+            if(level[static_cast<std::size_t>(v)] >= level[static_cast<std::size_t>(t)]) return T(0);
+        }
+        T total = T(0);
         for(int& i = iter[static_cast<std::size_t>(v)]; i < static_cast<int>(graph[static_cast<std::size_t>(v)].size()); i++){
             int id = graph[static_cast<std::size_t>(v)][static_cast<std::size_t>(i)];
             auto& e = edges[static_cast<std::size_t>(id)];
-            if(e.cap - e.flow <= T(0) || level[static_cast<std::size_t>(v)] >= level[static_cast<std::size_t>(e.to)]) continue;
-            T pushed = dfs(e.to, t, std::min(f, e.cap - e.flow));
+            const T residual = e.cap - e.flow;
+            if(residual <= T(0) || level[static_cast<std::size_t>(v)] >= level[static_cast<std::size_t>(e.to)]) continue;
+            const T available = Blocking ? limit - total : limit;
+            const T pushed = send_flow<Blocking>(e.to, t, std::min(available, residual));
             if(pushed > T(0)){
                 e.flow += pushed;
                 edges[static_cast<std::size_t>(id ^ 1)].flow -= pushed;
-                return pushed;
+                if constexpr(!Blocking) return pushed;
+                total += pushed;
+                if(!(total < limit)) return total;
             }
         }
-        return T(0);
+        return total;
+    }
+
+public:
+    bool bfs(int s, int t){
+        return build_levels(s, t, false);
+    }
+
+    T dfs(int v, int t, T f){
+        return send_flow<false>(v, t, f);
     }
 
     T max_flow(int s, int t, T flow_limit = std::numeric_limits<T>::max() / 4){
@@ -88,13 +109,9 @@ struct Dinic{
         }
         if(s == t) return T(0);
         T flow = T(0);
-        while(flow < flow_limit && bfs(s, t)){
+        while(flow < flow_limit && build_levels(s, t, true)){
             std::fill(iter.begin(), iter.end(), 0);
-            while(flow < flow_limit){
-                T pushed = dfs(s, t, flow_limit - flow);
-                if(pushed == T(0)) break;
-                flow += pushed;
-            }
+            flow += send_flow<true>(s, t, flow_limit - flow);
         }
         return flow;
     }

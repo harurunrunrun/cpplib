@@ -11,7 +11,7 @@ documentation_of: ../../../../../src/algorithm/math/number_theory/modular/sqrt_m
 std::optional<std::uint64_t> math::sqrt_mod(std::uint64_t value, std::uint64_t prime);
 ```
 
-$x^2 \equiv \mathrm{value} \pmod{\mathrm{prime}}$ を満たす $x$ が存在すれば、2 つの平方根のうち小さい方を返す。存在しなければ `std::nullopt` を返す。`value == 0` と `prime == 2` も扱う。$\mathrm{prime} \equiv 3 \pmod 4$ のときは $\mathrm{value}^{(\mathrm{prime}+1)/4}$ で直接求める。
+$x^2 \equiv \mathrm{value} \pmod{\mathrm{prime}}$ を満たす $x$ が存在すれば、2 つの平方根のうち小さい方を返す。存在しなければ `std::nullopt` を返す。`value == 0` と `prime == 2` も扱う。$\mathrm{prime} \equiv 3 \pmod 4$ のときは $\mathrm{value}^{(\mathrm{prime}+1)/4}$ の二乗を照合して直接求める。奇素数での剰余演算には Montgomery 表現を使う。
 
 `prime` は素数で $2 \le \mathrm{prime}$、かつ $\mathrm{value} < \mathrm{prime}$ でなければならない。範囲の条件を満たさない場合は `std::invalid_argument` を送出する。素数判定は行わない。
 

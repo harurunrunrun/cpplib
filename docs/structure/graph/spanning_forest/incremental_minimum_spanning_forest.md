@@ -5,6 +5,7 @@ documentation_of: ../../../../src/structure/graph/spanning_forest/incremental_mi
 
 空の重み付き無向グラフに辺を追加しながら、最小全域森を管理する。
 森の辺を頂点として持つ Link-Cut Tree でパス上の最大重みの辺を取得し、閉路ができた場合は新しい辺より重い辺だけを置き換える。
+連結性は Union-Find で判定する。Link-Cut Tree は現在の森にある辺だけを保持し、辺の置き換えでは取り外したノードを再利用する。
 
 ## コンストラクタ
 
@@ -13,7 +14,7 @@ IncrementalMinimumSpanningForest<Weight, MAX_VERTICES = -1, MAX_EDGES = -1> fore
 ```
 
 頂点集合を $[0, \texttt{vertex_count})$ とする空の森を構築する。
-`MAX_VERTICES` と `MAX_EDGES` は頂点数と追加する辺数の上限である。省略（`-1`）すると `std::vector` で頂点と追加済みの辺だけを保持し、辺を追加するたびに Link-Cut Tree のノードを増やす可変長版になる。
+`MAX_VERTICES` と `MAX_EDGES` は頂点数と追加する辺数の上限である。省略（`-1`）すると `std::vector` を使う。辺番号ごとに、現在その辺が使う Link-Cut Tree のノードを記録する。
 
 ```cpp
 IncrementalMinimumSpanningForest<long long> dynamic(vertex_count);
@@ -51,13 +52,13 @@ int component_count() const;
 
 頂点数を $V$、追加した辺数を $E$ とする。
 
-- コンストラクタ: 可変長版は $O(V)$、固定長版は $O(V + \texttt{MAX_EDGES})$
-- `add_edge`: 償却 $O(\log(V+E))$
+- コンストラクタは可変長版で $O(V)$。上限を指定した場合は対応する固定長配列を初期化する。
+- `add_edge` は償却 $O(\log(V+1))$。
 - `contains_edge`、`vertex_count`、`edge_count`、`component_count`: $O(1)$
 
 ## 空間計算量
 
-可変長版は $O(V+E)$、固定長版は $O(V + \texttt{MAX_EDGES})$。各関数の追加領域は $O(1)$ である。
+可変長版は $O(V+E)$。両方の上限を指定した場合は $O(\texttt{MAX_VERTICES}+\texttt{MAX_EDGES})$。
 
 ## 注意点
 

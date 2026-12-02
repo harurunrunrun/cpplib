@@ -5,6 +5,8 @@ documentation_of: ../../../../src/structure/dsu/persistent/offline_persistent_ds
 
 バージョン木を先に構築し、ロールバック付きの 1 回の走査で各バージョンの連結性クエリをまとめて処理する、オフラインの完全永続 Union-Find。
 
+バージョンとクエリをそれぞれ連続した配列に格納する。子バージョンと同じバージョンを参照するクエリは、配列内の添字でつなぐ。
+
 ## テンプレート引数
 
 ```cpp
@@ -55,6 +57,8 @@ vector<int> solve()
 ```
 
 登録順に `query_same` の答えを `0` または `1` で返す。同じ内容に対して何度でも呼び出せる。
+
+走査中に例外を送出した場合は、走査開始時点まで Union-Find をロールバックする。
 
 ## size / versions / query_count
 

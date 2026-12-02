@@ -22,6 +22,8 @@ documentation_of: ../../../../src/algorithm/tree/decomposition/heavy_light_decom
 
 ## 時間計算量
 
+`build` は頂点ごとの隣接辺を連続した区間に置き、親を記録した順序の逆順で部分木サイズを集計する。各部分木の区間長は部分木サイズから求める。
+
 $R$ を `path_query` が返す区間数（$R=O(\log N)$）とする。
 
 - `HeavyLightDecomposition(n)`: $O(N)$

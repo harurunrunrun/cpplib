@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 struct DominatorTreeResult{
@@ -59,22 +61,25 @@ inline DominatorTreeResult dominator_tree(
     }
 
     const int reachable = static_cast<int>(order.size());
-    std::vector<std::vector<int>> predecessor(static_cast<std::size_t>(reachable));
-    for(int from_index = 0; from_index < reachable; ++from_index){
-        const int from = order[static_cast<std::size_t>(from_index)];
-        for(int to: graph[static_cast<std::size_t>(from)]){
-            const int to_index = dfs_index[static_cast<std::size_t>(to)];
-            if(to_index != -1){
-                predecessor[static_cast<std::size_t>(to_index)].push_back(from_index);
-            }
-        }
+    // Every endpoint of an edge from a reachable vertex was visited by DFS.
+    std::vector<std::size_t> offset(static_cast<std::size_t>(reachable) + 1);
+    for(int from: order){
+        for(int to: graph[from]) ++offset[static_cast<std::size_t>(dfs_index[to]) + 1];
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> predecessor(offset.back());
+    for(int from_index = 0; from_index < reachable; ++from_index){
+        for(int to: graph[order[from_index]]) predecessor[offset[dfs_index[to]]++] = from_index;
+    }
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
 
     std::vector<int> semi(static_cast<std::size_t>(reachable));
     std::vector<int> label(static_cast<std::size_t>(reachable));
     std::vector<int> ancestor(static_cast<std::size_t>(reachable), -1);
     std::vector<int> immediate(static_cast<std::size_t>(reachable), -1);
-    std::vector<std::vector<int>> bucket(static_cast<std::size_t>(reachable));
+    std::vector<int> bucket(static_cast<std::size_t>(reachable), -1);
+    std::vector<int> next_candidate(static_cast<std::size_t>(reachable));
     for(int index = 0; index < reachable; ++index){
         semi[static_cast<std::size_t>(index)] = index;
         label[static_cast<std::size_t>(index)] = index;
@@ -109,18 +114,18 @@ inline DominatorTreeResult dominator_tree(
     };
 
     for(int vertex = reachable - 1; vertex >= 1; --vertex){
-        for(int from: predecessor[static_cast<std::size_t>(vertex)]){
-            const int representative = eval(from);
+        for(std::size_t i = offset[vertex]; i < offset[vertex + 1]; ++i){
+            const int representative = eval(predecessor[i]);
             semi[static_cast<std::size_t>(vertex)] = std::min(
                 semi[static_cast<std::size_t>(vertex)],
                 semi[static_cast<std::size_t>(representative)]
             );
         }
-        bucket[static_cast<std::size_t>(semi[static_cast<std::size_t>(vertex)])]
-            .push_back(vertex);
+        int& head = bucket[semi[vertex]];
+        next_candidate[vertex] = std::exchange(head, vertex);
         const int parent_vertex = parent[static_cast<std::size_t>(vertex)];
         ancestor[static_cast<std::size_t>(vertex)] = parent_vertex;
-        for(int candidate: bucket[static_cast<std::size_t>(parent_vertex)]){
+        for(int candidate = std::exchange(bucket[parent_vertex], -1); candidate != -1; candidate = next_candidate[candidate]){
             const int representative = eval(candidate);
             immediate[static_cast<std::size_t>(candidate)] =
                 semi[static_cast<std::size_t>(representative)] <
@@ -128,7 +133,6 @@ inline DominatorTreeResult dominator_tree(
                     ? representative
                     : parent_vertex;
         }
-        bucket[static_cast<std::size_t>(parent_vertex)].clear();
     }
 
     immediate[0] = 0;
@@ -144,7 +148,6 @@ inline DominatorTreeResult dominator_tree(
     DominatorTreeResult result;
     result.immediate_dominator.assign(static_cast<std::size_t>(n), -1);
     result.tree.resize(static_cast<std::size_t>(n));
-    result.dfs_order = order;
     for(int index = 0; index < reachable; ++index){
         const int vertex = order[static_cast<std::size_t>(index)];
         const int dominator = order[static_cast<std::size_t>(
@@ -155,6 +158,7 @@ inline DominatorTreeResult dominator_tree(
             result.tree[static_cast<std::size_t>(dominator)].push_back(vertex);
         }
     }
+    result.dfs_order = std::move(order);
     return result;
 }
 

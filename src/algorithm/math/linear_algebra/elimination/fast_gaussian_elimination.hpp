@@ -117,97 +117,6 @@ std::vector<std::size_t> column_rank_profile(
 }
 
 template<class T>
-std::vector<T> left_solve_upper(
-    const std::vector<T>& upper,
-    std::size_t size,
-    const std::vector<T>& right_hand_side,
-    std::size_t right_columns
-){
-    if(upper.size() != checked_area(size, size) ||
-       right_hand_side.size() != checked_area(size, right_columns))[[unlikely]]{
-        throw std::logic_error(
-            "library assertion fault: internal shape violation "
-            "(fast_gaussian_elimination)."
-        );
-    }
-    if(size == 0 || right_columns == 0) return right_hand_side;
-    if(size <= 32){
-        std::vector<T> solution(right_hand_side);
-        for(std::size_t row = size; row-- > 0;){
-            const T diagonal = upper[row * size + row];
-            if(diagonal == T{})[[unlikely]]{
-                throw std::logic_error(
-                    "library assertion fault: zero pivot "
-                    "(fast_gaussian_elimination)."
-                );
-            }
-            for(std::size_t column = 0; column < right_columns; ++column){
-                T value = solution[row * right_columns + column];
-                for(std::size_t next = row + 1; next < size; ++next){
-                    value -= upper[row * size + next] *
-                        solution[next * right_columns + column];
-                }
-                solution[row * right_columns + column] = value / diagonal;
-            }
-        }
-        return solution;
-    }
-
-    const std::size_t first_size = size / 2;
-    const std::size_t second_size = size - first_size;
-    std::vector<T> upper_first(checked_area(first_size, first_size));
-    std::vector<T> upper_cross(checked_area(first_size, second_size));
-    std::vector<T> upper_second(checked_area(second_size, second_size));
-    for(std::size_t row = 0; row < first_size; ++row){
-        for(std::size_t column = 0; column < first_size; ++column){
-            upper_first[row * first_size + column] =
-                upper[row * size + column];
-        }
-        for(std::size_t column = 0; column < second_size; ++column){
-            upper_cross[row * second_size + column] =
-                upper[row * size + first_size + column];
-        }
-    }
-    for(std::size_t row = 0; row < second_size; ++row){
-        for(std::size_t column = 0; column < second_size; ++column){
-            upper_second[row * second_size + column] = upper[
-                (first_size + row) * size + first_size + column
-            ];
-        }
-    }
-
-    std::vector<T> first_rhs(checked_area(first_size, right_columns));
-    std::vector<T> second_rhs(checked_area(second_size, right_columns));
-    std::copy_n(
-        right_hand_side.begin(), first_rhs.size(), first_rhs.begin()
-    );
-    std::copy_n(
-        right_hand_side.begin() + static_cast<std::ptrdiff_t>(first_rhs.size()),
-        second_rhs.size(), second_rhs.begin()
-    );
-    std::vector<T> second_solution = left_solve_upper(
-        upper_second, second_size, second_rhs, right_columns
-    );
-    const std::vector<T> contribution = fast_matrix_multiply(
-        upper_cross,
-        first_size,
-        second_size,
-        second_solution,
-        right_columns
-    );
-    for(std::size_t index = 0; index < first_rhs.size(); ++index){
-        first_rhs[index] -= contribution[index];
-    }
-    std::vector<T> first_solution = left_solve_upper(
-        upper_first, first_size, first_rhs, right_columns
-    );
-    first_solution.insert(
-        first_solution.end(), second_solution.begin(), second_solution.end()
-    );
-    return first_solution;
-}
-
-template<class T>
 GaussianLinearSystemSolution<T> solve(
     const std::vector<T>& matrix,
     std::size_t rows,
@@ -313,9 +222,10 @@ GaussianLinearSystemSolution<T> solve(
                 -profile.upper[row * width + position];
         }
     }
-    const std::vector<T> pivot_values = left_solve_upper(
-        upper, rank, batched_rhs, right_columns
-    );
+    const std::vector<T> pivot_values =
+        fast_characteristic_polynomial_internal::left_solve_upper(
+            upper, rank, batched_rhs, right_columns
+        );
     for(std::size_t position = 0; position < rank; ++position){
         const std::size_t reordered_column =
             profile.column_permutation[position];
@@ -418,8 +328,7 @@ std::optional<std::vector<T>> fast_gaussian_inverse(
     std::size_t size
 ){
     fast_gaussian_elimination_internal::check_flat_shape(matrix, size, size);
-    if(fast_gaussian_rank(matrix, size, size) != size) return std::nullopt;
-    return fast_characteristic_polynomial_internal::fast_inverse(matrix, size);
+    return fast_characteristic_polynomial_internal::try_fast_inverse(matrix, size);
 }
 
 template<class T>

@@ -3,7 +3,7 @@ title: Static Range Minimum (静的区間最小値) [RMQSQ] [RPLN]
 documentation_of: ../../../../src/structure/range_query/extrema/static_range_minimum.hpp
 ---
 
-静的な列の半開区間の最小値を返す。内部では `SparseTable` を使う。
+静的な列の半開区間の最小値を返す。長さ64以下の区間に使う段だけを構築する。長い区間では、両端を含むブロックの部分区間の最小値と、その間のブロックに対する `SparseTable` の結果を組み合わせる。
 
 ## StaticRangeMinimum
 
@@ -33,15 +33,15 @@ public:
 
 ## API 別の時間計算量・空間計算量
 
-列の長さを $N$ とする。
+列の長さを $N$、ブロック数を $B = \lceil N / 64 \rceil$ とする。
 
 | API | 時間計算量 | 追加空間計算量 |
 | --- | --- | --- |
-| コンストラクタ | $O(N\log N)$ | $O(N\log N)$ |
+| コンストラクタ | $O(N+B\log(B+1))$ | $O(N+B\log(B+1))$ |
 | `size()` | $O(1)$ | $O(1)$ |
 | `minimum(l, r)` | $O(1)$ | $O(1)$ |
 
-`MAX_SIZE` を指定した場合、構築と保存領域は $O(\texttt{MAX_SIZE}\log\texttt{MAX_SIZE})$ になる。
+`MAX_SIZE` を指定した場合、確保領域の式では $N$ を `MAX_SIZE` とする。
 
 ## 注意点
 

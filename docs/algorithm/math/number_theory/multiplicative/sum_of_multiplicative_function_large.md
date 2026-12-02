@@ -132,6 +132,8 @@ $f(p^e)=ae+bp$（$a$ は `exponent_coefficient`、$b$ は `prime_coefficient`）
 
 $\lfloor N/i\rfloor$ の相異なる $O(\sqrt N)$ 個の値だけを保持し、素数の個数と素数の和をエラトステネスの篩の要領で更新する。その後、最小素因数とその指数を固定する DFS で素数冪を列挙する。$p^3$ が残りの上限を超える枝は素数累積和を使って一括で処理するので、すべての整数やすべての合成数を列挙することはない。
 
+篩の小さい側の表は奇数上限だけを保持し、同じ商を参照する連続区間で減算量を共有する。出力時に素数 2 の寄与を加え、元の商の配置に戻す。
+
 ## 時間計算量・空間計算量
 
 | API | 時間計算量 | 空間計算量（追加領域） |
@@ -142,7 +144,9 @@ $\lfloor N/i\rfloor$ の相異なる $O(\sqrt N)$ 個の値だけを保持し、
 | `limit` / `quotient_table_size` | $O(1)$ | $O(1)$ |
 | `quotient_values` | $O(\sqrt n)$ | $O(\sqrt n)$ |
 | `prime_prefix_components` | $O(n^{3/4}/\log n)$ | $O(\sqrt n)$ |
-| `sum` | $O(n^{3/4}/\log n)$ | 再帰スタック $O(\log n)$、入力表 $O(\sqrt n)$ |
+| `sum` | $O(n^{3/4}/\log n)$ | 素数ごとの作業表 $O(\sqrt n/\log n)$、再帰スタック $O(\log n)$、入力表 $O(\sqrt n)$ |
+
+再帰の末端では、素数ごとの区切りを再利用し、64 ビットに収まる範囲で剰余計算をまとめる。一次式の素数冪重みは小さい指数の値を前計算する。
 | `sum_of_multiplicative_function_large` | $O(n^{3/4}/\log n)$ | $O(\sqrt n)$ |
 
 ## 注意点

@@ -3,7 +3,7 @@ title: Floyd Warshall (ワーシャル・フロイド法) [GRL_1_C]
 documentation_of: ../../../../../src/algorithm/graph/shortest_path/all_pairs/floyd_warshall.hpp
 ---
 
-全点対最短路を求める。負の辺を扱え、負閉路も検出する。
+全点対最短路を求める。負の辺を扱え、負閉路も検出する。すべての異なる頂点間に直接辺がある場合は、更新時の到達判定を省く。
 
 ## 関数
 

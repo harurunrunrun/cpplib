@@ -87,14 +87,16 @@ optional<T> next_value(int l, int r, T lower) const
 ## 時間計算量
 
 $N$ を列長、$D = \texttt{BIT_WIDTH}$ とする。
+すべての値で共通する上位ビットを省き、残りの $B$ ビットについて行列を構築する。
+$B \le D$ であり、全要素が等しい場合や空列では $B = 0$ となる。
 
-- コンストラクタ: 可変長版は $O(D N)$、固定長版は配列の初期化を含めて $O(D \cdot \texttt{MAX_SIZE})$
-- `size`, `sum`: $O(1)$
-- `access`, `operator[]`, `rank`, `kth_smallest`, `kth_largest`, `range_freq`, `range_sum`, `sum_k_smallest`, `sum_k_largest`, `prev_value`, `next_value`: $O(D)$
+- 可変長版の構築は $O(D + (B+1)(N+1))$、固定長版の構築は配列の初期化を含めて最悪 $O(D(\texttt{MAX_SIZE}+1))$。
+- `size` と `sum` は $O(1)$。
+- `access`, `operator[]`, `rank`, `kth_smallest`, `kth_largest`, `range_freq`, `range_sum`, `sum_k_smallest`, `sum_k_largest`, `prev_value`, `next_value` は $O(B+1)$。
 
 ## 空間計算量
 
-各段に重みの累積和を持つため $O(D N)$（固定長版では $O(D \cdot \texttt{MAX_SIZE})$）。
+各段に重みの累積和を持つため、可変長版は $O(D + (B+1)(N+1))$、固定長版は $O(D(\texttt{MAX_SIZE}+1))$。
 
 ## 注意点
 

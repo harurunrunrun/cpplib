@@ -3,7 +3,7 @@ title: Strongly Connected Components (強連結成分分解) [GRL_3_C] [scc]
 documentation_of: ../../../../../src/algorithm/graph/connectivity/strongly_connected/strongly_connected_components.hpp
 ---
 
-有向グラフの強連結成分分解を Kosaraju 法で行う。
+有向グラフの強連結成分分解を Kosaraju 法で行う。逆グラフは1本の辺配列と、各頂点の範囲を示すオフセットで保持する。
 
 ## 関数
 

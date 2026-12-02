@@ -23,9 +23,24 @@ void self_test(){
     const auto empty = directed_shortest_path_route(3, edges, 1, 1);
     assert(empty.reachable && empty.distance == 0 && empty.edges.empty());
 
+    const auto tied = directed_shortest_path_route<int>(
+        5, {{0, 2, 0}, {0, 1, 0}, {2, 4, 1}, {1, 4, 1}}, 0, 4
+    );
+    assert(tied.reachable && tied.distance == 1);
+    assert((tied.edges == std::vector<std::pair<int, int>>{{0, 1}, {1, 4}}));
+    const auto isolated = directed_shortest_path_route<int>(3, {{1, 2, 1}}, 0, 2);
+    assert(!isolated.reachable && isolated.edges.empty());
+
     bool thrown = false;
     try{
         (void)directed_shortest_path_route<int>(2, {{0, 1, -1}}, 0, 1);
+    }catch(const std::runtime_error&){
+        thrown = true;
+    }
+    assert(thrown);
+    thrown = false;
+    try{
+        (void)directed_shortest_path_route<int>(3, {{2, 3, 0}}, 0, 0);
     }catch(const std::runtime_error&){
         thrown = true;
     }

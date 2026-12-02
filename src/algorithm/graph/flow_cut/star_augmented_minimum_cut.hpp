@@ -11,9 +11,9 @@
 
 #include <algorithm>
 #include <array>
-#include <functional>
+#include <cstddef>
 #include <limits>
-#include <queue>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -25,6 +25,67 @@ struct StarAugmentedCutEdge{
 };
 
 class StarAugmentedMinimumCut{
+    class DegreeHeap{
+        std::vector<int> heap, position;
+        std::vector<long long> degree;
+
+        bool less(int left, int right) const{
+            if(degree[left] != degree[right]) return degree[left] < degree[right];
+            return left < right;
+        }
+        void sift_down(int from, int vertex){
+            const int count = static_cast<int>(heap.size());
+            while(from < count / 2){
+                int child = 2 * from + 1;
+                if(child + 1 < count && less(heap[child + 1], heap[child])) ++child;
+                if(!less(heap[child], vertex)) break;
+                heap[from] = heap[child];
+                position[heap[from]] = from;
+                from = child;
+            }
+            heap[from] = vertex;
+            position[vertex] = from;
+        }
+
+    public:
+        explicit DegreeHeap(int count): position(count, -1), degree(count){}
+
+        void reset(const std::vector<int>& active, const std::vector<long long>& initial){
+            heap.clear();
+            for(int vertex: active){
+                if(initial[vertex] == 0) continue;
+                position[vertex] = static_cast<int>(heap.size());
+                degree[vertex] = initial[vertex];
+                heap.push_back(vertex);
+            }
+            for(int index = static_cast<int>(heap.size()) / 2; index-- > 0;){
+                sift_down(index, heap[index]);
+            }
+        }
+        bool empty() const{ return heap.empty(); }
+        int pop(){
+            const int result = heap.front();
+            const int last = heap.back();
+            heap.pop_back();
+            position[result] = -1;
+            if(!heap.empty()) sift_down(0, last);
+            return result;
+        }
+        void decrease(int vertex, long long capacity){
+            int index = position[vertex];
+            if(index < 0) return;
+            degree[vertex] -= capacity;
+            while(index > 0){
+                const int parent = (index - 1) / 2;
+                if(!less(vertex, heap[parent])) break;
+                heap[index] = heap[parent];
+                position[heap[index]] = index;
+                index = parent;
+            }
+            heap[index] = vertex;
+            position[vertex] = index;
+        }
+    };
     int vertex_count_;
     int tree_size_;
     std::vector<std::array<int, 2>> children_;
@@ -57,7 +118,6 @@ class StarAugmentedMinimumCut{
     }
 
     void add_range(int node, int left, int right, int begin, int end, long long delta){
-        if(end <= left || right <= begin) return;
         if(begin <= left && right <= end){
             apply(node, delta);
             return;
@@ -68,8 +128,8 @@ class StarAugmentedMinimumCut{
             lazy_[node] = 0;
         }
         const int middle = (left + right) / 2;
-        add_range(node * 2, left, middle, begin, end, delta);
-        add_range(node * 2 + 1, middle, right, begin, end, delta);
+        if(begin < middle) add_range(node * 2, left, middle, begin, end, delta);
+        if(middle < end) add_range(node * 2 + 1, middle, right, begin, end, delta);
         pull(node);
     }
 
@@ -97,8 +157,8 @@ public:
             if(weight < 0) throw std::invalid_argument("StarAugmentedMinimumCut: negative capacity");
             total_capacity_ += weight;
         }
-        using Adjacent = std::pair<int, long long>;
-        std::vector<std::vector<Adjacent>> graph(static_cast<std::size_t>(tree_size_));
+        std::vector<StarAugmentedCutEdge> graph;
+        graph.reserve(edges.size());
         for(const auto& edge: edges){
             if(edge.from < 0 || edge.from >= vertex_count || edge.to < 0
                 || edge.to >= vertex_count || edge.capacity < 0){
@@ -106,56 +166,77 @@ public:
             }
             if(edge.from == edge.to || edge.capacity == 0) continue;
             total_capacity_ += edge.capacity;
-            graph[edge.from].push_back({edge.to, edge.capacity});
-            graph[edge.to].push_back({edge.from, edge.capacity});
+            graph.push_back(edge);
         }
         if(total_capacity_ > std::numeric_limits<long long>::max()){
             throw std::overflow_error("StarAugmentedMinimumCut: capacity sum overflow");
         }
+        std::vector<std::vector<std::size_t>> incidence(tree_size_);
+        std::vector<long long> initial_degree(tree_size_);
+        for(std::size_t id = 0; id < graph.size(); ++id){
+            const auto [first, second, capacity] = graph[id];
+            incidence[first].push_back(id);
+            incidence[second].push_back(id);
+            initial_degree[first] += capacity;
+            initial_degree[second] += capacity;
+        }
         children_.assign(static_cast<std::size_t>(tree_size_), {-1, -1});
         parent_.assign(static_cast<std::size_t>(tree_size_), -1);
-        std::vector<unsigned char> active(static_cast<std::size_t>(tree_size_));
-        std::fill(active.begin(), active.begin() + vertex_count, 1);
+        std::vector<int> active(vertex_count);
+        std::iota(active.begin(), active.end(), 0);
+        DegreeHeap queue(tree_size_);
+        std::size_t active_edges = graph.size();
         for(int phase = 0; phase + 1 < vertex_count; ++phase){
             const int merged = vertex_count + phase;
-            std::vector<long long> degree(static_cast<std::size_t>(merged));
-            std::vector<unsigned char> used(static_cast<std::size_t>(merged));
-            using Entry = std::pair<long long, int>;
-            std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
-            for(int vertex = 0; vertex < merged; ++vertex){
-                if(!active[vertex]) continue;
-                for(const auto& adjacent: graph[vertex]) degree[vertex] += adjacent.second;
-                queue.push({degree[vertex], vertex});
-            }
-            int previous = -1, last = -1;
-            for(int step = 0; step < vertex_count - phase; ++step){
-                while(used[queue.top().second] || queue.top().first != degree[queue.top().second]) queue.pop();
-                const int vertex = queue.top().second;
-                queue.pop();
-                used[vertex] = 1;
-                previous = last;
-                last = vertex;
-                for(const auto& [next, capacity]: graph[vertex]){
-                    if(used[next]) continue;
-                    degree[next] -= capacity;
-                    queue.push({degree[next], next});
+            int previous, last;
+            if(active_edges == 0){
+                last = active.back();
+                active.pop_back();
+                previous = active.back();
+                active.pop_back();
+            }else{
+                queue.reset(active, initial_degree);
+                previous = last = -1;
+                // 孤立頂点を選んでも残りの次数は変わらず、最後の 2 頂点には影響しない。
+                while(!queue.empty()){
+                    previous = last;
+                    last = queue.pop();
+                    for(std::size_t id: incidence[last]){
+                        const auto [first, second, capacity] = graph[id];
+                        queue.decrease(first ^ second ^ last, capacity);
+                    }
                 }
+                active.erase(std::remove_if(active.begin(), active.end(), [&](int vertex){
+                    return vertex == previous || vertex == last;
+                }), active.end());
+
+                // 辺 ID を両端から共有し、収縮する頂点の辺だけを付け替える。
+                int first = previous, second = last;
+                if(incidence[first].size() < incidence[second].size()) std::swap(first, second);
+                auto& combined = incidence[merged];
+                combined = std::move(incidence[first]);
+                const auto redirect = [&](std::size_t id, int from, int other){
+                    auto& edge = graph[id];
+                    if((edge.from ^ edge.to ^ from) == other) return false;
+                    if(edge.from == from) edge.from = merged;
+                    else edge.to = merged;
+                    initial_degree[merged] += edge.capacity;
+                    return true;
+                };
+                std::size_t count = 0;
+                for(std::size_t id: combined){
+                    if(redirect(id, first, second)) combined[count++] = id;
+                    else --active_edges;
+                }
+                combined.resize(count);
+                for(std::size_t id: incidence[second]){
+                    if(redirect(id, second, first)) combined.push_back(id);
+                }
+                std::vector<std::size_t>().swap(incidence[second]);
             }
             children_[merged] = {previous, last};
             parent_[previous] = parent_[last] = merged;
-            active[previous] = active[last] = 0;
-            graph[previous].clear();
-            graph[last].clear();
-            for(int vertex = 0; vertex < merged; ++vertex){
-                if(!active[vertex]) continue;
-                for(auto& [next, capacity]: graph[vertex]){
-                    if(next == previous || next == last){
-                        next = merged;
-                        graph[merged].push_back({vertex, capacity});
-                    }
-                }
-            }
-            active[merged] = 1;
+            active.push_back(merged);
         }
 
         std::vector<int> size(static_cast<std::size_t>(tree_size_), 1);
@@ -214,6 +295,7 @@ public:
             throw std::invalid_argument("StarAugmentedMinimumCut: invalid update");
         }
         const long long delta = capacity - star_[vertex];
+        if(delta == 0) return minimum_cut();
         if(total_capacity_ + delta > std::numeric_limits<long long>::max()){
             throw std::overflow_error("StarAugmentedMinimumCut: capacity sum overflow");
         }

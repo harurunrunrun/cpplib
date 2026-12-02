@@ -590,11 +590,20 @@ struct GF2LinearSystemSolution<static_cast<std::size_t>(-1)>{
 namespace gf2_dynamic_internal{
 using PackedMatrix = std::vector<std::vector<std::uint64_t>>;
 inline PackedMatrix pack(const std::vector<std::vector<bool>>& input, std::size_t columns){
-    PackedMatrix result(input.size(), std::vector<std::uint64_t>((columns + 63) / 64));
+    const std::size_t words = columns / 64 + (columns % 64 != 0);
+    PackedMatrix result(input.size(), std::vector<std::uint64_t>(words));
     for(std::size_t i = 0; i < input.size(); ++i){
-        if(input[i].size() < columns) throw std::invalid_argument("GF(2) matrix shape");
-        for(std::size_t j = 0; j < columns; ++j)
-            if(input[i][j]) result[i][j / 64] |= std::uint64_t(1) << (j % 64);
+        const auto& row = input[i];
+        if(row.size() < columns) throw std::invalid_argument("GF(2) matrix shape");
+        for(std::size_t word = 0; word < words; ++word){
+            const std::size_t start = word * 64;
+            const std::size_t length = std::min<std::size_t>(64, columns - start);
+            std::uint64_t bits = 0;
+            for(std::size_t bit = 0; bit < length; ++bit){
+                bits |= static_cast<std::uint64_t>(row[start + bit]) << bit;
+            }
+            result[i][word] = bits;
+        }
     }
     return result;
 }

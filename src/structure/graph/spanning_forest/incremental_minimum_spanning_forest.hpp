@@ -1,14 +1,14 @@
 #ifndef CPPLIB_SRC_STRUCTURE_GRAPH_SPANNING_FOREST_INCREMENTAL_MINIMUM_SPANNING_FOREST_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_GRAPH_SPANNING_FOREST_INCREMENTAL_MINIMUM_SPANNING_FOREST_HPP_INCLUDED
 
-#include "../../array/static_or_vector.hpp"
-
-#include <array>
+#include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
-#include <type_traits>
+#include <utility>
 
+#include "../../array/static_or_vector.hpp"
+#include "../../dsu/basic/dsu.hpp"
 #include "../../tree/dynamic_forest/link_cut_tree.hpp"
 
 template<class Weight>
@@ -36,34 +36,39 @@ template<class Weight, int MAX_VERTICES = -1, int MAX_EDGES = -1>
 class IncrementalMinimumSpanningForest{
     static_assert(MAX_VERTICES == -1 || MAX_VERTICES > 0);
     static_assert(MAX_EDGES == -1 || MAX_EDGES > 0);
-    static_assert(MAX_VERTICES < 0 || MAX_EDGES < 0 || MAX_VERTICES <= std::numeric_limits<int>::max() - MAX_EDGES);
     static_assert(std::numeric_limits<Weight>::is_specialized);
+
+    static constexpr int MAX_FOREST_EDGES = MAX_VERTICES < 0 || MAX_EDGES < 0
+        ? MAX_EDGES : std::min(MAX_EDGES, MAX_VERTICES - 1);
+    static_assert(MAX_VERTICES < 0 || MAX_FOREST_EDGES < 0
+        || MAX_VERTICES <= std::numeric_limits<int>::max() - MAX_FOREST_EDGES);
 
     using Entry = IncrementalMinimumSpanningForestPathEntry<Weight>;
     static constexpr auto maximum_monoid =
         IncrementalMinimumSpanningForestMaximumMonoid<Weight>{};
-    using Forest = LinkCutTree<maximum_monoid, (MAX_VERTICES < 0 || MAX_EDGES < 0 ? -1 : MAX_VERTICES + MAX_EDGES)>;
+    using Forest = LinkCutTree<maximum_monoid, (MAX_VERTICES < 0 || MAX_EDGES < 0
+        ? -1 : MAX_VERTICES + MAX_FOREST_EDGES)>;
 
     int vertex_count_ = 0;
     int edge_count_ = 0;
-    int component_count_ = 0;
+    DSU<MAX_VERTICES> components_;
     Forest forest_;
-    cpplib_detail::StaticOrVector<int, (MAX_EDGES < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_EDGES))> first_endpoint_{};
-    cpplib_detail::StaticOrVector<int, (MAX_EDGES < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_EDGES))> second_endpoint_{};
-    cpplib_detail::StaticOrVector<bool, (MAX_EDGES < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_EDGES))> in_forest_{};
+    cpplib_detail::StaticOrVector<int, MAX_EDGES> edge_nodes_{};
+    cpplib_detail::StaticOrVector<std::pair<int, int>, MAX_FOREST_EDGES> endpoints_{};
 
-    static int storage_size(int vertex_count){
+    static int check_vertex_count(int vertex_count){
         if(vertex_count < 0 || (MAX_VERTICES >= 0 && MAX_VERTICES < vertex_count))[[unlikely]]{
             throw std::invalid_argument(
                 "incremental minimum spanning forest size is out of range"
             );
         }
+        return vertex_count;
+    }
+
+    static int storage_size(int vertex_count){
         if constexpr(MAX_EDGES < 0) return vertex_count;
-        else{
-            if(vertex_count > std::numeric_limits<int>::max() - MAX_EDGES)
-                throw std::length_error("spanning forest node index overflow");
-            return vertex_count + MAX_EDGES;
-        }
+        const int forest_edges = std::min(MAX_EDGES, std::max(0, vertex_count - 1));
+        return cpplib_detail::checked_int_size(static_cast<std::size_t>(vertex_count) + forest_edges);
     }
 
     void check_vertex(int vertex) const{
@@ -74,40 +79,42 @@ class IncrementalMinimumSpanningForest{
         }
     }
 
-    int edge_node(int edge) const{
-        return vertex_count_ + edge;
+    int create_edge_node(){
+        const int active_edges = vertex_count_ - components_.groups();
+        const int node = cpplib_detail::checked_int_size(static_cast<std::size_t>(vertex_count_) + active_edges);
+        endpoints_.ensure(static_cast<std::size_t>(active_edges) + 1);
+        if constexpr(MAX_EDGES < 0) forest_.add_vertex(maximum_monoid.e());
+        return node;
     }
 
-    void attach_edge(int edge, int first, int second, const Weight& weight){
-        const int node = edge_node(edge);
+    void attach_edge(int edge, int node, int first, int second, const Weight& weight){
         forest_.set(node, Entry{weight, edge});
         if(!forest_.link(first, node) || !forest_.link(node, second))[[unlikely]]{
             throw std::logic_error(
                 "incremental minimum spanning forest link invariant failed"
             );
         }
-        first_endpoint_[static_cast<std::size_t>(edge)] = first;
-        second_endpoint_[static_cast<std::size_t>(edge)] = second;
-        in_forest_[static_cast<std::size_t>(edge)] = true;
+        endpoints_[node - vertex_count_] = {first, second};
+        edge_nodes_[edge] = node;
     }
 
-    void detach_edge(int edge){
-        const int node = edge_node(edge);
-        const int first = first_endpoint_[static_cast<std::size_t>(edge)];
-        const int second = second_endpoint_[static_cast<std::size_t>(edge)];
+    int detach_edge(int edge){
+        const int node = edge_nodes_[edge];
+        const auto [first, second] = endpoints_[node - vertex_count_];
         if(!forest_.cut(first, node) || !forest_.cut(node, second))[[unlikely]]{
             throw std::logic_error(
                 "incremental minimum spanning forest cut invariant failed"
             );
         }
-        in_forest_[static_cast<std::size_t>(edge)] = false;
+        edge_nodes_[edge] = -1;
+        return node;
     }
 
 public:
     explicit IncrementalMinimumSpanningForest(int vertex_count):
-        vertex_count_(vertex_count),
-        component_count_(vertex_count),
-        forest_(storage_size(vertex_count)){}
+        vertex_count_(check_vertex_count(vertex_count)),
+        components_(vertex_count_),
+        forest_(storage_size(vertex_count_)){}
 
     int vertex_count() const{
         return vertex_count_;
@@ -118,7 +125,7 @@ public:
     }
 
     int component_count() const{
-        return component_count_;
+        return components_.groups();
     }
 
     bool contains_edge(int edge) const{
@@ -127,7 +134,7 @@ public:
                 "incremental minimum spanning forest edge is out of range"
             );
         }
-        return in_forest_[static_cast<std::size_t>(edge)];
+        return edge_nodes_[edge] != -1;
     }
 
     int add_edge(int first, int second, const Weight& weight){
@@ -138,32 +145,31 @@ public:
                 "incremental minimum spanning forest edge capacity exceeded"
             );
         }
-        if(edge_count_ >= std::numeric_limits<int>::max() - vertex_count_)
-            throw std::length_error("spanning forest node index overflow");
-        first_endpoint_.ensure(static_cast<std::size_t>(edge_count_) + 1);
-        second_endpoint_.ensure(static_cast<std::size_t>(edge_count_) + 1);
-        in_forest_.ensure(static_cast<std::size_t>(edge_count_) + 1);
-        const int edge = edge_count_++;
-        if constexpr(MAX_EDGES < 0) forest_.add_vertex(maximum_monoid.e());
-        if(first == second) return edge;
-
-        if(!forest_.connected(first, second)){
-            attach_edge(edge, first, second, weight);
-            --component_count_;
-            return -1;
+        const int edge = edge_count_;
+        const int next_count = cpplib_detail::checked_int_size(static_cast<std::size_t>(edge) + 1);
+        edge_nodes_.ensure(next_count);
+        edge_nodes_[edge] = -1;
+        int discarded_edge = edge;
+        if(first != second){
+            if(!components_.same(first, second)){
+                attach_edge(edge, create_edge_node(), first, second, weight);
+                components_.merge(first, second);
+                discarded_edge = -1;
+            }else{
+                const Entry maximum = forest_.path_prod(first, second);
+                if(maximum.edge < 0)[[unlikely]]{
+                    throw std::logic_error(
+                        "incremental minimum spanning forest path has no edge"
+                    );
+                }
+                if(weight < maximum.weight){
+                    attach_edge(edge, detach_edge(maximum.edge), first, second, weight);
+                    discarded_edge = maximum.edge;
+                }
+            }
         }
-
-        const Entry maximum = forest_.path_prod(first, second);
-        if(maximum.edge < 0)[[unlikely]]{
-            throw std::logic_error(
-                "incremental minimum spanning forest path has no edge"
-            );
-        }
-        if(!(weight < maximum.weight)) return edge;
-
-        detach_edge(maximum.edge);
-        attach_edge(edge, first, second, weight);
-        return maximum.edge;
+        edge_count_ = next_count;
+        return discarded_edge;
     }
 };
 

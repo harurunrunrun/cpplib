@@ -1,73 +1,86 @@
 #ifndef CPPLIB_SRC_STRUCTURE_SEGTREE_PERSISTENT_PERSISTENT_RANGE_AFFINE_SUM_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_PERSISTENT_PERSISTENT_RANGE_AFFINE_SUM_HPP_INCLUDED
 
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
 template<class T>
 class PersistentRangeAffineSum{
-    struct Node{ int left = -1, right = -1; T sum{}, multiplier{1}, addend{}; };
+    struct Affine{
+        T multiplier{1}, addend{};
+
+        bool identity() const{ return multiplier == T{1} && addend == T{}; }
+        T apply(const T& sum, int length) const{
+            return multiplier * sum + addend * T(length);
+        }
+        // this を inner の結果に適用する。
+        Affine after(const Affine& inner) const{
+            if(identity()) return inner;
+            if(inner.identity()) return *this;
+            return {multiplier * inner.multiplier, multiplier * inner.addend + addend};
+        }
+    };
+    struct Node{ int left = -1, right = -1; T sum{}; Affine lazy{}; };
     int n;
     std::vector<Node> nodes;
     std::vector<int> roots;
-    int clone(int v){ nodes.push_back(nodes[v]); return static_cast<int>(nodes.size()) - 1; }
+    int join(int left, int right){
+        nodes.push_back({left, right, nodes[left].sum + nodes[right].sum, {}});
+        return static_cast<int>(nodes.size()) - 1;
+    }
     int build(const std::vector<T>& a, int l, int r){
-        int v = static_cast<int>(nodes.size()); nodes.push_back({});
-        if(r - l == 1) nodes[v].sum = a[l];
-        else{
-            int m = (l + r) / 2;
-            int x = build(a, l, m), y = build(a, m, r);
-            nodes[v].left = x; nodes[v].right = y; pull(v);
+        if(r - l == 1){
+            nodes.push_back({-1, -1, a[l], {}});
+            return static_cast<int>(nodes.size()) - 1;
         }
-        return v;
+        const int m = l + (r - l) / 2;
+        const int left = build(a, l, m), right = build(a, m, r);
+        return join(left, right);
     }
-    void pull(int v){ nodes[v].sum = nodes[nodes[v].left].sum + nodes[nodes[v].right].sum; }
-    void apply_node(int v, int length, const T& a, const T& b){
-        nodes[v].sum = a * nodes[v].sum + b * T(length);
-        nodes[v].multiplier = a * nodes[v].multiplier;
-        nodes[v].addend = a * nodes[v].addend + b;
+    int apply(int v, int length, const Affine& action){
+        if(action.identity()) return v;
+        const auto& node = nodes[v];
+        nodes.push_back({node.left, node.right, action.apply(node.sum, length), action.after(node.lazy)});
+        return static_cast<int>(nodes.size()) - 1;
     }
-    void push(int v, int l, int r){
-        if(nodes[v].multiplier == T{1} && nodes[v].addend == T{}) return;
-        const T a = nodes[v].multiplier, b = nodes[v].addend;
-        const int m = (l + r) / 2;
-        int x = clone(nodes[v].left), y = clone(nodes[v].right);
-        apply_node(x, m - l, a, b); apply_node(y, r - m, a, b);
-        nodes[v].left = x; nodes[v].right = y;
-        nodes[v].multiplier = T{1}; nodes[v].addend = T{};
+    int update(int v, int l, int r, int ql, int qr, const Affine& action, const Affine& inherited){
+        if(qr <= l || r <= ql) return apply(v, r - l, inherited);
+        if(ql <= l && r <= qr) return apply(v, r - l, action.after(inherited));
+        const auto child_action = inherited.after(nodes[v].lazy);
+        const int m = l + (r - l) / 2;
+        const int left = update(nodes[v].left, l, m, ql, qr, action, child_action);
+        const int right = update(nodes[v].right, m, r, ql, qr, action, child_action);
+        return join(left, right);
     }
-    int update(int v, int l, int r, int ql, int qr, const T& a, const T& b){
-        if(qr <= l || r <= ql) return v;
-        int w = clone(v);
-        if(ql <= l && r <= qr){ apply_node(w, r - l, a, b); return w; }
-        push(w, l, r);
-        int m = (l + r) / 2;
-        int x = update(nodes[w].left, l, m, ql, qr, a, b);
-        int y = update(nodes[w].right, m, r, ql, qr, a, b);
-        nodes[w].left = x; nodes[w].right = y; pull(w);
-        return w;
+    int copy(int dst, int src, int l, int r, int ql, int qr, const Affine& dst_action, const Affine& src_action){
+        if(qr <= l || r <= ql) return apply(dst, r - l, dst_action);
+        if(ql <= l && r <= qr) return apply(src, r - l, src_action);
+        const auto dst_child_action = dst_action.after(nodes[dst].lazy);
+        const auto src_child_action = src_action.after(nodes[src].lazy);
+        const int m = l + (r - l) / 2;
+        const int left = copy(nodes[dst].left, nodes[src].left, l, m, ql, qr, dst_child_action, src_child_action);
+        const int right = copy(nodes[dst].right, nodes[src].right, m, r, ql, qr, dst_child_action, src_child_action);
+        return join(left, right);
     }
-    int copy(int dst, int src, int l, int r, int ql, int qr, const T& a, const T& b){
-        if(qr <= l || r <= ql) return dst;
-        if(ql <= l && r <= qr){
-            if(a == T{1} && b == T{}) return src;
-            int w = clone(src); apply_node(w, r - l, a, b); return w;
-        }
-        const T sa = a * nodes[src].multiplier, sb = a * nodes[src].addend + b;
-        const int sx = nodes[src].left, sy = nodes[src].right;
-        int w = clone(dst); push(w, l, r);
-        int m = (l + r) / 2;
-        int x = copy(nodes[w].left, sx, l, m, ql, qr, sa, sb);
-        int y = copy(nodes[w].right, sy, m, r, ql, qr, sa, sb);
-        nodes[w].left = x; nodes[w].right = y; pull(w);
-        return w;
-    }
-    T sum(int v, int l, int r, int ql, int qr, const T& a, const T& b) const{
+    T sum(int v, int l, int r, int ql, int qr, const Affine& inherited) const{
         if(qr <= l || r <= ql) return T{};
-        if(ql <= l && r <= qr) return a * nodes[v].sum + b * T(r - l);
-        const T na = a * nodes[v].multiplier, nb = a * nodes[v].addend + b;
-        int m = (l + r) / 2;
-        return sum(nodes[v].left, l, m, ql, qr, na, nb) + sum(nodes[v].right, m, r, ql, qr, na, nb);
+        const auto& node = nodes[v];
+        if(ql <= l && r <= qr) return inherited.identity() ? node.sum : inherited.apply(node.sum, r - l);
+        const auto child_action = inherited.after(node.lazy);
+        const int m = l + (r - l) / 2;
+        return sum(node.left, l, m, ql, qr, child_action) + sum(node.right, m, r, ql, qr, child_action);
+    }
+    template<class CreateRoot>
+    int append_version(CreateRoot create_root){
+        const std::size_t checkpoint = nodes.size();
+        try{
+            roots.push_back(create_root());
+        }catch(...){
+            nodes.resize(checkpoint);
+            throw;
+        }
+        return versions() - 1;
     }
     void check(int version, int l, int r) const{
         if(version < 0 || version >= versions() || l < 0 || l > r || r > n)
@@ -81,17 +94,22 @@ public:
     int versions() const{ return static_cast<int>(roots.size()); }
     int affine(int version, int l, int r, const T& a, const T& b){
         check(version, l, r);
-        int root = l == r ? roots[version] : update(roots[version], 0, n, l, r, a, b);
-        roots.push_back(root); return versions() - 1;
+        return append_version([&]{
+            if(l == r) return roots[version];
+            const Affine action{a, b};
+            return action.identity() ? roots[version] : update(roots[version], 0, n, l, r, action, {});
+        });
     }
     int copy_range(int destination, int source, int l, int r){
         check(destination, l, r); check(source, l, r);
-        int root = l == r ? roots[destination] : copy(roots[destination], roots[source], 0, n, l, r, T{1}, T{});
-        roots.push_back(root); return versions() - 1;
+        return append_version([&]{
+            const int dst = roots[destination], src = roots[source];
+            return l == r || dst == src ? dst : copy(dst, src, 0, n, l, r, {}, {});
+        });
     }
     T range_sum(int version, int l, int r) const{
         check(version, l, r);
-        return l == r ? T{} : sum(roots[version], 0, n, l, r, T{1}, T{});
+        return l == r ? T{} : sum(roots[version], 0, n, l, r, {});
     }
 };
 

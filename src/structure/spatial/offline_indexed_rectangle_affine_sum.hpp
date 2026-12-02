@@ -2,11 +2,15 @@
 #define CPPLIB_SRC_STRUCTURE_SPATIAL_OFFLINE_INDEXED_RECTANGLE_AFFINE_SUM_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+#include "../array/static_or_vector.hpp"
 
 // Coordinates of every point are registered before construction. Point IDs are
 // independent even at equal coordinates; inactive points ignore past actions.
@@ -16,25 +20,45 @@ public:
     using coordinate_type = std::int64_t;
 private:
     struct Node{
+        coordinate_type xl, xr, yl, yr;
         int left = -1, right = -1, parent = -1, count = 0;
-        coordinate_type x, y, xl, xr, yl, yr;
+        T sum{};
+        coordinate_type x, y;
+        T value{}, multiplier{}, addend{};
         bool active = false;
-        T value{}, sum{}, multiplier{1}, addend{};
+        bool has_action = false;
     };
     std::vector<Node> nodes;
+    std::vector<int> node_by_id;
     int root = -1;
-    int build(std::vector<int>& ids, int l, int r, int depth){
+    int build(
+        const std::vector<std::pair<coordinate_type, coordinate_type>>& coordinates,
+        std::vector<int>& ids, int l, int r, bool split_by_y, int parent
+    ){
         if(l == r) return -1;
-        int mid = (l + r) / 2;
-        std::nth_element(ids.begin() + l, ids.begin() + mid, ids.begin() + r, [&](int a, int b){
-            return depth & 1 ? std::pair(nodes[a].y, nodes[a].x) < std::pair(nodes[b].y, nodes[b].x)
-                             : std::pair(nodes[a].x, nodes[a].y) < std::pair(nodes[b].x, nodes[b].y);
-        });
-        int v = ids[mid]; auto& n = nodes[v];
-        n.left = build(ids, l, mid, depth + 1); n.right = build(ids, mid + 1, r, depth + 1);
-        n.xl = n.xr = n.x; n.yl = n.yr = n.y;
+        const int mid = l + (r - l) / 2;
+        if(split_by_y){
+            std::nth_element(ids.begin() + l, ids.begin() + mid, ids.begin() + r, [&](int a, int b){
+                const auto& [ax, ay] = coordinates[a];
+                const auto& [bx, by] = coordinates[b];
+                return std::pair(ay, ax) < std::pair(by, bx);
+            });
+        }else{
+            std::nth_element(ids.begin() + l, ids.begin() + mid, ids.begin() + r,
+                [&](int a, int b){ return coordinates[a] < coordinates[b]; });
+        }
+        // 前順で配置し、各部分木を連続領域に置く。
+        const int v = static_cast<int>(nodes.size());
+        const int id = ids[mid];
+        node_by_id[id] = v;
+        nodes.emplace_back();
+        auto& n = nodes[v];
+        n.parent = parent;
+        n.x = n.xl = n.xr = coordinates[id].first;
+        n.y = n.yl = n.yr = coordinates[id].second;
+        n.left = build(coordinates, ids, l, mid, !split_by_y, v);
+        n.right = build(coordinates, ids, mid + 1, r, !split_by_y, v);
         for(int c: {n.left, n.right}) if(c != -1){
-            nodes[c].parent = v;
             n.xl = std::min(n.xl, nodes[c].xl); n.xr = std::max(n.xr, nodes[c].xr);
             n.yl = std::min(n.yl, nodes[c].yl); n.yr = std::max(n.yr, nodes[c].yr);
         }
@@ -49,13 +73,20 @@ private:
         auto& n = nodes[v];
         if(n.active) n.value = a * n.value + b;
         n.sum = a * n.sum + b * T(n.count);
-        n.multiplier = a * n.multiplier; n.addend = a * n.addend + b;
+        if(n.has_action){
+            n.multiplier = a * n.multiplier;
+            n.addend = a * n.addend + b;
+        }else{
+            n.multiplier = a;
+            n.addend = b;
+            n.has_action = true;
+        }
     }
     void push(int v){
         auto& n = nodes[v];
-        if(n.multiplier == T{1} && n.addend == T{}) return;
+        if(!n.has_action) return;
         apply(n.left, n.multiplier, n.addend); apply(n.right, n.multiplier, n.addend);
-        n.multiplier = T{1}; n.addend = T{};
+        n.has_action = false;
     }
     static bool outside(const Node& n, coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u){
         return n.xr < l || r <= n.xl || n.yr < d || u <= n.yl;
@@ -80,37 +111,49 @@ private:
     void check_rectangle(coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u) const{
         if(l > r || d > u) throw std::invalid_argument("indexed rectangle bounds");
     }
+    int node_index(int id) const{
+        if(id < 0 || id >= size()) throw std::out_of_range("indexed rectangle point");
+        return node_by_id[id];
+    }
+    void set_point(int vertex, const T& value, bool active){
+        // 中央で分割するため、根までの頂点数は整数のビット幅以下。
+        std::array<int, std::numeric_limits<int>::digits> path;
+        int length = 0;
+        for(int v = vertex; v != -1; v = nodes[v].parent) path[length++] = v;
+        for(int i = length; i > 0; --i) push(path[i - 1]);
+        nodes[vertex].active = active;
+        nodes[vertex].value = value;
+        for(int i = 0; i < length; ++i) pull(path[i]);
+    }
 public:
-    explicit OfflineIndexedRectangleAffineSum(const std::vector<std::pair<coordinate_type, coordinate_type>>& coordinates): nodes(coordinates.size()){
-        std::vector<int> ids(nodes.size()); std::iota(ids.begin(), ids.end(), 0);
-        for(int i = 0; i < static_cast<int>(nodes.size()); ++i){ nodes[i].x = coordinates[i].first; nodes[i].y = coordinates[i].second; }
-        root = build(ids, 0, static_cast<int>(ids.size()), 0);
+    explicit OfflineIndexedRectangleAffineSum(const std::vector<std::pair<coordinate_type, coordinate_type>>& coordinates){
+        const int count = cpplib_detail::checked_int_size(coordinates.size());
+        nodes.reserve(count);
+        node_by_id.resize(count);
+        std::vector<int> ids(count);
+        std::iota(ids.begin(), ids.end(), 0);
+        root = build(coordinates, ids, 0, count, false, -1);
     }
     int size() const{ return static_cast<int>(nodes.size()); }
     // Activate a registered point, or replace an already active point's weight.
     void point_set(int id, const T& value){
-        if(id < 0 || id >= size()) throw std::out_of_range("indexed rectangle point");
-        std::vector<int> path;
-        for(int v = id; v != -1; v = nodes[v].parent) path.push_back(v);
-        for(auto i = path.rbegin(); i != path.rend(); ++i) push(*i);
-        nodes[id].active = true; nodes[id].value = value;
-        for(int v: path) pull(v);
+        set_point(node_index(id), value, true);
     }
     bool point_erase(int id){
-        if(id < 0 || id >= size()) throw std::out_of_range("indexed rectangle point");
-        if(!nodes[id].active) return false;
-        std::vector<int> path;
-        for(int v = id; v != -1; v = nodes[v].parent) path.push_back(v);
-        for(auto i = path.rbegin(); i != path.rend(); ++i) push(*i);
-        nodes[id].active = false; nodes[id].value = T{};
-        for(int v: path) pull(v);
+        const int v = node_index(id);
+        if(!nodes[v].active) return false;
+        set_point(v, T{}, false);
         return true;
     }
     void rectangle_affine(coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u, const T& a, const T& b){
-        check_rectangle(l, d, r, u); affine(root, l, d, r, u, a, b);
+        check_rectangle(l, d, r, u);
+        if(l == r || d == u) return;
+        affine(root, l, d, r, u, a, b);
     }
     T rectangle_sum(coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u){
-        check_rectangle(l, d, r, u); return sum(root, l, d, r, u);
+        check_rectangle(l, d, r, u);
+        if(l == r || d == u) return T{};
+        return sum(root, l, d, r, u);
     }
 };
 

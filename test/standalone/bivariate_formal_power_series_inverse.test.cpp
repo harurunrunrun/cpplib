@@ -1,5 +1,6 @@
 // competitive-verifier: STANDALONE
 
+#include <cassert>
 #include <iostream>
 #include <vector>
 
@@ -8,6 +9,10 @@
 int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
+
+    const std::vector<std::vector<Modint<9>>> composite_series{{1, 1}};
+    const std::vector<std::vector<Modint<9>>> composite_inverse{{1, 8}};
+    assert(bivariate_formal_power_series_inverse(composite_series) == composite_inverse);
 
     using Mint = Modint<998244353>;
     int case_count;
