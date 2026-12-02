@@ -21,9 +21,10 @@ Sequence longest_common_subsequence(const Sequence& a, const Sequence& b)
 - `longest_common_subsequence_length_bytes`: バイト列 `a`, `b` の LCS
   の長さをビット並列 DP で返す。埋め込みの NUL を含む `0x00` から
   `0xFF` までの全バイト値を区別する。
-- `longest_common_subsequence_length`: `operator==` で比較できる任意の
-  ランダムアクセス列について、LCS の長さを通常の DP で返す。
-- `longest_common_subsequence`: 通常の DP 表から LCS を 1 つ復元して返す。
+- `longest_common_subsequence_length` は `operator==` で比較できるランダムアクセス列の LCS の長さを返す。
+  一定以上の大きさの `std::string` と `std::string_view` にはビット並列 DP を使う。
+- `longest_common_subsequence` は DP 表から LCS を 1 つ復元して返す。
+  一定以上の大きさの `std::string` では、各 DP 行をビット集合で保持する。
   LCS が複数ある場合、どれを返すかは規定しない。
 
 ## 時間計算量・空間計算量
@@ -35,11 +36,14 @@ $N=\lvert a\rvert$、$M=\lvert b\rvert$、$S=\min(N,M)$、$T=\max(N,M)$、復元
 | --- | --- | --- |
 | `longest_common_subsequence_length_bytes(a, b)` | $O(T\lceil S/64\rceil+S)$ | $O(256\lceil S/64\rceil)$ |
 | `longest_common_subsequence_length(a, b)` | $O(NM)$ | $O(M)$ |
+| 同上（ビット並列 DP） | $O(T\lceil S/64\rceil+S)$ | $O(256\lceil S/64\rceil)$ |
 | `longest_common_subsequence(a, b)` | $O(NM+L)$ | $O(NM+L)$ |
+| 同上（ビット並列 DP） | $O((N+256)\lceil M/64\rceil+N+M+L)$ | $O((N+256)\lceil M/64\rceil+L)$ |
 
 バイト版は短い方の列について、各バイト値の出現位置を 256 個のビット集合にする。
 長い方の列の各バイトを処理するたびに、DP 行の差分を表すビット集合をワード単位の論理演算と減算で
-更新する。復元版は DP 表を作った後、$L$ 要素の結果の列を構築する。
+更新する。ビット並列 DP で復元するときは、各行のビット集合の累積個数から
+DP 表の値を読み取り、結果の列を構築する。
 
 ## 注意点
 
