@@ -29,6 +29,37 @@ void check_narrow_bit_width(){
     assert(fixed.range_sum(2, 4, 8u) == 1100);
 }
 
+void check_common_prefix(){
+    const std::vector<long long> weights = {1, 10, 100, 1000, 10000};
+    const std::vector<std::int16_t> values = {-63, -64, -63, -62, -64};
+    WeightedWaveletMatrix<std::int16_t, long long, 128> fixed(values, weights);
+    assert(fixed.rank(-64, 1, 5) == 2);
+    assert(fixed.rank(-60, 0, 5) == 0);
+    assert(fixed.kth_smallest(0, 5, 2) == -63);
+    assert(fixed.kth_largest(0, 5, 0) == -62);
+    assert(fixed.range_sum(0, 5, -65) == 0);
+    assert(fixed.range_sum(0, 5, -63) == 10010);
+    assert(fixed.range_sum(1, 5, -60) == 11110);
+    assert(fixed.sum_k_smallest(0, 5, 3) == 10011);
+    assert(fixed.sum_k_largest(0, 5, 2) == 1100);
+
+    WeightedWaveletMatrix<int, long long> equal(std::vector<int>(5, -63), weights);
+    assert(equal.access(2) == -63);
+    assert(equal.rank(-63, 1, 5) == 4);
+    assert(equal.range_freq(1, 5, -62) == 4);
+    assert(equal.range_sum(0, 5, -63) == 0);
+    assert(equal.range_sum(1, 5, -62) == 11110);
+    assert(equal.sum_k_smallest(1, 5, 2) == 110);
+    assert(equal.sum_k_largest(1, 5, 2) == 11000);
+
+    WeightedWaveletMatrix<unsigned, int, 0, 1> empty(
+        std::vector<unsigned>{}, std::vector<int>{}
+    );
+    assert(empty.rank(0, 0, 0) == 0);
+    assert(empty.range_sum(0, 0, 1) == 0);
+    assert(empty.sum_k_smallest(0, 0, 0) == 0);
+}
+
 int main(){
     int input_n, q;
     if(std::cin >> input_n >> q){
@@ -89,6 +120,7 @@ int main(){
     }
 
     check_narrow_bit_width();
+    check_common_prefix();
     constexpr int n = 151;
     std::mt19937 rng(314159);
     std::vector<int> values(n);
