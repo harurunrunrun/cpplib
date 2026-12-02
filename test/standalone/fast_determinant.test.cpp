@@ -9,11 +9,17 @@
 #include "../../src/algorithm/graph/spanning_tree/matrix_tree_theorem.hpp"
 #include "../../src/algorithm/graph/spanning_tree/rooted_spanning_forest_count.hpp"
 #include "../../src/algorithm/math/linear_algebra/elimination/fast_determinant.hpp"
+#include "../../src/algorithm/math/linear_algebra/elimination/sparse_determinant.hpp"
 #include "../../src/structure/modint/fast_modint.hpp"
 
 using Mint = FastModint998244353;
 
 void self_test(){
+    const std::vector<SparseMatrixEntry<Modint<2>>> sparse_identity{
+        {0, 0, 1}, {1, 1, 1}
+    };
+    assert(sparse_determinant(2, sparse_identity, 17) == Modint<2>(1));
+
     // On two vertices: either both are roots, or the edge connects them
     // and exactly one endpoint is chosen as root: ab + w(a + b).
     struct ForestCase{
