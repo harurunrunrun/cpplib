@@ -144,7 +144,9 @@ $\lfloor N/i\rfloor$ の相異なる $O(\sqrt N)$ 個の値だけを保持し、
 | `limit` / `quotient_table_size` | $O(1)$ | $O(1)$ |
 | `quotient_values` | $O(\sqrt n)$ | $O(\sqrt n)$ |
 | `prime_prefix_components` | $O(n^{3/4}/\log n)$ | $O(\sqrt n)$ |
-| `sum` | $O(n^{3/4}/\log n)$ | 再帰スタック $O(\log n)$、入力表 $O(\sqrt n)$ |
+| `sum` | $O(n^{3/4}/\log n)$ | 素数ごとの作業表 $O(\sqrt n/\log n)$、再帰スタック $O(\log n)$、入力表 $O(\sqrt n)$ |
+
+再帰の末端では、素数ごとの区切りを再利用し、64 ビットに収まる範囲で剰余計算をまとめる。一次式の素数冪重みは小さい指数の値を前計算する。
 | `sum_of_multiplicative_function_large` | $O(n^{3/4}/\log n)$ | $O(\sqrt n)$ |
 
 ## 注意点

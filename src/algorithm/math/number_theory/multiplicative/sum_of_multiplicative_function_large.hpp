@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -104,13 +106,54 @@ private:
 
     template<class PrimePowerFunction>
     class Runner{
+        static constexpr bool linear_function = std::is_same_v<
+            PrimePowerFunction, LinearPrimePowerMultiplicativeFunction<MOD>
+        >;
+        struct PrimeData{
+            mint prefix_before, first_power, second_power;
+        };
         const LargeMultiplicativeFunctionSummatory& owner_;
         const std::vector<mint>& prime_prefix_;
         PrimePowerFunction function_;
         mint answer_;
+        std::vector<PrimeData> prime_data_;
 
-        mint prime_power(std::uint64_t prime, std::uint32_t exponent){
+        mint prime_power(std::size_t index, std::uint32_t exponent){
+            if constexpr(linear_function){
+                if(exponent == 1) return prime_data_[index].first_power;
+                if(exponent == 2) return prime_data_[index].second_power;
+            }
+            const std::uint64_t prime = owner_.primes_[index];
             return function_(prime, exponent);
+        }
+
+        template<class Word>
+        mint leaf_sum(std::size_t first, Word limit, std::uint64_t product){
+            constexpr auto block_size = []{
+                if constexpr(MOD == 1) return std::uint64_t{256};
+                else{
+                    constexpr std::uint64_t maximum = MOD - 1;
+                    return std::min<std::uint64_t>(256,
+                        (std::numeric_limits<std::uint64_t>::max() - maximum) / (maximum * (maximum + 1)));
+                }
+            }();
+            std::uint64_t accumulator = 0, count = 0;
+            for(std::size_t next = first; next < owner_.primes_.size(); ++next){
+                const auto p = owner_.primes_[next];
+                if(static_cast<std::uint64_t>(p) * p > limit) break;
+                const auto index = owner_.quotient_index(limit / p, product * p);
+                const auto second = prime_power(next, 2);
+                const auto first_power = prime_power(next, 1);
+                const auto difference = prime_prefix_[index] - prime_data_[next].prefix_before;
+                // 各項は (MOD-1)*MOD 以下。安全な項数ずつ加えて剰余を取る。
+                accumulator += second.val()
+                    + static_cast<std::uint64_t>(first_power.val()) * difference.val();
+                if(++count == block_size){
+                    accumulator %= MOD;
+                    count = 0;
+                }
+            }
+            return mint::raw(static_cast<int>(accumulator % MOD));
         }
 
         void dfs(
@@ -120,7 +163,7 @@ private:
             mint current
         ){
             const std::uint64_t prime = owner_.primes_[prime_index];
-            answer_ += current * prime_power(prime, exponent + 1);
+            answer_ += current * prime_power(prime_index, exponent + 1);
 
             const std::uint64_t limit = owner_.n_ / product;
             const std::uint64_t prime_square = prime * prime;
@@ -133,10 +176,10 @@ private:
                 );
             }
 
-            current *= prime_power(prime, exponent);
+            current *= prime_power(prime_index, exponent);
             answer_ += current * (
                 prime_prefix_[owner_.quotient_index(limit, product)] -
-                prime_prefix_[owner_.table_size_ - prime]
+                prime_data_[prime_index].prefix_before
             );
 
             std::size_t next = prime_index + 1;
@@ -147,17 +190,11 @@ private:
                     next_prime * next_prime * next_prime > limit) break;
                 dfs(next, 1, product * next_prime, current);
             }
-            for(; next < owner_.primes_.size(); ++next){
-                const std::uint64_t next_prime = owner_.primes_[next];
-                if(next_prime * next_prime > limit) break;
-                const std::size_t index = owner_.quotient_index(
-                    limit / next_prime, product * next_prime
-                );
-                mint contribution = prime_power(next_prime, 2);
-                contribution += prime_power(next_prime, 1) * (
-                    prime_prefix_[index] -
-                    prime_prefix_[owner_.table_size_ - next_prime]
-                );
+            if(next < owner_.primes_.size()
+                && static_cast<std::uint64_t>(owner_.primes_[next]) * owner_.primes_[next] <= limit){
+                const mint contribution = limit <= std::numeric_limits<std::uint32_t>::max()
+                    ? leaf_sum(next, static_cast<std::uint32_t>(limit), product)
+                    : leaf_sum(next, limit, product);
                 answer_ += current * contribution;
             }
         }
@@ -171,7 +208,17 @@ private:
             owner_(owner),
             prime_prefix_(prime_prefix),
             function_(std::move(function))
-        {}
+        {
+            prime_data_.reserve(owner_.primes_.size());
+            for(auto prime: owner_.primes_){
+                PrimeData data{prime_prefix_[owner_.table_size_ - prime], {}, {}};
+                if constexpr(linear_function){
+                    data.first_power = function_(prime, 1);
+                    data.second_power = function_(prime, 2);
+                }
+                prime_data_.push_back(data);
+            }
+        }
 
         mint run(){
             if(owner_.n_ == 0) return mint(0);
