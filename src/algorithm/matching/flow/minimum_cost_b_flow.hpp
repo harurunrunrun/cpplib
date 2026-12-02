@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
-#include <queue>
 #include <stdexcept>
 #include <vector>
 
@@ -40,6 +39,17 @@ struct MinimumCostBFlow{
     std::vector<MinimumCostBFlowEdge> edges;
     std::vector<long long> balance;
 
+private:
+    void check_edge(int from, int to, long long lower, long long upper, const char* error) const{
+        if(from < 0 || vertex_count <= from
+            || to < 0 || vertex_count <= to
+            || upper < lower
+            || static_cast<Wide>(upper) - lower > std::numeric_limits<long long>::max())[[unlikely]]{
+            throw std::runtime_error(error);
+        }
+    }
+
+public:
     explicit MinimumCostBFlow(int vertex_count_)
         : vertex_count(vertex_count_ < 0
             ? throw std::runtime_error(
@@ -56,15 +66,8 @@ struct MinimumCostBFlow{
         long long upper,
         long long cost
     ){
-        if(from < 0 || vertex_count <= from
-            || to < 0 || vertex_count <= to
-            || upper < lower
-            || static_cast<Wide>(upper) - lower > std::numeric_limits<long long>::max())[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: invalid edge "
-                "(MinimumCostBFlow::add_edge)."
-            );
-        }
+        check_edge(from, to, lower, upper,
+            "library assertion fault: invalid edge (MinimumCostBFlow::add_edge).");
         edges.push_back({from, to, lower, upper, cost});
         return static_cast<int>(edges.size()) - 1;
     }
@@ -139,26 +142,31 @@ struct MinimumCostBFlow{
         }
         const int super_source = vertex_count;
         const int super_sink = vertex_count + 1;
-        Dinic<long long> feasibility(vertex_count + 2);
-        std::vector<Wide> current_balance(
-            static_cast<std::size_t>(vertex_count), 0
-        );
-        std::vector<int> feasibility_edge;
-        feasibility_edge.reserve(edges.size());
-        for(const auto& edge: edges){
-            feasibility_edge.push_back(feasibility.add_edge(
-                edge.from, edge.to, edge.upper - edge.lower
-            ));
-            current_balance[static_cast<std::size_t>(edge.from)] -=
-                edge.lower;
-            current_balance[static_cast<std::size_t>(edge.to)] +=
-                edge.lower;
+        MinimumCostBFlowResult result;
+        result.flow.resize(edges.size());
+        std::vector<Wide> remaining(balance.begin(), balance.end());
+        std::vector<std::size_t> variable_edges;
+        variable_edges.reserve(edges.size());
+        Wide maximum_cost = 0;
+        for(std::size_t index = 0; index < edges.size(); ++index){
+            const auto& edge = edges[index];
+            check_edge(edge.from, edge.to, edge.lower, edge.upper,
+                "library assertion fault: invalid edge (MinimumCostBFlow::solve).");
+            result.flow[index] = edge.lower;
+            // 自己ループの流量は他の辺の実行可能性に影響しない。
+            if(edge.from == edge.to){
+                if(edge.cost < 0) result.flow[index] = edge.upper;
+                continue;
+            }
+            remaining[edge.from] += edge.lower;
+            remaining[edge.to] -= edge.lower;
+            if(edge.lower == edge.upper) continue;
+            variable_edges.push_back(index);
+            const Wide cost = edge.cost;
+            maximum_cost = std::max(maximum_cost, cost < 0 ? -cost : cost);
         }
         Wide required_wide = 0;
-        for(int vertex = 0; vertex < vertex_count; ++vertex){
-            const Wide delta =
-                static_cast<Wide>(balance[static_cast<std::size_t>(vertex)])
-                - current_balance[static_cast<std::size_t>(vertex)];
+        for(Wide delta: remaining){
             if(delta > 0){
                 if(delta > std::numeric_limits<long long>::max())
                     [[unlikely]]{
@@ -167,9 +175,6 @@ struct MinimumCostBFlow{
                         "(MinimumCostBFlow::solve)"
                     );
                 }
-                feasibility.add_edge(
-                    vertex, super_sink, static_cast<long long>(delta)
-                );
                 required_wide += delta;
             }else if(delta < 0){
                 if(-delta > std::numeric_limits<long long>::max())
@@ -179,9 +184,6 @@ struct MinimumCostBFlow{
                         "(MinimumCostBFlow::solve)"
                     );
                 }
-                feasibility.add_edge(
-                    super_source, vertex, static_cast<long long>(-delta)
-                );
             }
         }
         if(required_wide > std::numeric_limits<long long>::max())
@@ -192,51 +194,59 @@ struct MinimumCostBFlow{
             );
         }
         const long long required = static_cast<long long>(required_wide);
-        if(feasibility.max_flow(
-            super_source, super_sink, required
-        ) != required){
-            return std::nullopt;
+        if(required != 0){
+            Dinic<long long> feasibility(vertex_count + 2);
+            feasibility.edges.reserve(variable_edges.size() * 2);
+            for(std::size_t index: variable_edges){
+                const auto& edge = edges[index];
+                feasibility.add_edge(edge.from, edge.to, edge.upper - edge.lower);
+            }
+            for(int vertex = 0; vertex < vertex_count; ++vertex){
+                const auto delta = static_cast<long long>(remaining[vertex]);
+                if(delta > 0) feasibility.add_edge(vertex, super_sink, delta);
+                if(delta < 0) feasibility.add_edge(super_source, vertex, -delta);
+            }
+            if(feasibility.max_flow(super_source, super_sink, required) != required){
+                return std::nullopt;
+            }
+            for(std::size_t local = 0; local < variable_edges.size(); ++local){
+                result.flow[variable_edges[local]] += feasibility.edges[local * 2].flow;
+            }
         }
-
-        MinimumCostBFlowResult result;
-        result.flow.resize(edges.size());
+        if(maximum_cost != 0) minimize_cost(result.flow, variable_edges, maximum_cost);
+        result.cost = 0;
         for(std::size_t index = 0; index < edges.size(); ++index){
-            result.flow[index] = edges[index].lower
-                + feasibility.edges[static_cast<std::size_t>(
-                    feasibility_edge[index]
-                )].flow;
+            result.cost += static_cast<Wide>(result.flow[index]) * edges[index].cost;
         }
+        return result;
+    }
 
+private:
+    void minimize_cost(
+        std::vector<long long>& flow,
+        const std::vector<std::size_t>& variable_edges,
+        Wide maximum_cost
+    ) const{
+        struct Arc{
+            Wide scaled_cost;
+            long long capacity;
+            int from;
+            int to;
+        };
         const Wide scale = static_cast<Wide>(vertex_count) + 1;
-        std::vector<ResidualEdge> residual_edges;
-        residual_edges.reserve(edges.size() * 2);
+        std::vector<Arc> residual_edges;
+        residual_edges.reserve(variable_edges.size() * 2);
         std::vector<std::vector<int>> graph(
             static_cast<std::size_t>(vertex_count)
         );
-        auto add_residual_pair = [&](std::size_t original){
+        for(std::size_t original: variable_edges){
             const auto& edge = edges[original];
             const int id = static_cast<int>(residual_edges.size());
+            const Wide cost = static_cast<Wide>(edge.cost) * scale;
             graph[static_cast<std::size_t>(edge.from)].push_back(id);
-            residual_edges.push_back({
-                edge.from,
-                edge.to,
-                edge.upper - result.flow[original],
-                static_cast<Wide>(edge.cost) * scale,
-                static_cast<int>(original),
-                1
-            });
+            residual_edges.push_back({cost, edge.upper - flow[original], edge.from, edge.to});
             graph[static_cast<std::size_t>(edge.to)].push_back(id ^ 1);
-            residual_edges.push_back({
-                edge.to,
-                edge.from,
-                result.flow[original] - edge.lower,
-                -static_cast<Wide>(edge.cost) * scale,
-                static_cast<int>(original),
-                -1
-            });
-        };
-        for(std::size_t index = 0; index < edges.size(); ++index){
-            add_residual_pair(index);
+            residual_edges.push_back({-cost, flow[original] - edge.lower, edge.to, edge.from});
         }
         auto push = [&](int edge_id, long long amount){
             auto& edge = residual_edges[static_cast<std::size_t>(edge_id)];
@@ -244,20 +254,11 @@ struct MinimumCostBFlow{
                 residual_edges[static_cast<std::size_t>(edge_id ^ 1)];
             edge.capacity -= amount;
             reverse.capacity += amount;
-            result.flow[static_cast<std::size_t>(edge.original_edge)]
-                += static_cast<long long>(edge.direction) * amount;
         };
 
-        Wide maximum_scaled_cost = 0;
-        for(const auto& edge: residual_edges){
-            maximum_scaled_cost = std::max(
-                maximum_scaled_cost,
-                edge.scaled_cost < 0
-                    ? -edge.scaled_cost : edge.scaled_cost
-            );
-        }
+        const Wide maximum_scaled_cost = maximum_cost * scale;
         Wide epsilon = 1;
-        while(epsilon < maximum_scaled_cost) epsilon <<= 1;
+        while(epsilon < maximum_scaled_cost) epsilon <<= 2;
         std::vector<Wide> potential(
             static_cast<std::size_t>(vertex_count), 0
         );
@@ -267,17 +268,18 @@ struct MinimumCostBFlow{
         std::vector<std::size_t> pointer(
             static_cast<std::size_t>(vertex_count), 0
         );
-        std::vector<unsigned char> queued(
-            static_cast<std::size_t>(vertex_count), 0
-        );
-        auto reduced_cost = [&](const ResidualEdge& edge){
+        std::vector<int> active(static_cast<std::size_t>(vertex_count) + 1);
+        const auto advance = [&](std::size_t index){
+            return ++index == active.size() ? std::size_t(0) : index;
+        };
+        auto reduced_cost = [&](const Arc& edge){
             return edge.scaled_cost
                 + potential[static_cast<std::size_t>(edge.from)]
                 - potential[static_cast<std::size_t>(edge.to)];
         };
 
         while(true){
-            std::fill(excess.begin(), excess.end(), Wide(0));
+            // 放電の後は超過流量がすべて 0 に戻る。
             for(int edge_id = 0;
                 edge_id < static_cast<int>(residual_edges.size());
                 ++edge_id){
@@ -290,18 +292,19 @@ struct MinimumCostBFlow{
                 push(edge_id, amount);
             }
             std::fill(pointer.begin(), pointer.end(), 0);
-            std::fill(queued.begin(), queued.end(), 0);
-            std::queue<int> active;
+            std::size_t head = 0, tail = 0;
+            const auto enqueue = [&](int vertex){
+                active[tail] = vertex;
+                tail = advance(tail);
+            };
             for(int vertex = 0; vertex < vertex_count; ++vertex){
                 if(excess[static_cast<std::size_t>(vertex)] > 0){
-                    active.push(vertex);
-                    queued[static_cast<std::size_t>(vertex)] = 1;
+                    enqueue(vertex);
                 }
             }
-            while(!active.empty()){
-                const int vertex = active.front();
-                active.pop();
-                queued[static_cast<std::size_t>(vertex)] = 0;
+            while(head != tail){
+                const int vertex = active[head];
+                head = advance(head);
                 auto& adjacent = graph[static_cast<std::size_t>(vertex)];
                 while(excess[static_cast<std::size_t>(vertex)] > 0){
                     auto& edge_pointer =
@@ -354,23 +357,18 @@ struct MinimumCostBFlow{
                     excess[static_cast<std::size_t>(vertex)] -= amount;
                     excess[static_cast<std::size_t>(to)] += amount;
                     push(edge_id, amount);
-                    if(activate
-                        && queued[static_cast<std::size_t>(to)] == 0){
-                        active.push(to);
-                        queued[static_cast<std::size_t>(to)] = 1;
-                    }
+                    // キュー待ちの頂点の超過流量は正のままなので二重に追加されない。
+                    if(activate) enqueue(to);
                 }
             }
             if(epsilon == 1) break;
-            epsilon >>= 1;
+            epsilon >>= 2;
         }
 
-        result.cost = 0;
-        for(std::size_t index = 0; index < edges.size(); ++index){
-            result.cost += static_cast<Wide>(result.flow[index])
-                * edges[index].cost;
+        for(std::size_t local = 0; local < variable_edges.size(); ++local){
+            const auto index = variable_edges[local];
+            flow[index] = edges[index].upper - residual_edges[2 * local].capacity;
         }
-        return result;
     }
 };
 

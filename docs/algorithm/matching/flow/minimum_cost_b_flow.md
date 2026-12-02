@@ -32,6 +32,8 @@ optional<MinimumCostBFlowResult> result = solver.solve();
 
 実行可能なら入力順の流量 `flow` と `__int128` 型の総コスト `cost` を返し、実行不可能なら `nullopt` を返す。
 
+流量が固定された辺と自己ループは残余グラフから除く。初期流量で需給を満たす場合は実行可能化の最大流を、残る辺のコストがすべて 0 の場合はコストの最適化を省略する。
+
 `solver.dual_potentials(result->flow)` は、残余辺の被約コストを非負にする双対ポテンシャルを `vector<__int128>` で返す。流量列の長さが辺数と異なる場合や、流量が区間外の場合は `invalid_argument` を、最適でないフローのため残余グラフに負閉路が存在する場合は `domain_error` を送出する。このメソッドは時間 $O(VE)$、空間 $O(V)$ である。
 
 ## 時間計算量
