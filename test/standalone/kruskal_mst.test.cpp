@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <tuple>
 #include <vector>
@@ -50,6 +51,17 @@ void self_test(){
         assert(res.connected);
         assert(res.cost == 6);
         assert(res.edge_ids.size() == 3);
+    }
+    {
+        std::vector<KruskalEdge<long long>> edges(4096, {0, 0, 0});
+        edges[0].cost = std::numeric_limits<long long>::max();
+        edges[1].cost = std::numeric_limits<long long>::min();
+        edges.push_back({0, 1, -5});
+        edges.push_back({1, 2, -5});
+        edges.push_back({0, 2, -5});
+        const auto result = kruskal_mst(4, edges);
+        assert(!result.connected && result.cost == -10);
+        assert((result.edge_ids == std::vector<int>{4096, 4097}));
     }
     std::mt19937 rng(20260815);
     for(int n = 0; n <= 8; n++){
