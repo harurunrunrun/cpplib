@@ -223,7 +223,8 @@ bool verify(const std::string& text){
         }
     }
     if(factorization.factor_count
-        != minimum[static_cast<std::size_t>(size)]){
+        != minimum[static_cast<std::size_t>(size)]
+        || factorization.factors.size() != static_cast<std::size_t>(factorization.factor_count)){
         return false;
     }
     position = 0;

@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,114 +18,94 @@ struct PalindromicFactorizationResult{
 inline PalindromicFactorizationResult palindromic_factorization(
     const std::string& text
 ){
+    if(text.empty()) return {};
+    if(text.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() - 2)){
+        throw std::length_error("palindrome text exceeds int index range");
+    }
     struct Node{
-        std::array<int, 256> next;
         int link = 0;
         int length = 0;
         int difference = 0;
         int series_link = 0;
-
-        Node(){
-            next.fill(-1);
-        }
+        int series_previous = 0;
+        int first_child = 0;
+        int next_sibling = 0;
+        unsigned char symbol = 0;
     };
+    // 根だけは分岐数が多いため直接引き、他の頂点では実在する辺だけを持つ。
+    std::array<std::array<int, 256>, 2> root_next{};
     std::vector<Node> nodes(2);
     nodes[0].length = -1;
-    nodes[0].link = 0;
-    nodes[1].length = 0;
-    nodes[1].link = 0;
+    if(text.size() <= 2 || std::equal(text.begin() + 2, text.end(), text.begin())){
+        nodes.reserve(text.size() + 2);
+    }
+    const auto transition = [&](int node, unsigned char symbol){
+        if(node < 2) return root_next[node][symbol];
+        for(int child = nodes[node].first_child; child != 0; child = nodes[child].next_sibling){
+            if(nodes[child].symbol == symbol) return child;
+        }
+        return 0;
+    };
+    const auto suffix_candidate = [&](int node, int position, char symbol){
+        while(true){
+            const int left = position - 1 - nodes[node].length;
+            if(left >= 0 && text[left] == symbol) return node;
+            node = nodes[node].link;
+        }
+    };
     int last = 1;
     const int size = static_cast<int>(text.size());
-    const int infinity = std::numeric_limits<int>::max() / 4;
-    std::vector<int> minimum(static_cast<std::size_t>(size + 1), infinity);
-    std::vector<int> previous(static_cast<std::size_t>(size + 1), -1);
-    std::vector<int> series_value(2, infinity);
-    std::vector<int> series_length(2, 0);
-    minimum[0] = 0;
+    std::vector<int> minimum(static_cast<std::size_t>(size) + 1);
+    std::vector<int> previous(static_cast<std::size_t>(size) + 1);
     for(int position = 0; position < size; ++position){
-        const unsigned char symbol =
-            static_cast<unsigned char>(text[static_cast<std::size_t>(position)]);
-        int cursor = last;
-        while(position - 1 - nodes[static_cast<std::size_t>(cursor)].length < 0
-            || text[static_cast<std::size_t>(
-                position - 1
-                - nodes[static_cast<std::size_t>(cursor)].length
-            )] != static_cast<char>(symbol)){
-            cursor = nodes[static_cast<std::size_t>(cursor)].link;
-        }
-        int next = nodes[static_cast<std::size_t>(cursor)]
-            .next[static_cast<std::size_t>(symbol)];
-        if(next == -1){
+        const char character = text[position];
+        const auto symbol = static_cast<unsigned char>(character);
+        const int cursor = suffix_candidate(last, position, character);
+        int next = transition(cursor, symbol);
+        if(next == 0){
             next = static_cast<int>(nodes.size());
-            nodes.emplace_back();
-            series_value.push_back(infinity);
-            series_length.push_back(0);
-            nodes[static_cast<std::size_t>(next)].length =
-                nodes[static_cast<std::size_t>(cursor)].length + 2;
-            nodes[static_cast<std::size_t>(cursor)]
-                .next[static_cast<std::size_t>(symbol)] = next;
-            if(nodes[static_cast<std::size_t>(next)].length == 1){
-                nodes[static_cast<std::size_t>(next)].link = 1;
+            Node& created = nodes.emplace_back();
+            created.length = nodes[cursor].length + 2;
+            created.link = created.length == 1 ? 1 : transition(
+                suffix_candidate(nodes[cursor].link, position, character), symbol
+            );
+            const Node& suffix = nodes[created.link];
+            created.difference = created.length - suffix.length;
+            created.series_link = created.difference == suffix.difference
+                ? suffix.series_link : created.link;
+            if(cursor < 2){
+                root_next[cursor][symbol] = next;
             }else{
-                int suffix = nodes[static_cast<std::size_t>(cursor)].link;
-                while(position - 1
-                        - nodes[static_cast<std::size_t>(suffix)].length < 0
-                    || text[static_cast<std::size_t>(
-                        position - 1
-                        - nodes[static_cast<std::size_t>(suffix)].length
-                    )] != static_cast<char>(symbol)){
-                    suffix = nodes[static_cast<std::size_t>(suffix)].link;
-                }
-                nodes[static_cast<std::size_t>(next)].link =
-                    nodes[static_cast<std::size_t>(suffix)]
-                        .next[static_cast<std::size_t>(symbol)];
+                created.symbol = symbol;
+                created.next_sibling = nodes[cursor].first_child;
+                nodes[cursor].first_child = next;
             }
-            Node& created = nodes[static_cast<std::size_t>(next)];
-            created.difference = created.length
-                - nodes[static_cast<std::size_t>(created.link)].length;
-            created.series_link =
-                created.difference
-                    == nodes[static_cast<std::size_t>(created.link)].difference
-                ? nodes[static_cast<std::size_t>(created.link)].series_link
-                : created.link;
         }
         last = next;
         const int prefix_length = position + 1;
-        for(int node = last; nodes[static_cast<std::size_t>(node)].length > 0;
-            node = nodes[static_cast<std::size_t>(node)].series_link){
-            const Node& current = nodes[static_cast<std::size_t>(node)];
-            const int base_length =
-                nodes[static_cast<std::size_t>(current.series_link)].length
-                + current.difference;
-            series_value[static_cast<std::size_t>(node)] =
-                minimum[static_cast<std::size_t>(
-                    prefix_length - base_length
-                )];
-            series_length[static_cast<std::size_t>(node)] = base_length;
-            const int suffix = current.link;
-            if(current.difference
-                == nodes[static_cast<std::size_t>(suffix)].difference
-                && series_value[static_cast<std::size_t>(suffix)]
-                    < series_value[static_cast<std::size_t>(node)]){
-                series_value[static_cast<std::size_t>(node)] =
-                    series_value[static_cast<std::size_t>(suffix)];
-                series_length[static_cast<std::size_t>(node)] =
-                    series_length[static_cast<std::size_t>(suffix)];
+        int prefix_minimum = prefix_length + 1;
+        for(int node = last; node >= 2; node = nodes[node].series_link){
+            auto& current = nodes[node];
+            const auto& suffix = nodes[current.link];
+            int best = prefix_length - nodes[current.series_link].length - current.difference;
+            if(current.difference == suffix.difference
+                && minimum[suffix.series_previous] < minimum[best]){
+                // 同じ系列の値を再利用する際も、区切り位置は元の接頭辞にある。
+                best = suffix.series_previous;
             }
-            const int candidate =
-                series_value[static_cast<std::size_t>(node)] + 1;
-            if(candidate < minimum[static_cast<std::size_t>(prefix_length)]){
-                minimum[static_cast<std::size_t>(prefix_length)] = candidate;
-                previous[static_cast<std::size_t>(prefix_length)] =
-                    prefix_length
-                    - series_length[static_cast<std::size_t>(node)];
-            }
+            current.series_previous = best;
+            const int candidate = minimum[best] + 1;
+            if(candidate >= prefix_minimum) continue;
+            prefix_minimum = candidate;
+            previous[prefix_length] = best;
         }
+        minimum[prefix_length] = prefix_minimum;
     }
     PalindromicFactorizationResult result;
-    result.factor_count = minimum[static_cast<std::size_t>(size)];
+    result.factor_count = minimum[size];
+    result.factors.reserve(result.factor_count);
     for(int right = size; right > 0;){
-        const int left = previous[static_cast<std::size_t>(right)];
+        const int left = previous[right];
         result.factors.push_back({left, right});
         right = left;
     }
