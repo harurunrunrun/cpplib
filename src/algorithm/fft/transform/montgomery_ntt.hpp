@@ -13,20 +13,100 @@
 namespace montgomery_ntt_internal{
 
 template<int MOD>
-void transform(std::vector<Residue<MOD>>& values,bool inverse=false){
-    const std::size_t size=values.size();
+void validate_transform_size(std::size_t size){
     if(size==0 || !std::has_single_bit(size) || (MOD-1)%size!=0){
         throw std::invalid_argument("invalid Montgomery NTT length");
     }
+}
+
+template<int MOD>
+void transform(std::vector<Residue<MOD>>& values,bool inverse=false){
+    validate_transform_size<MOD>(values.size());
     convolution_internal::radix_four_transform<MOD>(values, inverse);
 }
 
 template<int MOD>
+void forward_bit_reversed(std::vector<Residue<MOD>>& values){
+    using Ring = Residue<MOD>;
+    const std::size_t size = values.size();
+    validate_transform_size<MOD>(size);
+    if(size <= 1) return;
+    const auto& roots = convolution_internal::transform_roots<MOD, Ring, false>();
+    const Ring imaginary = roots[2];
+    struct Twiddles{
+        Ring first;
+        Ring squared;
+        Ring imaginary;
+    };
+    constexpr std::size_t cache_limit = 4096;
+    std::vector<Twiddles> cache;
+    if(size >= 32) cache.reserve(std::min(size / 16, cache_limit));
+    for(std::size_t length = size; length >= 4; length /= 4){
+        const std::size_t quarter = length / 4;
+        const std::size_t half = length / 2;
+        const Ring root = roots[std::countr_zero(length)];
+        const bool cached = length < size && quarter > 1 && quarter <= cache_limit;
+        if(cached){
+            cache.clear();
+            Ring factor = root;
+            for(std::size_t j = 1; j < quarter; ++j){
+                cache.push_back({factor, factor * factor, factor * imaginary});
+                factor *= root;
+            }
+        }
+        for(std::size_t block = 0; block < size; block += length){
+            Ring* const group = values.data() + block;
+            const Ring a = group[0], b = group[quarter];
+            const Ring c = group[half], d = group[half + quarter];
+            const Ring ac_sum = a + c, bd_sum = b + d;
+            const Ring ac_difference = a - c, bd_difference = (b - d) * imaginary;
+            group[0] = ac_sum + bd_sum;
+            group[quarter] = ac_sum - bd_sum;
+            group[half] = ac_difference + bd_difference;
+            group[half + quarter] = ac_difference - bd_difference;
+
+            Ring factor = root;
+            for(std::size_t j = 1; j < quarter; ++j){
+                Twiddles weight;
+                if(cached){
+                    weight = cache[j - 1];
+                }else{
+                    weight = {factor, factor * factor, factor * imaginary};
+                    factor *= root;
+                }
+                const Ring a = group[j], b = group[quarter + j];
+                const Ring c = group[half + j], d = group[half + quarter + j];
+                const Ring ac_sum = a + c, bd_sum = b + d;
+                const Ring ac_difference = (a - c) * weight.first;
+                const Ring bd_difference = (b - d) * weight.imaginary;
+                group[j] = ac_sum + bd_sum;
+                group[quarter + j] = (ac_sum - bd_sum) * weight.squared;
+                group[half + j] = ac_difference + bd_difference;
+                group[half + quarter + j] = (ac_difference - bd_difference) * weight.squared;
+            }
+        }
+    }
+    if(std::countr_zero(size) % 2 != 0){
+        for(std::size_t block = 0; block < size; block += 2){
+            const Ring odd = values[block + 1];
+            values[block + 1] = values[block] - odd;
+            values[block] += odd;
+        }
+    }
+}
+
+template<int MOD>
+void inverse_bit_reversed(std::vector<Residue<MOD>>& values){
+    validate_transform_size<MOD>(values.size());
+    convolution_internal::radix_four_from_bit_reversed<MOD>(values, true);
+}
+
+template<int MOD>
 void convolve(std::vector<Residue<MOD>>& left, std::vector<Residue<MOD>>& right){
-    transform<MOD>(left);
-    if(&left != &right) transform<MOD>(right);
+    forward_bit_reversed<MOD>(left);
+    if(&left != &right) forward_bit_reversed<MOD>(right);
     for(std::size_t i = 0; i < left.size(); ++i) left[i] *= right[i];
-    transform<MOD>(left, true);
+    inverse_bit_reversed<MOD>(left);
 }
 
 } // namespace montgomery_ntt_internal

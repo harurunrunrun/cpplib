@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -28,7 +29,7 @@ std::vector<Modint<MOD>> overlap_add(
     const std::size_t block_size = transform_size - shorter.size() + 1;
     std::vector<Residue> kernel(transform_size), block(transform_size);
     for(std::size_t i = 0; i < shorter.size(); ++i) kernel[i] = Residue(shorter[i].val());
-    montgomery_ntt_internal::transform<MOD>(kernel);
+    montgomery_ntt_internal::forward_bit_reversed<MOD>(kernel);
     std::vector<Modint<MOD>> result(longer.size() + shorter.size() - 1);
     for(std::size_t offset = 0; offset < longer.size(); offset += block_size){
         const std::size_t length = std::min(block_size, longer.size() - offset);
@@ -41,9 +42,9 @@ std::vector<Modint<MOD>> overlap_add(
         }
         for(std::size_t i = 0; i < length; ++i) block[i] = Residue(longer[offset + i].val());
         std::fill(block.begin() + length, block.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(block);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(block);
         for(std::size_t i = 0; i < transform_size; ++i) block[i] *= kernel[i];
-        montgomery_ntt_internal::transform<MOD>(block, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(block);
         for(std::size_t i = 0; i < product_size; ++i){
             result[offset + i] += Modint<MOD>::raw(block[i].value());
         }
@@ -65,14 +66,20 @@ std::vector<Modint<MOD>> strided_convolution(
         for(std::size_t i = 0; i < input.size(); ++i){
             spectrum[i % Stride][i / Stride] = Residue(input[i].val());
         }
-        for(auto& group: spectrum) montgomery_ntt_internal::transform<MOD>(group);
+        for(auto& group: spectrum) montgomery_ntt_internal::forward_bit_reversed<MOD>(group);
         return spectrum;
     };
 
     Spectrum left = prepare(a);
     const auto combine = [&]<bool Square>(const Spectrum& right){
         const auto& roots = convolution_internal::transform_roots<MOD, Residue, false>();
-        const Residue root = roots[std::countr_zero(transform_size)];
+        const unsigned levels = std::countr_zero(transform_size);
+        std::array<Residue, std::numeric_limits<std::size_t>::digits> frequency_steps;
+        for(unsigned bit = 0; bit < levels; ++bit){
+            const Residue root = roots[bit + 1];
+            frequency_steps[bit] = root * root * root;
+        }
+        frequency_steps[levels] = Residue(1);
         Residue power(1);
         for(std::size_t i = 0; i < transform_size; ++i){
             std::array<Residue, Stride> first;
@@ -99,7 +106,9 @@ std::vector<Modint<MOD>> strided_convolution(
                     left[j][i] = j + 1 == Stride ? same : same + wrapped * power;
                 }
             }
-            power *= root;
+            // Flipping the low bits of i advances the bit-reversed frequency
+            // by three times the weight of the last bit flipped, modulo the length.
+            power *= frequency_steps[std::countr_zero(i + 1)];
         }
     };
     if(&a == &b){
@@ -107,7 +116,7 @@ std::vector<Modint<MOD>> strided_convolution(
     }else{
         combine.template operator()<false>(prepare(b));
     }
-    for(auto& group: left) montgomery_ntt_internal::transform<MOD>(group, true);
+    for(auto& group: left) montgomery_ntt_internal::inverse_bit_reversed<MOD>(group);
     std::vector<Modint<MOD>> result(a.size() + b.size() - 1);
     for(std::size_t i = 0; i < result.size(); ++i){
         result[i] = Modint<MOD>::raw(left[i % Stride][i / Stride].value());
@@ -162,7 +171,7 @@ std::vector<Modint<MOD>> large_convolution_ntt(
             const std::size_t offset=block*block_size;
             for(std::size_t i=0;i<std::min(block_size,source.size()-offset);++i)
                 transformed[i]=residue(source[offset+i].val());
-            montgomery_ntt_internal::transform<MOD>(transformed);
+            montgomery_ntt_internal::forward_bit_reversed<MOD>(transformed);
         }
     };
     prepare(a,left);
@@ -189,7 +198,7 @@ std::vector<Modint<MOD>> large_convolution_ntt(
                 diagonal[j] += double_pair ? value + value : value;
             }
         }
-        montgomery_ntt_internal::transform<MOD>(diagonal,true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(diagonal);
         const std::size_t offset=sum*block_size;
         for(std::size_t j=0;j<std::min(maximum_transform_size,result.size()-offset);++j)
             result[offset+j]+=Modint<MOD>::raw(diagonal[j].value());

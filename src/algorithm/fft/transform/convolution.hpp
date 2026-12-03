@@ -187,10 +187,9 @@ const auto& transform_roots(){
 }
 
 template<int MOD, class Ring>
-void radix_four_transform(std::vector<Ring>& values, bool inverse){
+void radix_four_from_bit_reversed(std::vector<Ring>& values, bool inverse){
     const std::size_t size = values.size();
     if(size <= 1) return;
-    bit_reverse_permute(values);
     const unsigned levels = std::countr_zero(size);
     std::size_t half = 2;
     if(levels % 2 != 0){
@@ -262,6 +261,12 @@ void radix_four_transform(std::vector<Ring>& values, bool inverse){
         const Ring scale = inverse_two.pow(levels);
         for(auto& value: values) value *= scale;
     }
+}
+
+template<int MOD, class Ring>
+void radix_four_transform(std::vector<Ring>& values, bool inverse){
+    bit_reverse_permute(values);
+    radix_four_from_bit_reversed<MOD>(values, inverse);
 }
 
 } // namespace convolution_internal
