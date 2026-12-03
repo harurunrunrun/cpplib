@@ -28,7 +28,7 @@ explicit WaveletMatrix(const array<T, N>& values)
 int size() const
 ```
 
-`values` から構築する。`size` は列長を返す。
+`values` から構築する。各層ではビット列を 64 bit 単位で詰め、値をビットの 0 と 1 に応じて順序を保ったまま振り分ける。`size` は列長を返す。
 
 ## 要素取得
 

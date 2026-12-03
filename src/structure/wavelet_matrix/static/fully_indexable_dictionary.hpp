@@ -15,6 +15,9 @@
 template<class T, class W, int MAX_SIZE, int BIT_WIDTH>
 struct WeightedWaveletMatrix;
 
+template<class T, int MAX_SIZE, int BIT_WIDTH>
+struct WaveletMatrix;
+
 template<int MAX_SIZE = -1>
 struct FullyIndexableDictionary{
     static_assert(MAX_SIZE == -1 || MAX_SIZE >= 0);
@@ -22,6 +25,8 @@ struct FullyIndexableDictionary{
 private:
     template<class, class, int, int>
     friend struct WeightedWaveletMatrix;
+    template<class, int, int>
+    friend struct WaveletMatrix;
 
     static constexpr int fixed_word_count = MAX_SIZE < 0 ? 0 : MAX_SIZE / 64 + (MAX_SIZE % 64 != 0);
     int word_count = 0;
@@ -82,8 +87,7 @@ public:
 
     explicit FullyIndexableDictionary(const std::vector<bool>& values):
         FullyIndexableDictionary(cpplib_detail::checked_int_size(values.size())){
-        for(int k = 0; k < _n; k++) if(values[static_cast<std::size_t>(k)]) set(k);
-        build();
+        build_from_bits([&](int k){ return values[static_cast<std::size_t>(k)]; });
     }
 
     int size() const{ return _n; }
