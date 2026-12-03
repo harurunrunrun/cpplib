@@ -15,6 +15,7 @@ ImplicitTreap<Monoid, MAX_SIZE>
 - 同時に保持する要素数の上限 `MAX_SIZE`（省略するとデフォルト値 `-1` の可変長版）
 
 `Monoid` は `S op(S, S)` と `S e()` を持つ。反転を扱うため、非可換モノイドでも使える。
+整数型、`Modint`、`FastModint` の `AddMonoid` では、正順と逆順で区間和を共有する。
 
 ## コンストラクタ
 

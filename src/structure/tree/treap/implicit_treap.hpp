@@ -3,6 +3,7 @@
 
 #include <array>
 #include "../../array/static_or_vector.hpp"
+#include "../../types/monoid/common_monoids.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -17,6 +18,16 @@ struct ImplicitTreap{
     using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
 
 private:
+    static constexpr bool stores_reverse = []{
+        if constexpr(std::is_integral_v<S> || common_monoid_internal::is_static_modint<S>){
+            return !std::is_same_v<std::remove_cvref_t<decltype(Monoid)>, AddMonoid<S>>;
+        }
+        return true;
+    }();
+    using ValueStorage = cpplib_detail::StaticOrVector<S,
+        (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
+    struct EmptyStorage{};
+
     struct State{
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> left{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> right{};
@@ -24,9 +35,9 @@ private:
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> free_stack{};
         cpplib_detail::StaticOrVector<std::uint64_t, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> priority{};
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> reversed{};
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> value;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> aggregate;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> rev_aggregate;
+        ValueStorage value;
+        ValueStorage aggregate;
+        [[no_unique_address]] std::conditional_t<stores_reverse, ValueStorage, EmptyStorage> rev_aggregate;
         void ensure(std::size_t n){
             left.ensure(n);
             right.ensure(n);
@@ -36,7 +47,7 @@ private:
             reversed.ensure(n);
             value.ensure(n);
             aggregate.ensure(n);
-            rev_aggregate.ensure(n);
+            if constexpr(stores_reverse) rev_aggregate.ensure(n);
         }
         explicit State(int n){
             left.resize(static_cast<std::size_t>(n));
@@ -47,7 +58,7 @@ private:
             reversed.resize(static_cast<std::size_t>(n));
             value.resize(static_cast<std::size_t>(n));
             aggregate.resize(static_cast<std::size_t>(n));
-            rev_aggregate.resize(static_cast<std::size_t>(n));
+            if constexpr(stores_reverse) rev_aggregate.resize(static_cast<std::size_t>(n));
         }
     };
 
@@ -98,7 +109,7 @@ private:
         }
         state->value[v] = x;
         state->aggregate[v] = x;
-        state->rev_aggregate[v] = x;
+        if constexpr(stores_reverse) state->rev_aggregate[v] = x;
         state->left[v] = state->right[v] = -1;
         state->size[v] = 1;
         state->priority[v] = next_priority();
@@ -114,16 +125,20 @@ private:
             aggregate_or_e(l),
             Monoid.op(state->value[v], aggregate_or_e(r))
         );
-        state->rev_aggregate[v] = Monoid.op(
-            rev_aggregate_or_e(r),
-            Monoid.op(state->value[v], rev_aggregate_or_e(l))
-        );
+        if constexpr(stores_reverse){
+            state->rev_aggregate[v] = Monoid.op(
+                rev_aggregate_or_e(r),
+                Monoid.op(state->value[v], rev_aggregate_or_e(l))
+            );
+        }
     }
     void toggle(int v){
         if(v == -1) return;
         std::swap(state->left[v], state->right[v]);
-        using std::swap;
-        swap(state->aggregate[v], state->rev_aggregate[v]);
+        if constexpr(stores_reverse){
+            using std::swap;
+            swap(state->aggregate[v], state->rev_aggregate[v]);
+        }
         state->reversed[v] = !state->reversed[v];
     }
     void push(int v){
@@ -196,7 +211,10 @@ private:
     }
     S interval_product(int v, int first, int last, bool flipped) const{
         if(first == 0 && last == state->size[v]){
-            return flipped ? state->rev_aggregate[v] : state->aggregate[v];
+            if constexpr(stores_reverse){
+                if(flipped) return state->rev_aggregate[v];
+            }
+            return state->aggregate[v];
         }
         const auto [left, right] = logical_children(v, flipped);
         const int left_size = size_or_zero(left);
