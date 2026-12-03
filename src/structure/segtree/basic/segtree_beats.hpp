@@ -36,20 +36,29 @@ void visit_range_nodes(int left, int right, Visit visit){
     }
 }
 
-template<bool Minimum, class Nodes, class Push>
-auto range_extreme(const Nodes& data, int size, int left, int right, Push push){
-    using T = decltype(data[0].min_value);
-    left += size;
-    right += size;
-    visit_partial_ancestors<true>(size, left, right, push);
-
-    T result = Minimum ? std::numeric_limits<T>::max() : std::numeric_limits<T>::lowest();
-    const auto include = [&](int k){
-        if constexpr(Minimum) result = std::min(result, data[k].min_value);
-        else result = std::max(result, data[k].max_value);
+template<bool Minimum, class Nodes>
+auto range_extreme(const Nodes& data, int begin, int end, int node, int left, int right)
+    -> decltype(data[0].min_value){
+    const auto& current = data[node];
+    if((begin <= left && right <= end) || current.min_value == current.max_value){
+        if constexpr(Minimum) return current.min_value;
+        else return current.max_value;
+    }
+    const int middle = left + (right - left) / 2;
+    const auto query_left = [&]{
+        return range_extreme<Minimum>(data, begin, end, 2 * node, left, middle);
     };
-    visit_range_nodes(left, right, include);
-    return result;
+    const auto query_right = [&]{
+        return range_extreme<Minimum>(data, begin, end, 2 * node + 1, middle, right);
+    };
+    auto extreme = current.min_value;
+    if(end <= middle) extreme = query_left();
+    else if(middle <= begin) extreme = query_right();
+    else if constexpr(Minimum) extreme = std::min(query_left(), query_right());
+    else extreme = std::max(query_left(), query_right());
+    // Pending addition and clamping are monotone, so they also transform an extremum.
+    return std::clamp(decltype(current.min_value)(extreme + current.add),
+                      current.min_value, current.max_value);
 }
 
 template<class Nodes, class Push>
@@ -559,7 +568,7 @@ public:
             );
         }
         if constexpr(std::is_integral_v<T>){
-            return segtree_beats_detail::range_extreme<true>(data, sz, l, r, [this](int k){ push(k); });
+            return segtree_beats_detail::range_extreme<true>(data, l, r, 1, 0, sz);
         }else{
             return range_min_impl(l, r, 1, 0, sz);
         }
@@ -576,7 +585,7 @@ public:
             );
         }
         if constexpr(std::is_integral_v<T>){
-            return segtree_beats_detail::range_extreme<false>(data, sz, l, r, [this](int k){ push(k); });
+            return segtree_beats_detail::range_extreme<false>(data, l, r, 1, 0, sz);
         }else{
             return range_max_impl(l, r, 1, 0, sz);
         }
@@ -1109,7 +1118,7 @@ public:
             );
         }
         if constexpr(std::is_integral_v<T>){
-            return segtree_beats_detail::range_extreme<true>(data, sz, l, r, [this](int k){ push(k); });
+            return segtree_beats_detail::range_extreme<true>(data, l, r, 1, 0, sz);
         }else{
             return range_min_impl(l, r, 1, 0, sz);
         }
@@ -1126,7 +1135,7 @@ public:
             );
         }
         if constexpr(std::is_integral_v<T>){
-            return segtree_beats_detail::range_extreme<false>(data, sz, l, r, [this](int k){ push(k); });
+            return segtree_beats_detail::range_extreme<false>(data, l, r, 1, 0, sz);
         }else{
             return range_max_impl(l, r, 1, 0, sz);
         }
