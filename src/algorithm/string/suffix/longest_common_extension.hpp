@@ -67,7 +67,7 @@ struct LongestCommonExtension{
         int right = rank[static_cast<std::size_t>(second)];
         if(left > right) std::swap(left, right);
         const int length = right - left;
-        const int level = logarithm[static_cast<std::size_t>(length)];
+        const int level = std::bit_width(static_cast<unsigned>(length)) - 1;
         return std::min(
             sparse_table[static_cast<std::size_t>(level)]
                 [static_cast<std::size_t>(left)],
