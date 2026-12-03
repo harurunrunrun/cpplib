@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -103,11 +104,11 @@ Bivariate<MOD> project_products(
                 coefficients[i % 2][i / 2 * stride + j] = Residue(polynomial(i, j).val());
             }
         }
-        for(auto& parity: coefficients) montgomery_ntt_internal::transform<MOD>(parity);
+        for(auto& parity: coefficients) montgomery_ntt_internal::forward_bit_reversed<MOD>(parity);
         return coefficients;
     };
     const auto extract = [&](std::vector<Residue>& spectrum){
-        montgomery_ntt_internal::transform<MOD>(spectrum, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(spectrum);
         Bivariate<MOD> result(rows, columns);
         for(std::size_t i = 0; i < rows; ++i){
             for(std::size_t j = 0; j < columns; ++j){
@@ -118,9 +119,18 @@ Bivariate<MOD> project_products(
     };
 
     auto [q_even, q_odd] = prepare(denominator);
+    const unsigned levels = std::countr_zero(length);
     const Residue row_shift = convolution_internal::transform_roots<MOD, Residue, false>()[
-        std::countr_zero(length)
+        levels
     ].pow(stride);
+    // A one-row shift follows the bit-reversed frequencies of the transform.
+    std::array<Residue, std::numeric_limits<std::size_t>::digits> frequency_steps;
+    Residue step = row_shift * row_shift * row_shift;
+    for(unsigned bit = levels; bit > 0; --bit){
+        frequency_steps[bit - 1] = step;
+        step *= step;
+    }
+    frequency_steps[levels] = Residue(1);
     if(numerator){
         auto [p_even, p_odd] = prepare(*numerator);
         if(odd){
@@ -131,7 +141,7 @@ Bivariate<MOD> project_products(
             Residue phase(1);
             for(std::size_t i = 0; i < length; ++i){
                 p_even[i] = p_even[i] * q_even[i] - phase * p_odd[i] * q_odd[i];
-                phase *= row_shift;
+                phase *= frequency_steps[std::countr_zero(i + 1)];
             }
         }
         *numerator = extract(p_even);
@@ -144,7 +154,7 @@ Bivariate<MOD> project_products(
     Residue phase(1);
     for(std::size_t i = 0; i < length; ++i){
         output[i] = q_even[i] * q_even[i] - phase * q_odd[i] * q_odd[i];
-        phase *= row_shift;
+        phase *= frequency_steps[std::countr_zero(i + 1)];
     }
     if(retained) *retained = {std::move(q_even), std::move(q_odd)};
     return extract(output);
@@ -159,7 +169,7 @@ Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivar
     if((MOD - 1) % size != 0) throw std::length_error("middle product exceeds NTT root order");
     std::vector<Residue> values(size), kernel(size);
     for(std::size_t i = 0; i < child.coefficients.size(); ++i) values[i] = Residue(child.coefficients[i].val());
-    montgomery_ntt_internal::transform<MOD>(values);
+    montgomery_ntt_internal::forward_bit_reversed<MOD>(values);
 
     Bivariate<MOD> result(rows, width);
     const std::size_t selected_parity = (rows - 1) % 2;
@@ -168,10 +178,17 @@ Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivar
         const std::size_t row_carry = parity & kernel_parity;
         if(!retained[kernel_parity].empty()){
             const auto& spectrum = retained[kernel_parity];
-            // Cyclic reversal in coefficient order reverses the spectrum as well.
-            for(std::size_t i = 0; i < size; ++i){
-                const Residue product = values[i] * spectrum[(size - i) & (size - 1)];
+            const auto multiply_frequency = [&](std::size_t i, std::size_t opposite){
+                const Residue product = values[i] * spectrum[opposite];
                 kernel[i] = kernel_parity ? Residue{} - product : product;
+            };
+            // Negating a frequency reverses the bit-reversed indices in each
+            // block with the same highest set bit.
+            multiply_frequency(0, 0);
+            for(std::size_t block = 1; block < size; block *= 2){
+                for(std::size_t i = 0; i < block; ++i){
+                    multiply_frequency(block + i, 2 * block - 1 - i);
+                }
             }
         }else{
             std::fill(kernel.begin(), kernel.end(), Residue{});
@@ -183,10 +200,10 @@ Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivar
                     kernel[(size - index) & (size - 1)] = Residue(coefficient.val());
                 }
             }
-            montgomery_ntt_internal::transform<MOD>(kernel);
+            montgomery_ntt_internal::forward_bit_reversed<MOD>(kernel);
             for(std::size_t i = 0; i < size; ++i) kernel[i] *= values[i];
         }
-        montgomery_ntt_internal::transform<MOD>(kernel, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(kernel);
         for(std::size_t i = parity; i < rows; i += 2){
             for(std::size_t j = 0; j < width; ++j){
                 result(i, j) = Modint<MOD>::raw(kernel[(i / 2 + row_carry) * stride + j].value());
