@@ -54,6 +54,7 @@ struct DisjointSparseTable;
 - 2 種類のコンストラクタ、`size`、`empty`、`get`、`prod`、`all_prod`: $O(1)$
 
 構築済みのテーブルの保存領域は $O(\texttt{MAX_SIZE}\log\texttt{MAX_SIZE})$（省略時は $O(n\log(n+1))$）であり、コンストラクタはオブジェクト内の領域へ直接構築する。
+固定長版を列から構築するときは、各段の列長より後ろにある領域だけを先に単位元で埋める。
 
 ## 注意点
 
