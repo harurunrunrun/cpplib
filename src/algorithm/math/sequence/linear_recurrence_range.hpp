@@ -99,14 +99,34 @@ Polynomial<MOD> linear_recurrence_range(
     if(initial.size()!=coefficient.size()){
         throw std::invalid_argument("linear recurrence size mismatch");
     }
-    Polynomial<MOD> result(count);
-    if(count==0 || initial.empty()) return result;
+    if(count==0 || initial.empty()) return Polynomial<MOD>(count);
+    if(count<=initial.size() && start<=initial.size()-count){
+        const auto first=initial.begin()+static_cast<std::size_t>(start);
+        return Polynomial<MOD>(first,first+count);
+    }
+    if(std::all_of(initial.begin(),initial.end(),[](const mint& value){ return value==mint(0); })){
+        return Polynomial<MOD>(count);
+    }
     Polynomial<MOD> denominator(coefficient.size()+1);
     denominator[0]=mint(1);
     for(std::size_t i=0;i<coefficient.size();++i) denominator[i+1]=-coefficient[i];
     polynomial_internal::trim(denominator);
+    if(denominator.size()==1){
+        Polynomial<MOD> result(count);
+        if(start<initial.size()){
+            const auto offset=static_cast<std::size_t>(start);
+            std::copy_n(initial.begin()+offset,std::min(count,initial.size()-offset),result.begin());
+        }
+        return result;
+    }
     auto numerator=polynomial_multiply<MOD>(initial,denominator);
     numerator.resize(initial.size());
+    if(start==0 && denominator.size()>=initial.size()/2){
+        auto series=polynomial_multiply<MOD>(numerator,fps_inv<MOD>(denominator,count));
+        series.resize(count);
+        return series;
+    }
+    Polynomial<MOD> result(count);
     auto decomposition=polynomial_divmod<MOD>(numerator,denominator);
     for(std::size_t i=0;i<count && start<decomposition.quotient.size();++i){
         if(i>=decomposition.quotient.size()-static_cast<std::size_t>(start)) break;
