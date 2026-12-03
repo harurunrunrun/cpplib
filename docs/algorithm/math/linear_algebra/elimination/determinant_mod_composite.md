@@ -7,9 +7,9 @@ documentation_of: ../../../../../src/algorithm/math/linear_algebra/elimination/d
 long long determinant_mod_composite(std::vector<std::vector<long long>> matrix, long long modulus);
 ```
 
-正方行列の行列式を法 `modulus`（以下 $m$）で返す。逆元を使わず、Euclid の互除法による行操作で消去するため、$m$ は合成数でもよい。負の行列要素も受け付ける。空行列の行列式は $1 \bmod m$ である。
+正方行列の行列式を法 `modulus`（以下 $m$）で返す。$m$ は合成数でもよく、負の行列要素も受け付ける。空行列の行列式は $1 \bmod m$ である。
 
-消去では列の値が小さい行を基準にして大きい行の剰余を求める。各要素の剰余には法の固定小数点逆数を再利用する。
+ピボットと法が互いに素な列は、ピボットの逆元を求めて消去する。互いに素でない場合は、Euclid の互除法による行操作で消去する。各要素の剰余には法の固定小数点逆数を再利用する。途中までのピボットの積が法 $m$ で $0$ になれば、行列式は $0$ と確定する。
 
 ## 時間計算量
 

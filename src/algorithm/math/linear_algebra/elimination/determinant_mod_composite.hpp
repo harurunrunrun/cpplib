@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "../../number_theory/arithmetic/basic_number_theory.hpp"
+
 inline long long determinant_mod_composite(
     std::vector<std::vector<long long>> matrix, long long modulus
 ){
@@ -31,9 +33,45 @@ inline long long determinant_mod_composite(
         return static_cast<long long>(remainder < mod ? remainder : remainder - mod);
     };
     const std::uint64_t squared_modulus = mod * mod;
+    const auto subtract_tail = [&](auto& target, const auto& pivot, int first, long long multiplier){
+        if(multiplier == 1){
+            for(int i = first; i < n; ++i){
+                const long long value = target[i] - pivot[i];
+                target[i] = value < 0 ? value + modulus : value;
+            }
+        }else{
+            for(int i = first; i < n; ++i){
+                const auto value = squared_modulus + target[i] - multiplier * pivot[i];
+                target[i] = reduce(value);
+            }
+        }
+    };
     long long answer = 1;
     for(int column = 0; column < n; ++column){
         auto& pivot = matrix[column];
+        if(pivot[column] == 0){
+            int selected = column + 1;
+            while(selected < n && matrix[selected][column] == 0) ++selected;
+            if(selected == n) return 0;
+            pivot.swap(matrix[selected]);
+            answer = answer == 0 ? 0 : modulus - answer;
+        }
+        const auto inverse = math::ext_gcd(pivot[column], modulus);
+        if(inverse.g == 1){
+            const long long unit_inverse = inverse.x < 0 ? inverse.x + modulus : inverse.x;
+            for(int row = column + 1; row < n; ++row){
+                auto& target = matrix[row];
+                if(target[column] == 0) continue;
+                const long long multiplier = unit_inverse == 1 ? target[column]
+                    : reduce(target[column] * unit_inverse);
+                target[column] = 0;
+                subtract_tail(target, pivot, column + 1, multiplier);
+            }
+            answer = reduce(answer * pivot[column]);
+            if(answer == 0) return 0;
+            continue;
+        }
+
         for(int row = column+1; row < n; ++row){
             auto& target = matrix[row];
             while(target[column] != 0){
@@ -45,21 +83,12 @@ inline long long determinant_mod_composite(
                 const long long divisor = pivot[column];
                 const long long quotient = divisor == 1 ? target[column] : target[column] / divisor;
                 target[column] -= quotient * divisor;
-                if(quotient == 1){
-                    for(int next = column + 1; next < n; ++next){
-                        const long long value = target[next] - pivot[next];
-                        target[next] = value < 0 ? value + modulus : value;
-                    }
-                }else{
-                    for(int next = column + 1; next < n; ++next){
-                        const auto value = squared_modulus + target[next] - quotient * pivot[next];
-                        target[next] = reduce(value);
-                    }
-                }
+                subtract_tail(target, pivot, column + 1, quotient);
             }
         }
         if(pivot[column] == 0) return 0;
         answer = reduce(answer * pivot[column]);
+        if(answer == 0) return 0;
     }
     return answer;
 }
