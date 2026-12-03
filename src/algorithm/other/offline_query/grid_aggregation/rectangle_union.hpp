@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_OTHER_OFFLINE_QUERY_GRID_AGGREGATION_RECTANGLE_UNION_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <limits>
@@ -114,10 +115,38 @@ public:
     Length all() const{ return length[1]; }
 };
 
-} // namespace rectangle_union_internal
+template<class T>
+bool prefer_x_compression(const std::vector<RectangleUnionRectangle<T>>& rectangles){
+    constexpr std::size_t sample_rectangles = 512;
+    if(rectangles.size() < sample_rectangles) return false;
+    std::array<T, 2 * sample_rectangles> xs, ys;
+    std::size_t size = 0;
+    for(const auto& rect: rectangles){
+        if(rect.x1 == rect.x2 || rect.y1 == rect.y2) continue;
+        xs[size] = rect.x1;
+        ys[size++] = rect.y1;
+        xs[size] = rect.x2;
+        ys[size++] = rect.y2;
+        if(size == xs.size()) break;
+    }
+    if(size != xs.size()) return false;
+    const auto x_last = xs.begin() + size;
+    const auto y_last = ys.begin() + size;
+    std::sort(xs.begin(), x_last);
+    std::sort(ys.begin(), y_last);
+    const auto x_end = std::unique(xs.begin(), x_last);
+    const auto y_end = std::unique(ys.begin(), y_last);
+    if(x_end - xs.begin() <= 2 || 4 * (x_end - xs.begin()) > y_end - ys.begin()) return false;
+    // Verify the small coordinate set before using it for the segment tree.
+    return std::all_of(rectangles.begin(), rectangles.end(), [&](const auto& rect){
+        return rect.x1 == rect.x2 || rect.y1 == rect.y2
+            || (std::binary_search(xs.begin(), x_end, rect.x1)
+                && std::binary_search(xs.begin(), x_end, rect.x2));
+    });
+}
 
 template<class T>
-T rectangle_union_area(std::vector<RectangleUnionRectangle<T>> rectangles){
+T sweep_area(std::vector<RectangleUnionRectangle<T>> rectangles){
     using Length = rectangle_union_internal::Measure<T>;
     const RectangleUnionRectangle<T>* first = nullptr;
     std::size_t rectangle_count = 0;
@@ -209,6 +238,21 @@ T rectangle_union_area(std::vector<RectangleUnionRectangle<T>> rectangles){
         previous_x = x;
     }
     return static_cast<T>(answer);
+}
+
+} // namespace rectangle_union_internal
+
+template<class T>
+T rectangle_union_area(std::vector<RectangleUnionRectangle<T>> rectangles){
+    if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+        if(rectangle_union_internal::prefer_x_compression(rectangles)){
+            for(auto& rect: rectangles){
+                std::swap(rect.x1, rect.y1);
+                std::swap(rect.x2, rect.y2);
+            }
+        }
+    }
+    return rectangle_union_internal::sweep_area(std::move(rectangles));
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_OFFLINE_QUERY_GRID_AGGREGATION_RECTANGLE_UNION_HPP_INCLUDED
