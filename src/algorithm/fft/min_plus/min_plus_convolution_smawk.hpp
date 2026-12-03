@@ -32,35 +32,52 @@ std::vector<T> min_plus_convolution_convex_arbitrary_smawk(
         );
     }
 
-    const auto [minimum_convex, maximum_convex] =
-        std::minmax_element(convex.begin(), convex.end());
-    const auto [minimum_arbitrary, maximum_arbitrary] =
-        std::minmax_element(arbitrary.begin(), arbitrary.end());
-    const __int128_t penalty =
-        static_cast<__int128_t>(*maximum_convex) - *minimum_convex +
-        static_cast<__int128_t>(*maximum_arbitrary) - *minimum_arbitrary + 1;
+    const auto checked = [](__int128_t value){
+        if(value < static_cast<__int128_t>(std::numeric_limits<T>::min()) ||
+           static_cast<__int128_t>(std::numeric_limits<T>::max()) < value){
+            throw std::overflow_error(
+                "min-plus convolution result is outside the value type"
+            );
+        }
+        return static_cast<T>(value);
+    };
+    if(convex.size() == 1 || arbitrary.size() == 1){
+        const auto& values = convex.size() == 1 ? arbitrary : convex;
+        const T constant = convex.size() == 1 ? convex.front() : arbitrary.front();
+        std::vector<T> result;
+        result.reserve(values.size());
+        for(T value: values) result.push_back(checked(static_cast<__int128_t>(value) + constant));
+        return result;
+    }
+
     const int convex_size = static_cast<int>(convex.size());
     const int arbitrary_size = static_cast<int>(arbitrary.size());
-    const int output_size = convex_size + arbitrary_size - 1;
+    const int output_size = (convex_size - 1) + arbitrary_size;
 
+    struct Score{
+        int padding_distance;
+        __int128_t sum;
+        bool operator<(const Score& other) const{
+            if(padding_distance != other.padding_distance){
+                return padding_distance < other.padding_distance;
+            }
+            return sum < other.sum;
+        }
+    };
     const std::vector<int> minima = smawk_row_minima(
         output_size,
         arbitrary_size,
         [&](int row, int candidate){
             const int convex_index = row - candidate;
-            __int128_t convex_value;
+            const __int128_t addend = arbitrary[candidate];
+            // Each padding step dominates the full range of finite sums.
             if(convex_index < 0){
-                convex_value = static_cast<__int128_t>(convex.front()) -
-                    static_cast<__int128_t>(convex_index) * penalty;
-            }else if(convex_size <= convex_index){
-                convex_value = static_cast<__int128_t>(convex.back()) +
-                    static_cast<__int128_t>(convex_index - convex_size + 1) *
-                        penalty;
-            }else{
-                convex_value = convex[static_cast<std::size_t>(convex_index)];
+                return Score{-convex_index, convex.front() + addend};
             }
-            return convex_value +
-                static_cast<__int128_t>(arbitrary[static_cast<std::size_t>(candidate)]);
+            if(convex_size <= convex_index){
+                return Score{convex_index - convex_size + 1, convex.back() + addend};
+            }
+            return Score{0, convex[convex_index] + addend};
         }
     );
 
@@ -74,13 +91,7 @@ std::vector<T> min_plus_convolution_convex_arbitrary_smawk(
         const __int128_t value =
             static_cast<__int128_t>(convex[static_cast<std::size_t>(convex_index)]) +
             arbitrary[static_cast<std::size_t>(candidate)];
-        if(value < static_cast<__int128_t>(std::numeric_limits<T>::min()) ||
-           static_cast<__int128_t>(std::numeric_limits<T>::max()) < value){
-            throw std::overflow_error(
-                "min-plus convolution result is outside the value type"
-            );
-        }
-        result[static_cast<std::size_t>(index)] = static_cast<T>(value);
+        result[static_cast<std::size_t>(index)] = checked(value);
     }
     return result;
 }
