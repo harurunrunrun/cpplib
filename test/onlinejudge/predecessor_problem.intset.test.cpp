@@ -1,9 +1,11 @@
 // competitive-verifier: PROBLEM https://judge.yosupo.jp/problem/predecessor_problem
 
 #include <algorithm>
+#include <memory>
 #include <vector>
 #include <utility>
 #include <string>
+#include <string_view>
 
 #include "../../src/structure/io/fastio.hpp"
 #include "../../src/structure/ordered_set/set/integer_set.hpp"
@@ -15,14 +17,12 @@ int main(){
     int N, Q;
     io.readint(N);
     io.readint(Q);
-    char T[10000010];
-    io.readstr(T);
-    Int_Set<unsigned int, 10000000> IS;
-    for(int i=0;i<N;i++){
-        if(T[i]=='1'){
-            IS.insert(i);
-        }
-    }
+    constexpr unsigned capacity = 10000000;
+    auto IS = [&](){
+        auto bits = make_unique_for_overwrite<char[]>(capacity + 1);
+        io.readstr(bits.get());
+        return Int_Set<unsigned int, capacity>(string_view(bits.get()));
+    }();
     for(int i=0;i<Q;i++){
         int c,k;
         io.readint(c);

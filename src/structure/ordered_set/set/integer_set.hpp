@@ -9,6 +9,7 @@
 #include <bit>
 #include <vector>
 #include <stdexcept>
+#include <string_view>
 #include <limits>
 #include <utility>
 #include <cstdint>
@@ -90,6 +91,44 @@ struct Int_Set{
                 MAX_SIZE,
                 l + (L)((static_cast<unsigned long long>(child + 1) * (r - l)) >> shift_num)
             );
+        }
+
+        static std::unique_ptr<Node> build_bits(std::string_view bits, L l, L r){
+            if(l >= bits.size()) return nullptr;
+            if(r - l <= node_size){
+                const L end = std::min(r, static_cast<L>(bits.size()));
+                unsigned short mask = 0;
+                for(L x = l; x < end; ++x){
+                    mask |= static_cast<unsigned short>(static_cast<unsigned>(bits[x] == '1') << (x - l));
+                }
+                if(mask == 0) return nullptr;
+                auto node = std::make_unique<Node>();
+                node->exist = node->full = mask;
+                int prefix = 0;
+                for(int i = 0; i < node_size; ++i){
+                    prefix += (mask >> i) & 1;
+                    node->sum[i] = prefix;
+                }
+                return node;
+            }
+
+            std::unique_ptr<Node> node;
+            int prefix = 0;
+            for(L child = 0; child < node_size; ++child){
+                const L left = child_l(l, r, child);
+                const L right = child_r(l, r, child);
+                if(auto subtree = build_bits(bits, left, right)){
+                    if(!node) node = std::make_unique<Node>();
+                    const int count = subtree->sum.back();
+                    prefix += count;
+                    const auto mask = static_cast<unsigned short>(1u << child);
+                    node->exist |= mask;
+                    if(static_cast<L>(count) == right - left) node->full |= mask;
+                    node->nodes[child] = std::move(subtree);
+                }
+                if(node) node->sum[child] = prefix;
+            }
+            return node;
         }
 
         static inline void apply_diff_scalar(std::array<int, 16>& a, std::array<int, 16>& diff){
@@ -714,6 +753,31 @@ struct Int_Set{
     public:
         explicit Int_Set(){
             root = std::make_unique<Node>();
+        }
+
+        explicit Int_Set(std::string_view bits){
+            if(bits.size() > MAX_SIZE)[[unlikely]]{
+                throw std::invalid_argument("integer set bit string exceeds capacity");
+            }
+            std::size_t count = 0;
+            unsigned digits = 0;
+            for(char bit: bits){
+                unsigned digit = static_cast<unsigned char>(bit);
+                digit -= static_cast<unsigned char>('0');
+                count += digit & 1u;
+                digits |= digit;
+            }
+            if((digits & ~1u) != 0)[[unlikely]]{
+                throw std::invalid_argument("integer set requires a binary string");
+            }
+            if(count <= bits.size() / node_size){
+                root = std::make_unique<Node>();
+                for(std::size_t i = bits.find('1'); i != std::string_view::npos; i = bits.find('1', i + 1)){
+                    internal_insert(root.get(), static_cast<L>(0), MAX_SIZE, static_cast<L>(i));
+                }
+            }else{
+                root = build_bits(bits, static_cast<L>(0), MAX_SIZE);
+            }
         }
 
         Int_Set(const Int_Set& other) : root(std::make_unique<Node>()){
