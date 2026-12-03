@@ -8,6 +8,7 @@ documentation_of: ../../../../src/structure/graph/spanning_forest/incremental_mi
 連結性は Union-Find で判定する。Link-Cut Tree は現在の森にある辺だけを保持する。辺の置き換えは最大値を求めたパス上で行い、取り外したノードを再利用する。最大値は向きによらないため、各ノードには片方向分の集約値を保持する。
 
 森で使うパスの集約値は頂点数に依存しないため、補助木のサイズの保持と更新を省略する。
+整数の重みでは、最初の自己ループ以外の辺の重みを基準とする。新しい辺より軽い経路が、基準以下の辺で連結性を管理する補助 Union-Find から分かる場合は、森のパスを調べずに新しい辺を取り除く。
 
 ## コンストラクタ
 
@@ -56,6 +57,7 @@ int component_count() const;
 
 - コンストラクタは可変長版で $O(V)$。上限を指定した場合は対応する固定長配列を初期化する。
 - `add_edge` は償却 $O(\log(V+1))$。
+- 最初に基準より重い辺を受け取ったとき、補助 Union-Find の初期化に可変長版で $O(V)$、固定長版で $O(\texttt{MAX_VERTICES})$ かかる。
 - `contains_edge`、`vertex_count`、`edge_count`、`component_count`: $O(1)$
 
 ## 空間計算量
