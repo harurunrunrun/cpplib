@@ -56,7 +56,7 @@ void set(int p, const S& x)
 S get(int p)
 ```
 
-`p` 番目の要素にアクセスする。
+`p` 番目の要素にアクセスする。`set` はその位置までの経路を更新し、`get` は反転の情報をたどって値を取得する。
 
 ## 時間計算量
 
@@ -68,7 +68,7 @@ S get(int p)
 void reverse(int l, int r)
 ```
 
-区間 $[l,r)$ を反転する。
+区間 $[l,r)$ を反転する。列全体の反転と長さ 1 以下の指定は $O(1)$ で処理する。
 
 ## 時間計算量
 
@@ -81,18 +81,19 @@ S prod(int l, int r)
 S all_prod()
 ```
 
-区間 $[l,r)$、または列全体のモノイド積を返す。
+区間 $[l,r)$、または列全体のモノイド積を返す。`prod` は対象区間を覆う部分木の集約値を、反転に応じた順序で合成する。
 
 ## 時間計算量
 
 - 期待 $O(\log N)$
 
-`all_prod`, `size`, `empty`, `clear` は $O(1)$。
+空区間や列全体の `prod` と、`all_prod`、`size`、`empty`、`clear` は $O(1)$。
 
 ## 空間計算量（API 別の追加領域）
 
-- コンストラクタ、`size`、`empty`、`clear`、`all_prod`: $O(1)$
-- `insert`、`push_front`、`push_back`、`erase`、`set`、`get`、`reverse`、`prod`: 期待 $O(\log N)$ の再帰スタック
+- `get`、`size`、`empty`、`clear`、`all_prod`: $O(1)$
+- `values` からの構築に使う一時領域は $O(N)$。空列での構築に使う一時領域は $O(1)$。
+- `insert`、`push_front`、`push_back`、`erase`、`set`、`reverse`、`prod`: 期待 $O(\log N)$ の再帰スタック
 - ムーブコンストラクタ / ムーブ代入: $O(1)$
 
 ノードは固定長版では容量 $O(\texttt{MAX_SIZE})$ の領域に保存し、1 回の挿入が消費するスロットは 1 個である。削除したスロットは再利用する。
@@ -101,7 +102,7 @@ S all_prod()
 
 - `insert(p, x)` は `0 <= p <= size()`、点操作は `0 <= p < size()` を要求する。
 - 区間操作は `0 <= l <= r <= size()` を要求する。範囲違反では `runtime_error` を送出する。
-- 固定長版で `insert` により要素数が `MAX_SIZE` を超える場合は `runtime_error` を送出する。
+- 固定長版で `insert` により要素数が `MAX_SIZE` を超える場合は、列を変更する前に `runtime_error` を送出する。
 - `prod(l, r)` は左から右の順で非可換モノイドを合成し、空区間では単位元を返す。
 - `seed` は優先度の生成に使い、同じ `seed` と操作列なら同じ結果になる。
 - `clear` は $O(1)$ でノード領域を再利用する。コピーは禁止、ムーブは可能である。
