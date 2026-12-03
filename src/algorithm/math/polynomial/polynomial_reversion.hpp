@@ -26,32 +26,32 @@ Polynomial<MOD> polynomial_reversion(
     Polynomial<MOD> inverse(size == 1 ? 1 : 2);
     if(size == 1) return inverse;
     inverse[1] = function[1].inv();
-    const Polynomial<MOD> derivative = polynomial_derivative<MOD>(function);
 
     while(inverse.size() < size){
-        const std::size_t next_size = std::min(size, inverse.size() * 2);
-        Polynomial<MOD> error = polynomial_compose<MOD>(
+        const std::size_t known = inverse.size();
+        const std::size_t tail_size = std::min(size - known, known);
+        const std::size_t next_size = known + tail_size;
+        Polynomial<MOD> error_tail = polynomial_compose<MOD>(
             function, inverse, next_size
         );
-        if(error.size() < next_size) error.resize(next_size);
-        error[1] -= Modint<MOD>(1);
+        error_tail.resize(next_size);
+        error_tail.erase(error_tail.begin(), error_tail.begin() + known);
 
-        Polynomial<MOD> composed_derivative = polynomial_compose<MOD>(
-            derivative, inverse, next_size
-        );
-        const Polynomial<MOD> reciprocal_derivative = fps_inv<MOD>(
-            composed_derivative, next_size
-        );
+        // With E = f(g) - x, the chain rule gives 1/f'(g) = g'/(1 + E').
+        // E starts at degree known, so E*g'*E' can affect only degree 2*known-1.
         Polynomial<MOD> correction =
             polynomial_composition_internal::multiply_prefix<MOD>(
-                error, reciprocal_derivative, next_size
+                error_tail, polynomial_derivative<MOD>(inverse), tail_size
             );
-        correction.resize(next_size);
-        inverse.resize(next_size);
-        for(std::size_t index = 0; index < next_size; ++index){
-            inverse[index] -= correction[index];
+        correction.resize(tail_size);
+        if(tail_size == known){
+            correction.back() -= Modint<MOD>(static_cast<long long>(known)) *
+                error_tail.front() * error_tail.front() * inverse[1];
         }
-        inverse[0] = Modint<MOD>(0);
+        inverse.resize(next_size);
+        for(std::size_t index = 0; index < tail_size; ++index){
+            inverse[known + index] = -correction[index];
+        }
     }
     return inverse;
 }
