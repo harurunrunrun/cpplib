@@ -407,7 +407,6 @@ private:
     }
 
     void soft_expose(Vertex* left, Vertex* right){
-        push_to(left->handle);
         push_to(right->handle);
         Node* root = expose(left);
         if(left->handle == right->handle){
