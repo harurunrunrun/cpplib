@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <tuple>
 #include <utility>
@@ -398,7 +399,6 @@ private:
         }
 
         if(unique_count >= 2) static_cast<void>(solve_range(0, unique_count));
-        positions_ = original_positions;
         for(DirectedEdge& edge: edges_){
             edge.to = permutation[static_cast<std::size_t>(edge.to)];
         }
@@ -457,48 +457,86 @@ __uint128_t squared_distance(
     return abs_dx * abs_dx + abs_dy * abs_dy;
 }
 
+template<std::integral Coordinate>
+std::vector<std::pair<int, int>> candidate_edges(
+    const std::vector<std::pair<Coordinate, Coordinate>>& points
+){
+    using GeometryPoint = Point<Coordinate>;
+    std::vector<GeometryPoint> geometry_points;
+    geometry_points.reserve(points.size());
+    for(const auto& [x, y]: points) geometry_points.push_back({x, y});
+    return DelaunayTriangulation<Coordinate>(std::move(geometry_points)).edges();
+}
+
+template<std::integral Coordinate>
+__uint128_t squared_distance_bound(const std::vector<std::pair<Coordinate, Coordinate>>& points){
+    if constexpr(sizeof(Coordinate) <= sizeof(std::uint64_t)){
+        auto [min_x, min_y] = points.front();
+        auto [max_x, max_y] = points.front();
+        for(const auto& [x, y]: points){
+            min_x = std::min(min_x, x);
+            max_x = std::max(max_x, x);
+            min_y = std::min(min_y, y);
+            max_y = std::max(max_y, y);
+        }
+        const __uint128_t dx = static_cast<__int128_t>(max_x) - static_cast<__int128_t>(min_x);
+        const __uint128_t dy = static_cast<__int128_t>(max_y) - static_cast<__int128_t>(min_y);
+        // A larger component span already requires a 128-bit weight.
+        constexpr auto narrow_span = std::numeric_limits<std::uint32_t>::max();
+        if(dx <= narrow_span && dy <= narrow_span) return dx * dx + dy * dy;
+    }
+    return std::numeric_limits<__uint128_t>::max();
+}
+
+template<class Weight, std::integral Coordinate>
+EuclideanMstResult kruskal(
+    const std::vector<std::pair<Coordinate, Coordinate>>& points,
+    std::vector<std::pair<int, int>> candidates
+){
+    struct WeightedEdge{
+        int from;
+        int to;
+        Weight weight;
+    };
+    std::vector<WeightedEdge> edges;
+    edges.reserve(candidates.size());
+    for(const auto& [from, to]: candidates){
+        edges.push_back({from, to, static_cast<Weight>(squared_distance(points[from], points[to]))});
+    }
+    std::vector<std::pair<int, int>>().swap(candidates);
+    std::sort(edges.begin(), edges.end(), [](const auto& left, const auto& right){
+        return std::tie(left.weight, left.from, left.to) < std::tie(right.weight, right.from, right.to);
+    });
+
+    Dsu dsu(points.size());
+    EuclideanMstResult result;
+    result.edges.reserve(points.size() - 1);
+    for(const auto& edge: edges){
+        const auto first = static_cast<std::size_t>(edge.from);
+        const auto second = static_cast<std::size_t>(edge.to);
+        if(!dsu.merge(first, second)) continue;
+        result.edges.push_back({first, second, edge.weight});
+        if(result.edges.size() == points.size() - 1) break;
+    }
+    return result;
+}
+
 }  // namespace euclidean_mst_detail
 
 template<std::integral Coordinate>
 EuclideanMstResult euclidean_mst(
     const std::vector<std::pair<Coordinate, Coordinate>>& points
 ){
-    using GeometryPoint = euclidean_mst_detail::Point<Coordinate>;
-    std::vector<GeometryPoint> geometry_points;
-    geometry_points.reserve(points.size());
-    for(const auto& [x, y]: points) geometry_points.push_back({x, y});
-
-    euclidean_mst_detail::DelaunayTriangulation<Coordinate> triangulation(
-        std::move(geometry_points)
-    );
-    std::vector<std::pair<int, int>> candidates = triangulation.edges();
-    std::sort(candidates.begin(), candidates.end(), [&](const auto& left, const auto& right){
-        const __uint128_t left_distance = euclidean_mst_detail::squared_distance(
-            points[static_cast<std::size_t>(left.first)],
-            points[static_cast<std::size_t>(left.second)]
-        );
-        const __uint128_t right_distance = euclidean_mst_detail::squared_distance(
-            points[static_cast<std::size_t>(right.first)],
-            points[static_cast<std::size_t>(right.second)]
-        );
-        if(left_distance != right_distance) return left_distance < right_distance;
-        return left < right;
-    });
-
-    euclidean_mst_detail::Dsu dsu(points.size());
-    EuclideanMstResult result;
-    if(!points.empty()) result.edges.reserve(points.size() - 1);
-    for(const auto& [first_value, second_value]: candidates){
-        const std::size_t first = static_cast<std::size_t>(first_value);
-        const std::size_t second = static_cast<std::size_t>(second_value);
-        if(!dsu.merge(first, second)) continue;
-        result.edges.push_back({
-            first,
-            second,
-            euclidean_mst_detail::squared_distance(points[first], points[second])
-        });
+    if(points.size() <= 1) return {};
+    auto candidates = euclidean_mst_detail::candidate_edges(points);
+    const auto bound = euclidean_mst_detail::squared_distance_bound(points);
+    if(bound <= std::numeric_limits<std::uint32_t>::max()){
+        return euclidean_mst_detail::kruskal<std::uint32_t>(points, std::move(candidates));
     }
-    return result;
+    if(bound <= std::numeric_limits<std::uint64_t>::max()){
+        return euclidean_mst_detail::kruskal<std::uint64_t>(points, std::move(candidates));
+    }
+    return euclidean_mst_detail::kruskal<__uint128_t>(points, std::move(candidates));
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GEOMETRY_2D_RESULT_POINT_SET_EUCLIDEAN_MST_POINTS_HPP_INCLUDED
