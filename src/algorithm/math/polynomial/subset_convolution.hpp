@@ -11,6 +11,8 @@
 
 template<int MOD>
 struct Modint;
+template<int MOD>
+struct FastModint;
 
 namespace subset_convolution_detail{
 
@@ -23,10 +25,10 @@ T rank_product(const T* left, const T* right, std::size_t rank, std::size_t maxi
     return result;
 }
 
-template<int MOD>
-Modint<MOD> rank_product(
-    const Modint<MOD>* left,
-    const Modint<MOD>* right,
+template<int MOD, class Mint>
+Mint modular_rank_product(
+    const Mint* left,
+    const Mint* right,
     std::size_t rank,
     std::size_t maximum
 ){
@@ -44,8 +46,24 @@ Modint<MOD> rank_product(
             }
             accumulator %= MOD;
         }
-        return Modint<MOD>::raw(static_cast<int>(accumulator));
+        return Mint::raw(static_cast<int>(accumulator));
     }
+}
+
+template<int MOD>
+Modint<MOD> rank_product(
+    const Modint<MOD>* left, const Modint<MOD>* right,
+    std::size_t rank, std::size_t maximum
+){
+    return modular_rank_product<MOD>(left, right, rank, maximum);
+}
+
+template<int MOD>
+FastModint<MOD> rank_product(
+    const FastModint<MOD>* left, const FastModint<MOD>* right,
+    std::size_t rank, std::size_t maximum
+){
+    return modular_rank_product<MOD>(left, right, rank, maximum);
 }
 
 }  // namespace subset_convolution_detail
