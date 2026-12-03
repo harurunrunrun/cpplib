@@ -136,32 +136,31 @@ Modint<MOD> bostan_mori_native(
         twist[i] = twist[i - 1] * root;
         inverse_twist[i] = inverse_twist[i - 1] * inverse_root;
     }
+    convolution_internal::bit_reverse_permute(inverse_twist);
     const auto extend_spectrum = [&](std::vector<Residue>& spectrum, Residue highest){
         // The first half already holds the evaluations at even powers of the root.
         std::copy_n(spectrum.begin(), half, scratch.begin());
-        montgomery_ntt_internal::transform<MOD>(scratch, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(scratch);
         // The highest coefficient aliases into the constant term at even roots.
         // It contributes with the opposite sign at odd roots.
         scratch[0] -= highest + highest;
         for(std::size_t i = 0; i < half; ++i) scratch[i] *= twist[i];
-        montgomery_ntt_internal::transform<MOD>(scratch);
-        for(std::size_t i = half; i-- > 0;){
-            spectrum[2 * i] = spectrum[i];
-            spectrum[2 * i + 1] = scratch[i];
-        }
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(scratch);
+        std::copy(scratch.begin(), scratch.end(), spectrum.begin() + half);
     };
 
-    montgomery_ntt_internal::transform<MOD>(p);
-    montgomery_ntt_internal::transform<MOD>(q);
+    montgomery_ntt_internal::forward_bit_reversed<MOD>(p);
+    montgomery_ntt_internal::forward_bit_reversed<MOD>(q);
     while(index > 1){
         const bool odd = (index & 1U) != 0;
         for(std::size_t i = 0; i < half; ++i){
-            // Q(-x) の評価値は Q(x) のスペクトルの前半・後半を交換したもの。
-            const Residue positive = p[i] * q[i + half];
-            const Residue negative = p[i + half] * q[i];
+            // In bit-reversed order each pair evaluates at opposite roots.
+            const Residue q_positive = q[2 * i], q_negative = q[2 * i + 1];
+            const Residue positive = p[2 * i] * q_negative;
+            const Residue negative = p[2 * i + 1] * q_positive;
             p[i] = odd ? (positive - negative) * inverse_twist[i]
                        : (positive + negative) * inverse_two;
-            q[i] *= q[i + half];
+            q[i] = q_positive * q_negative;
         }
         index >>= 1;
         tail *= tail;
@@ -172,7 +171,7 @@ Modint<MOD> bostan_mori_native(
     // The last index bit is one. Averaging the extracted spectrum gives its constant term.
     Residue constant{};
     for(std::size_t i = 0; i < half; ++i){
-        constant += (p[i] * q[i + half] - p[i + half] * q[i]) * inverse_twist[i];
+        constant += (p[2 * i] * q[2 * i + 1] - p[2 * i + 1] * q[2 * i]) * inverse_twist[i];
     }
     constant *= Residue(half).inv();
     return Modint<MOD>::raw(constant.value());
