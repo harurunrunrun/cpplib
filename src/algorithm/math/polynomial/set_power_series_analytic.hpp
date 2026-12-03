@@ -46,15 +46,16 @@ struct RankDivision{
     }
 };
 
-template<class T>
-void subtract_rank_products(T& value, const T* forward, const T* backward, std::ptrdiff_t count){
+template<bool Subtract, class T>
+void accumulate_rank_products(T& value, const T* forward, const T* backward, std::ptrdiff_t count){
     for(std::ptrdiff_t i = 0; i < count; ++i){
-        value -= forward[i] * backward[-i];
+        if constexpr(Subtract) value -= forward[i] * backward[-i];
+        else value += forward[i] * backward[-i];
     }
 }
 
-template<int MOD>
-void subtract_rank_products(
+template<bool Subtract, int MOD>
+void accumulate_rank_products(
     Modint<MOD>& value, const Modint<MOD>* forward, const Modint<MOD>* backward, std::ptrdiff_t count
 ){
     if constexpr(MOD != 1){
@@ -68,7 +69,9 @@ void subtract_rank_products(
             for(std::ptrdiff_t i = 0; i < size; ++i){
                 sum += static_cast<std::uint64_t>(forward[i].val()) * backward[-i].val();
             }
-            value -= Modint<MOD>::raw(static_cast<int>(sum % MOD));
+            const auto reduced = Modint<MOD>::raw(static_cast<int>(sum % MOD));
+            if constexpr(Subtract) value -= reduced;
+            else value += reduced;
         };
         for(; count > block_size; count -= block_size){
             add_block(block_size);
@@ -170,9 +173,8 @@ std::vector<T> set_power_series_exponential(const std::vector<T>& series){
         for(std::size_t current = 1; current <= transformed.bit_count; ++current){
             T value{};
             const std::size_t last = std::min(current, subset_rank);
-            for(std::size_t source = 1; source <= last; ++source){
-                value += derivative[source] * coefficients[current - source];
-            }
+            accumulate_rank_products<false>(value, derivative.data() + 1,
+                coefficients + current - 1, static_cast<std::ptrdiff_t>(last));
             coefficients[current] = ranks.divide(value, current);
         }
     }
@@ -199,7 +201,7 @@ std::vector<T> set_power_series_logarithm(const std::vector<T>& series){
         for(std::size_t current = 1; current <= transformed.bit_count; ++current){
             T value = ranks.values[current] * coefficients[current];
             const std::size_t first = current - std::min(current - 1, subset_rank);
-            subtract_rank_products(value, derivative.data() + first,
+            accumulate_rank_products<true>(value, derivative.data() + first,
                 polynomial.data() + current - first, static_cast<std::ptrdiff_t>(current - first));
             coefficients[current] = ranks.divide(value, current);
             if constexpr(RankDivision<T>::has_inverse) derivative[current] = value;

@@ -6,6 +6,7 @@ documentation_of: ../../../../src/algorithm/math/polynomial/set_power_series_ana
 部分集合を添字とし、積を互いに素な和集合に対する部分集合畳み込み（subset convolution）とする集合冪級数の指数関数と対数関数を計算する。
 ランク付き zeta 変換、各部分集合上での一変数形式的冪級数の漸化式、Möbius 変換を用いる。
 各変換では必要な次数だけを処理し、漸化式で使う導関数の係数を再利用する。`T` が `inv()` を持つ場合は、次数の逆元を最初にまとめて計算する。
+`T` が `Modint` の場合は、漸化式に現れる係数の積を、64 ビットに収まる項数ごとにまとめてから剰余を取る。
 
 ## `set_power_series_exponential`
 
@@ -27,7 +28,6 @@ std::vector<T> set_power_series_logarithm(const std::vector<T>& series);
 ```
 
 `series[0] == 1` である集合冪級数 $\mathtt{series}$ に対し、$\log(\mathtt{series})$ を返す。
-`T` が `Modint` の場合は、漸化式に現れる係数の積を、64 ビットに収まる項数ごとにまとめてから剰余を取る。
 
 - 時間計算量: $O(n^2 2^n)$
 - 空間計算量: $O(n 2^n)$
