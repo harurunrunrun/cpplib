@@ -25,6 +25,8 @@ void apply(int l, int r, const T& action)
 - `get` は遅延している作用を反映した `k` 番目の要素を返す。
 - `apply` は半開区間 `[l, r)` の各要素に `action` を作用させる。1 点への作用は `apply(k, k + 1, action)` で行う。
 
+各ノードに未伝播の作用の有無を記録し、作用がある場合だけ子へ伝播する。区間更新では、区間の境界が内部を通る祖先を処理する。
+
 ## 時間計算量
 
 - `DualSegtree(int)`, `DualSegtree(vector)`: $O(\texttt{MAX_SIZE})$
