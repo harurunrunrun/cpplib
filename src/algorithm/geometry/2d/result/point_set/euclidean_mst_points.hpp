@@ -15,10 +15,10 @@
 
 namespace euclidean_mst_detail{
 
-template<std::integral Coordinate>
+template<class Arithmetic>
 struct Point{
-    __int128_t x{};
-    __int128_t y{};
+    Arithmetic x{};
+    Arithmetic y{};
 
     Point operator-(const Point& other) const{
         return {
@@ -32,21 +32,19 @@ struct Point{
     }
 };
 
-template<std::integral Coordinate>
-__int128_t cross(const Point<Coordinate>& first, const Point<Coordinate>& second){
-    return static_cast<__int128_t>(first.x) * static_cast<__int128_t>(second.y)
-        - static_cast<__int128_t>(first.y) * static_cast<__int128_t>(second.x);
+template<class Arithmetic>
+Arithmetic cross(const Point<Arithmetic>& first, const Point<Arithmetic>& second){
+    return first.x * second.y - first.y * second.x;
 }
 
-template<std::integral Coordinate>
-__int128_t norm(const Point<Coordinate>& point){
-    return static_cast<__int128_t>(point.x) * static_cast<__int128_t>(point.x)
-        + static_cast<__int128_t>(point.y) * static_cast<__int128_t>(point.y);
+template<class Arithmetic>
+Arithmetic norm(const Point<Arithmetic>& point){
+    return point.x * point.x + point.y * point.y;
 }
 
-template<std::integral Coordinate>
+template<class Arithmetic>
 class DelaunayTriangulation{
-    using GeometryPoint = Point<Coordinate>;
+    using GeometryPoint = Point<Arithmetic>;
 
     struct DirectedEdge{
         int to = 0;
@@ -91,7 +89,7 @@ private:
         first = first - query;
         second = second - query;
         third = third - query;
-        const __int128_t value = cross(second, third) * norm(first)
+        const Arithmetic value = cross(second, third) * norm(first)
             + cross(third, first) * norm(second)
             + cross(first, second) * norm(third);
         return value > 0;
@@ -151,7 +149,7 @@ private:
     }
 
     int orientation(int first, int second, int third) const{
-        const __int128_t value = cross(
+        const Arithmetic value = cross(
             positions_[static_cast<std::size_t>(second)]
                 - positions_[static_cast<std::size_t>(first)],
             positions_[static_cast<std::size_t>(third)]
@@ -457,19 +455,39 @@ __uint128_t squared_distance(
     return abs_dx * abs_dx + abs_dy * abs_dy;
 }
 
-template<std::integral Coordinate>
+template<class Arithmetic, std::integral Coordinate>
 std::vector<std::pair<int, int>> candidate_edges(
-    const std::vector<std::pair<Coordinate, Coordinate>>& points
+    const std::vector<std::pair<Coordinate, Coordinate>>& points,
+    __int128_t origin_x = 0,
+    __int128_t origin_y = 0
 ){
-    using GeometryPoint = Point<Coordinate>;
+    using GeometryPoint = Point<Arithmetic>;
     std::vector<GeometryPoint> geometry_points;
     geometry_points.reserve(points.size());
-    for(const auto& [x, y]: points) geometry_points.push_back({x, y});
-    return DelaunayTriangulation<Coordinate>(std::move(geometry_points)).edges();
+    for(const auto& [x, y]: points){
+        geometry_points.push_back({
+            static_cast<Arithmetic>(static_cast<__int128_t>(x) - origin_x),
+            static_cast<Arithmetic>(static_cast<__int128_t>(y) - origin_y)});
+    }
+    return DelaunayTriangulation<Arithmetic>(std::move(geometry_points)).edges();
 }
 
+struct CoordinateBounds{
+    __int128_t origin_x;
+    __int128_t origin_y;
+    __uint128_t width;
+    __uint128_t height;
+
+    __uint128_t squared_distance_bound() const{
+        // A larger component span already requires a 128-bit weight.
+        constexpr auto narrow_span = std::numeric_limits<std::uint32_t>::max();
+        if(width <= narrow_span && height <= narrow_span) return width * width + height * height;
+        return std::numeric_limits<__uint128_t>::max();
+    }
+};
+
 template<std::integral Coordinate>
-__uint128_t squared_distance_bound(const std::vector<std::pair<Coordinate, Coordinate>>& points){
+CoordinateBounds coordinate_bounds(const std::vector<std::pair<Coordinate, Coordinate>>& points){
     if constexpr(sizeof(Coordinate) <= sizeof(std::uint64_t)){
         auto [min_x, min_y] = points.front();
         auto [max_x, max_y] = points.front();
@@ -479,13 +497,13 @@ __uint128_t squared_distance_bound(const std::vector<std::pair<Coordinate, Coord
             min_y = std::min(min_y, y);
             max_y = std::max(max_y, y);
         }
-        const __uint128_t dx = static_cast<__int128_t>(max_x) - static_cast<__int128_t>(min_x);
-        const __uint128_t dy = static_cast<__int128_t>(max_y) - static_cast<__int128_t>(min_y);
-        // A larger component span already requires a 128-bit weight.
-        constexpr auto narrow_span = std::numeric_limits<std::uint32_t>::max();
-        if(dx <= narrow_span && dy <= narrow_span) return dx * dx + dy * dy;
+        const __int128_t origin_x = min_x, origin_y = min_y;
+        return {origin_x, origin_y,
+            static_cast<__uint128_t>(static_cast<__int128_t>(max_x) - origin_x),
+            static_cast<__uint128_t>(static_cast<__int128_t>(max_y) - origin_y)};
     }
-    return std::numeric_limits<__uint128_t>::max();
+    constexpr auto widest = std::numeric_limits<__uint128_t>::max();
+    return {0, 0, widest, widest};
 }
 
 template<class Weight, std::integral Coordinate>
@@ -528,8 +546,15 @@ EuclideanMstResult euclidean_mst(
     const std::vector<std::pair<Coordinate, Coordinate>>& points
 ){
     if(points.size() <= 1) return {};
-    auto candidates = euclidean_mst_detail::candidate_edges(points);
-    const auto bound = euclidean_mst_detail::squared_distance_bound(points);
+    const auto bounds = euclidean_mst_detail::coordinate_bounds(points);
+    constexpr __uint128_t narrow_span = 28000;
+    // Each incircle term is bounded by four times the fourth power of the span.
+    static_assert(12 * narrow_span * narrow_span * narrow_span * narrow_span
+        <= static_cast<__uint128_t>(std::numeric_limits<std::int64_t>::max()));
+    auto candidates = bounds.width <= narrow_span && bounds.height <= narrow_span
+        ? euclidean_mst_detail::candidate_edges<std::int64_t>(points, bounds.origin_x, bounds.origin_y)
+        : euclidean_mst_detail::candidate_edges<__int128_t>(points);
+    const auto bound = bounds.squared_distance_bound();
     if(bound <= std::numeric_limits<std::uint32_t>::max()){
         return euclidean_mst_detail::kruskal<std::uint32_t>(points, std::move(candidates));
     }
