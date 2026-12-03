@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_TREE_CONSTRUCTION_PERMUTATION_INTERVAL_TREE_HPP_INCLUDED
 
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
@@ -16,11 +17,12 @@ private:
     std::vector<Node> nodes_;
     int root_ = -1;
     std::vector<int> leaf;
-    std::vector<std::vector<int>> ancestor;
+    std::vector<int> parent, path_head, path_position, path_order;
     struct RangeAddMax{
         int n;
         std::vector<int> value, lazy;
-        explicit RangeAddMax(int size): n(size), value(4 * size, -1'000'000'000), lazy(4 * size){}
+        explicit RangeAddMax(int size): n(size),
+            value(4 * static_cast<std::size_t>(size), -1'000'000'000), lazy(value.size()){}
         void add(int v, int l, int r, int ql, int qr, int x){
             if(qr <= l || r <= ql) return;
             if(ql <= l && r <= qr){ value[v] += x; lazy[v] += x; return; }
@@ -45,14 +47,68 @@ private:
         nodes_[v].maximum = std::max(nodes_[v].maximum, nodes_[child].maximum);
         nodes_[v].children.push_back(child);
     }
+    int make_leaf(int index, int value){
+        const int vertex = static_cast<int>(nodes_.size());
+        leaf[index] = vertex;
+        nodes_.push_back({index, index + 1, value, value + 1, true, {}});
+        return vertex;
+    }
+    void build_paths(){
+        if(nodes_[root_].children.size() == leaf.size()) return;
+        parent.assign(nodes_.size(), -1);
+        path_head.resize(nodes_.size());
+        path_position.resize(nodes_.size());
+        path_order.reserve(nodes_.size());
+        std::vector<int> pending{root_};
+        pending.reserve(leaf.size());
+        while(!pending.empty()){
+            const int head = pending.back();
+            pending.pop_back();
+            for(int v = head; v != -1;){
+                path_head[v] = head;
+                path_position[v] = static_cast<int>(path_order.size());
+                path_order.push_back(v);
+                int heavy = -1, largest = 0;
+                for(int child: nodes_[v].children){
+                    parent[child] = v;
+                    const int width = nodes_[child].right - nodes_[child].left;
+                    if(width > largest){
+                        if(heavy != -1) pending.push_back(heavy);
+                        largest = width;
+                        heavy = child;
+                    }else{
+                        pending.push_back(child);
+                    }
+                }
+                v = heavy;
+            }
+        }
+    }
 public:
     explicit PermutationIntervalTree(const std::vector<int>& permutation){
         const int n = static_cast<int>(permutation.size());
         if(n == 0) return;
         std::vector<bool> used(n);
         for(int x: permutation){ if(x < 0 || x >= n || used[x]) throw std::invalid_argument("interval tree requires a permutation"); used[x] = true; }
-        nodes_.reserve(2 * n);
+        nodes_.reserve(2 * permutation.size());
         leaf.resize(n);
+        if(n == 1){
+            root_ = make_leaf(0, permutation.front());
+            return;
+        }
+        if(std::is_sorted(permutation.begin(), permutation.end()) ||
+           std::is_sorted(permutation.rbegin(), permutation.rend())){
+            const int first = make_leaf(0, permutation[0]);
+            const int second = make_leaf(1, permutation[1]);
+            root_ = static_cast<int>(nodes_.size());
+            nodes_.push_back({0, n, 0, n, true, {first, second}});
+            nodes_[root_].children.reserve(permutation.size());
+            for(int i = 2; i < n; ++i){
+                const int child = make_leaf(i, permutation[i]);
+                nodes_[root_].children.push_back(child);
+            }
+            return;
+        }
         RangeAddMax score(n);
         std::vector<int> minimum_stack, maximum_stack, stack;
         for(int i = 0; i < n; ++i){
@@ -69,9 +125,7 @@ public:
             }
             maximum_stack.push_back(i);
             score.add(0, i, 1);
-            int current = static_cast<int>(nodes_.size());
-            leaf[i] = current;
-            nodes_.push_back({i, i + 1, permutation[i], permutation[i] + 1, true, {}});
+            int current = make_leaf(i, permutation[i]);
             while(true){
                 if(!stack.empty()){
                     int top = stack.back();
@@ -102,18 +156,7 @@ public:
         }
         if(stack.size() != 1) throw std::logic_error("interval tree construction");
         root_ = stack.back();
-        std::vector<int> parent(nodes_.size(), -1);
-        for(int v = 0; v < static_cast<int>(nodes_.size()); ++v)
-            for(int c: nodes_[v].children) parent[c] = v;
-        ancestor.push_back(std::move(parent));
-        for(std::size_t span = 1; span < nodes_.size(); span <<= 1){
-            std::vector<int> next(nodes_.size(), -1);
-            for(int v = 0; v < static_cast<int>(nodes_.size()); ++v){
-                int p = ancestor.back()[v];
-                if(p != -1) next[v] = ancestor.back()[p];
-            }
-            ancestor.push_back(std::move(next));
-        }
+        build_paths();
     }
     int root() const{ return root_; }
     const std::vector<Node>& nodes() const{ return nodes_; }
@@ -122,11 +165,11 @@ public:
         if(l < 0 || l >= r || r > static_cast<int>(leaf.size())) throw std::out_of_range("interval tree container query");
         int v = leaf[l];
         if(nodes_[v].right >= r) return v;
-        for(auto it = ancestor.rbegin(); it != ancestor.rend(); ++it){
-            int p = (*it)[v];
-            if(p != -1 && nodes_[p].right < r) v = p;
-        }
-        return ancestor[0][v];
+        if(path_head.empty()) return root_;
+        while(nodes_[path_head[v]].right < r) v = parent[path_head[v]];
+        const auto begin = path_order.begin() + path_position[path_head[v]];
+        const auto end = path_order.begin() + path_position[v] + 1;
+        return *(std::partition_point(begin, end, [&](int node){ return nodes_[node].right >= r; }) - 1);
     }
 };
 
