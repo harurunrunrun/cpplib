@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -35,12 +38,24 @@ class CountPointsInTriangles{
         }
     };
 
-    struct SweepEvent{
-        Point point{};
-        std::size_t vertex = 0;
-        std::size_t rank = 0;
-        bool is_vertex = false;
+    using Difference = std::conditional_t<
+        std::numeric_limits<Coordinate>::digits < std::numeric_limits<std::int64_t>::digits,
+        std::int64_t, __int128_t>;
+    struct Direction{
+        Difference x, y;
+        std::size_t vertex;
     };
+
+    static Direction direction(const Point& origin, const Point& point, std::size_t vertex = 0){
+        return {
+            static_cast<Difference>(point.x) - static_cast<Difference>(origin.x),
+            static_cast<Difference>(point.y) - static_cast<Difference>(origin.y),
+            vertex
+        };
+    }
+    static __int128_t direction_cross(const Direction& left, const Direction& right){
+        return static_cast<__int128_t>(left.x) * right.y - static_cast<__int128_t>(left.y) * right.x;
+    }
 
     static bool less_yx(const Point& first, const Point& second){
         if(first.y != second.y) return first.y < second.y;
@@ -122,86 +137,58 @@ public:
                 - point_prefix[x_begin - points.begin()];
         }
 
+        std::vector<std::size_t> by_height(size), ranks(size);
+        std::iota(by_height.begin(), by_height.end(), std::size_t{0});
+        std::sort(by_height.begin(), by_height.end(), [&](std::size_t left, std::size_t right){
+            return less_yx(vertices_[left], vertices_[right]);
+        });
+        std::vector<Direction> slopes;
+        slopes.reserve(size);
         for(std::size_t first = 0; first < size; ++first){
-            std::vector<SweepEvent> events;
-            events.reserve(size + points.size());
-            for(const Point& point: points){
-                if(point.y > vertices_[first].y){
-                    events.push_back({point, 0, 0, false});
-                }
-            }
-            for(std::size_t second = 0; second < size; ++second){
-                if(vertices_[second].y > vertices_[first].y){
-                    events.push_back({
-                        vertices_[second], second, 0, true
-                    });
-                }
-            }
-            if(events.empty()) continue;
+            const Point& origin = vertices_[first];
+            const auto upper_vertices = std::upper_bound(
+                by_height.begin(), by_height.end(), origin.y,
+                [&](Coordinate y, std::size_t vertex){ return y < vertices_[vertex].y; });
+            if(upper_vertices == by_height.end()) continue;
 
-            std::vector<std::size_t> slope_order(events.size());
-            for(std::size_t index = 0; index < events.size(); ++index){
-                slope_order[index] = index;
+            slopes.clear();
+            for(auto it = upper_vertices; it != by_height.end(); ++it){
+                slopes.push_back(direction(origin, vertices_[*it], *it));
             }
-            std::sort(
-                slope_order.begin(), slope_order.end(),
-                [&](std::size_t left, std::size_t right){
-                    const __int128_t determinant = cross(
-                        vertices_[first],
-                        events[left].point,
-                        events[right].point
-                    );
-                    if(determinant != 0) return determinant < 0;
-                    return left < right;
+            const auto less_slope = [](const Direction& left, const Direction& right){
+                return direction_cross(left, right) < 0;
+            };
+            std::sort(slopes.begin(), slopes.end(), less_slope);
+            std::size_t distinct = 0;
+            for(const Direction& slope: slopes){
+                if(distinct == 0 || direction_cross(slopes[distinct - 1], slope) != 0){
+                    slopes[distinct++] = slope;
                 }
-            );
-            std::size_t rank = 0;
-            events[slope_order.front()].rank = rank;
-            for(std::size_t index = 1; index < slope_order.size(); ++index){
-                if(cross(
-                    vertices_[first],
-                    events[slope_order[index - 1]].point,
-                    events[slope_order[index]].point
-                ) != 0){
-                    ++rank;
-                }
-                events[slope_order[index]].rank = rank;
+                ranks[slope.vertex] = distinct - 1;
             }
+            slopes.resize(distinct);
 
-            std::sort(
-                events.begin(), events.end(),
-                [](const SweepEvent& left, const SweepEvent& right){
-                    if(left.point.y != right.point.y){
-                        return left.point.y < right.point.y;
-                    }
-                    if(left.is_vertex != right.is_vertex){
-                        return left.is_vertex;
-                    }
-                    return left.rank < right.rank;
+            FenwickTree tree(distinct + 1);
+            std::vector<Weight> on(distinct, 0);
+            auto point = std::upper_bound(
+                points.begin(), points.end(), origin.y,
+                [](Coordinate y, const Point& candidate){ return y < candidate.y; });
+            for(auto it = upper_vertices; it != by_height.end(); ++it){
+                const std::size_t second = *it;
+                for(; point != points.end() && point->y < vertices_[second].y; ++point){
+                    const Direction candidate = direction(origin, *point);
+                    const auto position = std::lower_bound(
+                        slopes.begin(), slopes.end(), candidate, less_slope);
+                    if(position == slopes.end()) continue;
+                    const auto rank = static_cast<std::size_t>(position - slopes.begin());
+                    const bool equal = direction_cross(*position, candidate) == 0;
+                    if(equal) on[rank] += point->weight;
+                    // Equal slopes contribute only to the strict prefixes of later slopes.
+                    tree.add(rank + static_cast<std::size_t>(equal), point->weight);
                 }
-            );
-            FenwickTree tree(rank + 1);
-            for(std::size_t begin = 0; begin < events.size();){
-                std::size_t end = begin + 1;
-                while(end < events.size()
-                    && events[end].point.y == events[begin].point.y){
-                    ++end;
-                }
-                for(std::size_t index = begin; index < end; ++index){
-                    if(!events[index].is_vertex) continue;
-                    const Weight less = tree.prefix_sum(events[index].rank);
-                    const Weight at_most = tree.prefix_sum(
-                        events[index].rank + 1
-                    );
-                    edge_left_[first][events[index].vertex] = less;
-                    edge_on_[first][events[index].vertex] = at_most - less;
-                }
-                for(std::size_t index = begin; index < end; ++index){
-                    if(!events[index].is_vertex){
-                        tree.add(events[index].rank, events[index].point.weight);
-                    }
-                }
-                begin = end;
+                const auto rank = ranks[second];
+                edge_left_[first][second] = tree.prefix_sum(rank + 1);
+                edge_on_[first][second] = on[rank];
             }
         }
     }
