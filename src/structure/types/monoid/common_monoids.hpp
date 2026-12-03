@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_TYPES_MONOID_COMMON_MONOIDS_HPP_INCLUDED
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 #include <type_traits>
@@ -10,7 +11,19 @@
 #include "monoid_act.hpp"
 #include "monoid_act_len.hpp"
 
+template<int MOD>
+struct Modint;
+template<int MOD>
+struct FastModint;
+
 namespace common_monoid_internal{
+
+template<class T>
+inline constexpr bool is_static_modint = false;
+template<int MOD>
+inline constexpr bool is_static_modint<Modint<MOD>> = true;
+template<int MOD>
+inline constexpr bool is_static_modint<FastModint<MOD>> = true;
 
 template<class T>
 constexpr T add_op(T left, T right){ return left + right; }
@@ -301,7 +314,17 @@ constexpr T affine_sum_mapping(
     T x,
     long long length
 ){
-    return f.multiplier * x + f.addend * T(length);
+    if constexpr(is_static_modint<T>){
+        constexpr auto modulus = static_cast<std::uint64_t>(T::get_mod());
+        const auto unsigned_length = static_cast<std::uint64_t>(length);
+        const auto reduced_length = unsigned_length < modulus ? unsigned_length
+            : static_cast<std::uint64_t>(T(length).val());
+        const auto value = static_cast<std::uint64_t>(f.multiplier.val()) * x.val()
+            + static_cast<std::uint64_t>(f.addend.val()) * reduced_length;
+        return T::raw(static_cast<int>(value % modulus));
+    }else{
+        return f.multiplier * x + f.addend * T(length);
+    }
 }
 
 template<class T>
@@ -309,6 +332,9 @@ constexpr MonoidAffine<T> affine_composition(
     MonoidAffine<T> f,
     MonoidAffine<T> g
 ){
+    if constexpr(is_static_modint<T>){
+        return {f.multiplier * g.multiplier, affine_sum_mapping(f, g.addend, 1)};
+    }
     return {
         f.multiplier * g.multiplier,
         f.multiplier * g.addend + f.addend
@@ -349,6 +375,9 @@ constexpr SumLengthAggregate<T> affine_sum_length_mapping(
     MonoidAffine<T> f,
     SumLengthAggregate<T> aggregate
 ){
+    if constexpr(is_static_modint<T>){
+        return {affine_sum_mapping(f, aggregate.sum, aggregate.length), aggregate.length};
+    }
     return {
         f.multiplier * aggregate.sum
             + f.addend * T(aggregate.length),
