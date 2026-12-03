@@ -22,22 +22,31 @@ private:
         int n;
         std::vector<int> value, lazy;
         explicit RangeAddMax(int size): n(size),
-            value(4 * static_cast<std::size_t>(size), -1'000'000'000), lazy(value.size()){}
+            value(4 * static_cast<std::size_t>(size)), lazy(value.size()){
+            initialize(1, 0, n);
+        }
+        void initialize(int v, int l, int r){
+            value[v] = n - 1 - l;
+            if(r - l == 1) return;
+            const int m = l + (r - l) / 2;
+            initialize(2*v, l, m);
+            initialize(2*v+1, m, r);
+        }
         void add(int v, int l, int r, int ql, int qr, int x){
-            if(qr <= l || r <= ql) return;
             if(ql <= l && r <= qr){ value[v] += x; lazy[v] += x; return; }
-            int m = (l + r) / 2;
-            add(2*v, l, m, ql, qr, x); add(2*v+1, m, r, ql, qr, x);
+            const int m = l + (r - l) / 2;
+            if(ql < m) add(2*v, l, m, ql, qr, x);
+            if(m < qr) add(2*v+1, m, r, ql, qr, x);
             value[v] = lazy[v] + std::max(value[2*v], value[2*v+1]);
         }
-        int max(int v, int l, int r, int ql, int qr){
-            if(qr <= l || r <= ql) return -1'000'000'000;
-            if(ql <= l && r <= qr) return value[v];
-            int m = (l + r) / 2;
-            return lazy[v] + std::max(max(2*v,l,m,ql,qr),max(2*v+1,m,r,ql,qr));
+        int prefix_max(int v, int l, int r, int end) const{
+            if(r <= end) return value[v];
+            const int m = l + (r - l) / 2;
+            if(end <= m) return lazy[v] + prefix_max(2*v, l, m, end);
+            return lazy[v] + std::max(value[2*v], prefix_max(2*v+1, m, r, end));
         }
         void add(int l, int r, int x){ if(l < r) add(1, 0, n, l, r, x); }
-        int prefix_max(int r){ return r ? max(1, 0, n, 0, r) : -1'000'000'000; }
+        int prefix_max(int r) const{ return prefix_max(1, 0, n, r); }
     };
     static bool adjacent(const Node& a, const Node& b){ return a.maximum == b.minimum || b.maximum == a.minimum; }
     void absorb(int v, int child){
@@ -124,7 +133,6 @@ public:
                 score.add(l, p + 1, permutation[p] - permutation[i]);
             }
             maximum_stack.push_back(i);
-            score.add(0, i, 1);
             int current = make_leaf(i, permutation[i]);
             while(true){
                 if(!stack.empty()){
@@ -142,9 +150,11 @@ public:
                     }
                 }
                 stack.push_back(current);
-                if(stack.size() == 1 || score.prefix_max(nodes_[current].left) != 0) break;
+                // The score at l is n - 1 - l - (maximum - minimum) on [l, i].
+                // It reaches n - 1 - i exactly when that interval is contiguous in value.
+                if(stack.size() == 1 || score.prefix_max(nodes_[current].left) != n - 1 - i) break;
                 int prime = static_cast<int>(nodes_.size());
-                const auto base = nodes_[current];
+                const auto& base = nodes_[current];
                 nodes_.push_back({base.left, base.right, base.minimum, base.maximum, false, {}});
                 absorb(prime, stack.back()); stack.pop_back();
                 do{ absorb(prime, stack.back()); stack.pop_back(); }
@@ -152,7 +162,6 @@ public:
                 std::reverse(nodes_[prime].children.begin(), nodes_[prime].children.end());
                 current = prime;
             }
-            score.add(i, i + 1, 1'000'000'000);
         }
         if(stack.size() != 1) throw std::logic_error("interval tree construction");
         root_ = stack.back();
