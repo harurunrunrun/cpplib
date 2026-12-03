@@ -12,6 +12,12 @@
 
 namespace large_convolution_ntt_internal{
 
+template<class Residue>
+std::array<Residue, 3> square_linear(const Residue& a, const Residue& b){
+    const Residue cross = a * b;
+    return {a * a, cross + cross, b * b};
+}
+
 template<int MOD>
 std::vector<Modint<MOD>> overlap_add(
     const std::vector<Modint<MOD>>& longer,
@@ -64,33 +70,42 @@ std::vector<Modint<MOD>> strided_convolution(
     };
 
     Spectrum left = prepare(a);
-    const auto combine = [&](const Spectrum& right){
+    const auto combine = [&]<bool Square>(const Spectrum& right){
         const auto& roots = convolution_internal::transform_roots<MOD, Residue, false>();
         const Residue root = roots[std::countr_zero(transform_size)];
         Residue power(1);
         for(std::size_t i = 0; i < transform_size; ++i){
-            std::array<Residue, Stride> first, second;
-            for(std::size_t j = 0; j < Stride; ++j){
-                first[j] = left[j][i];
-                second[j] = right[j][i];
-            }
-            // x^Stride = y と置くと、剰余類をまたぐ積には y が 1 個付く。
-            // 変換結果は自然順なので周波数 i の y は root^i。
-            for(std::size_t j = 0; j < Stride; ++j){
-                Residue same, wrapped;
-                for(std::size_t k = 0; k <= j; ++k) same += first[k] * second[j - k];
-                for(std::size_t k = j + 1; k < Stride; ++k){
-                    wrapped += first[k] * second[j + Stride - k];
+            std::array<Residue, Stride> first;
+            for(std::size_t j = 0; j < Stride; ++j) first[j] = left[j][i];
+            // Terms of degree at least Stride wrap once with a factor of root^i.
+            if constexpr(Square && Stride == 4){
+                const auto low = square_linear(first[0], first[1]);
+                const auto high = square_linear(first[2], first[3]);
+                auto middle = square_linear(first[0] + first[2], first[1] + first[3]);
+                for(std::size_t j = 0; j < middle.size(); ++j) middle[j] -= low[j] + high[j];
+                left[0][i] = low[0] + (middle[2] + high[0]) * power;
+                left[1][i] = low[1] + high[1] * power;
+                left[2][i] = low[2] + middle[0] + high[2] * power;
+                left[3][i] = middle[1];
+            }else{
+                std::array<Residue, Stride> second;
+                for(std::size_t j = 0; j < Stride; ++j) second[j] = right[j][i];
+                for(std::size_t j = 0; j < Stride; ++j){
+                    Residue same, wrapped;
+                    for(std::size_t k = 0; k <= j; ++k) same += first[k] * second[j - k];
+                    for(std::size_t k = j + 1; k < Stride; ++k){
+                        wrapped += first[k] * second[j + Stride - k];
+                    }
+                    left[j][i] = j + 1 == Stride ? same : same + wrapped * power;
                 }
-                left[j][i] = j + 1 == Stride ? same : same + wrapped * power;
             }
             power *= root;
         }
     };
     if(&a == &b){
-        combine(left);
+        combine.template operator()<true>(left);
     }else{
-        combine(prepare(b));
+        combine.template operator()<false>(prepare(b));
     }
     for(auto& group: left) montgomery_ntt_internal::transform<MOD>(group, true);
     std::vector<Modint<MOD>> result(a.size() + b.size() - 1);
@@ -139,7 +154,8 @@ std::vector<Modint<MOD>> large_convolution_ntt(
             a, b, maximum_transform_size
         );
     }
-    std::vector<std::vector<residue>> left(left_count),right(right_count);
+    const bool square = &a == &b;
+    std::vector<std::vector<residue>> left(left_count), right(square ? 0 : right_count);
     auto prepare=[&](const auto& source,auto& blocks){
         for(std::size_t block=0;block<blocks.size();++block){
             auto& transformed=blocks[block];transformed.resize(maximum_transform_size);
@@ -149,20 +165,29 @@ std::vector<Modint<MOD>> large_convolution_ntt(
             montgomery_ntt_internal::transform<MOD>(transformed);
         }
     };
-    prepare(a,left);prepare(b,right);
+    prepare(a,left);
+    if(!square) prepare(b,right);
+    const auto& right_blocks = square ? left : right;
     std::vector<Modint<MOD>> result(result_size);
     std::vector<residue> diagonal(maximum_transform_size);
     for(std::size_t sum=0;sum<left_count+right_count-1;++sum){
         const std::size_t first=sum>=right_count?sum-right_count+1:0;
-        const std::size_t last=std::min(sum+1,left_count);
+        const std::size_t last = square ? sum / 2 + 1 : std::min(sum+1,left_count);
         const auto& first_left = left[first];
-        const auto& first_right = right[sum - first];
+        const auto& first_right = right_blocks[sum - first];
+        const bool double_first = square && first != sum - first;
         for(std::size_t j = 0; j < maximum_transform_size; ++j){
-            diagonal[j] = first_left[j] * first_right[j];
+            const residue value = first_left[j] * first_right[j];
+            diagonal[j] = double_first ? value + value : value;
         }
         for(std::size_t i=first+1;i<last;++i){
-            const auto& x=left[i];const auto& y=right[sum-i];
-            for(std::size_t j=0;j<maximum_transform_size;++j) diagonal[j]+=x[j]*y[j];
+            const auto& x = left[i];
+            const auto& y = right_blocks[sum-i];
+            const bool double_pair = square && i != sum - i;
+            for(std::size_t j = 0; j < maximum_transform_size; ++j){
+                const residue value = x[j] * y[j];
+                diagonal[j] += double_pair ? value + value : value;
+            }
         }
         montgomery_ntt_internal::transform<MOD>(diagonal,true);
         const std::size_t offset=sum*block_size;
