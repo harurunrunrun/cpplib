@@ -504,7 +504,8 @@ std::vector<int> lcp_array(const Sequence& s, const std::vector<int>& sa){
             continue;
         }
         const int j = sa[r - 1];
-        while(i + h < n && j + h < n && s[i + h] == s[j + h]){
+        const int limit = n - std::max(i, j);
+        while(h < limit && s[i + h] == s[j + h]){
             h++;
         }
         lcp[r - 1] = h;
