@@ -47,11 +47,9 @@ class DelaunayTriangulation{
     using GeometryPoint = Point<Arithmetic>;
 
     struct DirectedEdge{
-        int to = 0;
+        int to = -1;
         int counterclockwise = 0;
         int clockwise = 0;
-        int reverse = 0;
-        bool enabled = false;
     };
 
 public:
@@ -62,13 +60,11 @@ public:
 
     std::vector<std::pair<int, int>> edges() const{
         std::vector<std::pair<int, int>> result;
-        for(int edge = 0; edge < static_cast<int>(edges_.size()); ++edge){
-            if(!edges_[static_cast<std::size_t>(edge)].enabled) continue;
-            const int reverse = edges_[static_cast<std::size_t>(edge)].reverse;
-            if(edge < reverse) continue;
+        for(int edge = 1; edge < static_cast<int>(edges_.size()); edge += 2){
+            if(edges_[static_cast<std::size_t>(edge)].to < 0) continue;
             result.push_back({
                 edges_[static_cast<std::size_t>(edge)].to,
-                edges_[static_cast<std::size_t>(reverse)].to
+                edges_[static_cast<std::size_t>(edge ^ 1)].to
             });
         }
         for(int vertex = 0; vertex < static_cast<int>(duplicate_to_.size()); ++vertex){
@@ -95,23 +91,25 @@ private:
         return value > 0;
     }
 
-    int allocate_edge(){
-        if(free_edges_.empty()){
-            edges_.push_back({});
-            return static_cast<int>(edges_.size()) - 1;
+    int allocate_edge_pair(){
+        if(free_pairs_.empty()){
+            const int forward = static_cast<int>(edges_.size());
+            edges_.resize(edges_.size() + 2);
+            return forward;
         }
-        const int result = free_edges_.back();
-        free_edges_.pop_back();
+        const int result = free_pairs_.back();
+        free_pairs_.pop_back();
         return result;
     }
 
     std::pair<int, int> add_edge(int first, int second){
-        const int forward = allocate_edge();
-        const int backward = allocate_edge();
+        const int forward = allocate_edge_pair();
+        // Opposite directions are stored in consecutive slots.
+        const int backward = forward ^ 1;
         DirectedEdge& first_edge = edges_[static_cast<std::size_t>(forward)];
         DirectedEdge& second_edge = edges_[static_cast<std::size_t>(backward)];
-        first_edge = {second, forward, forward, backward, true};
-        second_edge = {first, backward, backward, forward, true};
+        first_edge = {second, forward, forward};
+        second_edge = {first, backward, backward};
         return {forward, backward};
     }
 
@@ -121,15 +119,14 @@ private:
             current.clockwise;
         edges_[static_cast<std::size_t>(current.clockwise)].counterclockwise =
             current.counterclockwise;
-        current.enabled = false;
+        current.to = -1;
     }
 
     void erase_edge(int edge){
-        const int reverse = edges_[static_cast<std::size_t>(edge)].reverse;
+        const int reverse = edge ^ 1;
         erase_directed_edge(edge);
         erase_directed_edge(reverse);
-        free_edges_.push_back(edge);
-        free_edges_.push_back(reverse);
+        free_pairs_.push_back(reverse);
     }
 
     void insert_counterclockwise_after(int edge, int after){
@@ -162,9 +159,7 @@ private:
 
     std::pair<int, int> next_vertex(int edge) const{
         const int vertex = edges_[static_cast<std::size_t>(edge)].to;
-        const int next = edges_[static_cast<std::size_t>(
-            edges_[static_cast<std::size_t>(edge)].reverse
-        )].counterclockwise;
+        const int next = edges_[static_cast<std::size_t>(edge ^ 1)].counterclockwise;
         return {vertex, next};
     }
 
@@ -172,7 +167,7 @@ private:
         const int previous_edge = edges_[static_cast<std::size_t>(edge)].clockwise;
         return {
             edges_[static_cast<std::size_t>(previous_edge)].to,
-            edges_[static_cast<std::size_t>(previous_edge)].reverse
+            previous_edge ^ 1
         };
     }
 
@@ -299,9 +294,7 @@ private:
             }
 
             if(choose_first){
-                next_first_edge = edges_[static_cast<std::size_t>(
-                    edges_[static_cast<std::size_t>(current_first_edge)].reverse
-                )].counterclockwise;
+                next_first_edge = edges_[static_cast<std::size_t>(current_first_edge ^ 1)].counterclockwise;
                 const auto [forward, backward] = add_edge(
                     next_first_vertex, second_vertex
                 );
@@ -310,9 +303,7 @@ private:
                 current_first_edge = next_first_edge;
                 first_vertex = next_first_vertex;
             }else{
-                next_second_edge = edges_[static_cast<std::size_t>(
-                    edges_[static_cast<std::size_t>(current_second_edge)].reverse
-                )].clockwise;
+                next_second_edge = edges_[static_cast<std::size_t>(current_second_edge ^ 1)].clockwise;
                 const auto [backward, forward] = add_edge(
                     next_second_vertex, first_vertex
                 );
@@ -398,11 +389,11 @@ private:
 
         if(unique_count >= 2) static_cast<void>(solve_range(0, unique_count));
         for(DirectedEdge& edge: edges_){
-            edge.to = permutation[static_cast<std::size_t>(edge.to)];
+            if(edge.to >= 0) edge.to = permutation[static_cast<std::size_t>(edge.to)];
         }
     }
 
-    std::vector<int> free_edges_;
+    std::vector<int> free_pairs_;
     std::vector<GeometryPoint> positions_;
     std::vector<DirectedEdge> edges_;
     std::vector<int> duplicate_to_;
