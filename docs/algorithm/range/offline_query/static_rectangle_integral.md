@@ -13,7 +13,8 @@ documentation_of: ../../../../src/algorithm/range/offline_query/static_rectangle
 ## 時間計算量
 
 長方形数を $N$、照会数を $Q$ とすると $O((N+Q)\log(N+Q+1))$ 時間、$O(N+Q)$ 空間である。
-x 座標方向の走査と、y 座標方向の Fenwick 木を用いる。
+x 座標方向の走査と、y 座標方向の Fenwick 木を用いる。左右の端ごとに上下の端点をまとめて扱い、y 座標の順位を先に求める。
+座標範囲が小さい場合は、座標ごとの個数から順位と走査順を求める。
 
 ## 注意点
 
