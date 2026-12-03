@@ -49,15 +49,27 @@ class SegmentTree{
     std::vector<int> count;
     std::vector<Length> length;
 
-    void pull(std::size_t node, std::size_t width){
+    bool replace_length(std::size_t node, const Length& value){
+        if(length[node] == value) return false;
+        length[node] = value;
+        return true;
+    }
+
+    bool pull(std::size_t node){
+        if(count[node] > 0) return false;
+        return replace_length(node, length[node * 2] + length[node * 2 + 1]);
+    }
+
+    bool cover(std::size_t node, std::size_t width, int delta){
+        const bool covered = count[node] > 0;
+        count[node] += delta;
         if(count[node] > 0){
+            if(covered) return false;
             const auto left = node * width - leaf_count;
-            length[node] = static_cast<Length>(ys[left + width]) - static_cast<Length>(ys[left]);
-        }else if(width == 1){
-            length[node] = Length(0);
-        }else{
-            length[node] = length[node * 2] + length[node * 2 + 1];
+            return replace_length(node, static_cast<Length>(ys[left + width]) - static_cast<Length>(ys[left]));
         }
+        if(!covered) return false;
+        return width == 1 ? replace_length(node, Length(0)) : pull(node);
     }
 
 public:
@@ -68,32 +80,34 @@ public:
     void add(std::size_t left, std::size_t right, int delta){
         const auto begin = leaf_count + left, end = leaf_count + right;
         if(end - begin == 1){
-            count[begin] += delta;
-            for(std::size_t node = begin, width = 1; node > 0; node /= 2, width *= 2){
-                pull(node, width);
+            std::size_t node = begin;
+            if constexpr(std::is_unsigned_v<Length> && !std::is_same_v<Length, bool>){
+                const Length previous = length[node];
+                if(!cover(node, 1, delta)) return;
+                const Length change = length[node] - previous;
+                while((node /= 2) != 0 && count[node] == 0) length[node] += change;
+            }else if(cover(node, 1, delta)){
+                while((node /= 2) != 0 && pull(node)){}
             }
             return;
         }
         left = begin;
         right = end;
+        std::size_t widest_change = 0;
         for(std::size_t width = 1; left < right; width *= 2){
-            if(left & 1U){
-                count[left] += delta;
-                pull(left++, width);
-            }
-            if(right & 1U){
-                count[--right] += delta;
-                pull(right, width);
-            }
+            if((left & 1U) && cover(left++, width, delta)) widest_change = width;
+            if((right & 1U) && cover(--right, width, delta)) widest_change = width;
             left /= 2;
             right /= 2;
         }
-        // Fully covered subtrees above were updated directly. Rebuild only partial ancestors.
+        if(widest_change == 0) return;
+
         for(std::size_t width = 2; width <= leaf_count; width *= 2){
             const bool partial_left = (begin & (width - 1)) != 0;
             const auto first = begin / width, last = (end - 1) / width;
-            if(partial_left) pull(first, width);
-            if((end & (width - 1)) != 0 && (!partial_left || first != last)) pull(last, width);
+            bool changed = partial_left && pull(first);
+            if((end & (width - 1)) != 0 && (!partial_left || first != last) && pull(last)) changed = true;
+            if(width > widest_change && !changed) break;
         }
     }
 
