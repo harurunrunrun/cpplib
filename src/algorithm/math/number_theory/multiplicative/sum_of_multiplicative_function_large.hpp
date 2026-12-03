@@ -116,8 +116,10 @@ private:
         static constexpr bool linear_function = std::is_same_v<
             PrimePowerFunction, LinearPrimePowerMultiplicativeFunction<MOD>
         >;
+        struct EmptyOffset{};
         struct PrimeData{
             mint prefix_before, first_power, second_power;
+            [[no_unique_address]] std::conditional_t<linear_function, mint, EmptyOffset> leaf_offset;
         };
         const LargeMultiplicativeFunctionSummatory& owner_;
         const std::vector<mint>& prime_prefix_;
@@ -149,12 +151,18 @@ private:
                 const auto p = owner_.primes_[next];
                 if(static_cast<std::uint64_t>(p) * p > limit) break;
                 const auto index = owner_.quotient_index(limit / p, product * p);
-                const auto second = prime_power(next, 2);
-                const auto first_power = prime_power(next, 1);
-                const auto difference = prime_prefix_[index] - prime_data_[next].prefix_before;
                 // 各項は (MOD-1)*MOD 以下。安全な項数ずつ加えて剰余を取る。
-                accumulator += second.val()
-                    + static_cast<std::uint64_t>(first_power.val()) * difference.val();
+                const auto& data = prime_data_[next];
+                if constexpr(linear_function){
+                    accumulator += data.leaf_offset.val()
+                        + static_cast<std::uint64_t>(data.first_power.val()) * prime_prefix_[index].val();
+                }else{
+                    const auto second = prime_power(next, 2);
+                    const auto first_power = prime_power(next, 1);
+                    const auto difference = prime_prefix_[index] - data.prefix_before;
+                    accumulator += second.val()
+                        + static_cast<std::uint64_t>(first_power.val()) * difference.val();
+                }
                 if(++count == block_size){
                     accumulator %= MOD;
                     count = 0;
@@ -218,10 +226,11 @@ private:
         {
             prime_data_.reserve(owner_.primes_.size());
             for(auto prime: owner_.primes_){
-                PrimeData data{prime_prefix_[owner_.table_size_ - prime], {}, {}};
+                PrimeData data{prime_prefix_[owner_.table_size_ - prime], {}, {}, {}};
                 if constexpr(linear_function){
                     data.first_power = function_(prime, 1);
                     data.second_power = function_(prime, 2);
+                    data.leaf_offset = data.second_power - data.first_power * data.prefix_before;
                 }
                 prime_data_.push_back(data);
             }
