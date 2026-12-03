@@ -90,18 +90,18 @@ std::vector<mint<MOD>> inverse_ntt(const std::vector<mint<MOD>>& values, std::si
         work.assign(length, Residue{});
         for(std::size_t i = 0; i < known; ++i) spectrum[i] = Residue(result[i].val());
         for(std::size_t i = 0; i < std::min(next, input_size); ++i) work[i] = Residue(values[i].val());
-        montgomery_ntt_internal::transform<MOD>(spectrum);
-        montgomery_ntt_internal::transform<MOD>(work);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(spectrum);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(work);
         for(std::size_t i = 0; i < length; ++i) work[i] *= spectrum[i];
-        montgomery_ntt_internal::transform<MOD>(work, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(work);
 
         // 循環畳み込みの折り返しは既知の次数より下に限られる。
         const std::size_t extra = next - known;
         for(std::size_t i = 0; i < extra; ++i) work[i] = Residue{} - work[known + i];
         std::fill(work.begin() + extra, work.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(work);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(work);
         for(std::size_t i = 0; i < length; ++i) work[i] *= spectrum[i];
-        montgomery_ntt_internal::transform<MOD>(work, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(work);
         for(std::size_t i = 0; i < extra; ++i) result[known + i] = mint<MOD>::raw(work[i].value());
         known = next;
     }
@@ -137,7 +137,7 @@ std::vector<mint<MOD>> exponential_ntt(
     std::vector<Residue> series_spectrum, inverse_spectrum, work, difference;
     const auto multiply_in_spectrum = [&](const std::vector<Residue>& spectrum){
         for(std::size_t i = 0; i < work.size(); ++i) work[i] *= spectrum[i];
-        montgomery_ntt_internal::transform<MOD>(work, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(work);
     };
     for(std::size_t known = initial; known < size;){
         const std::size_t next = std::min(size, known * 2);
@@ -151,16 +151,16 @@ std::vector<mint<MOD>> exponential_ntt(
         }
         const std::size_t derivative_count = std::min(derivative.size(), next - 1);
         for(std::size_t i = 0; i < derivative_count; ++i) work[i] = Residue(derivative[i].val());
-        montgomery_ntt_internal::transform<MOD>(series_spectrum);
-        montgomery_ntt_internal::transform<MOD>(inverse_spectrum);
-        montgomery_ntt_internal::transform<MOD>(work);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(series_spectrum);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(inverse_spectrum);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(work);
         multiply_in_spectrum(series_spectrum);
 
         // f'g-g' は次数 known-1 から始まる。この範囲では g' の寄与と
         // 循環畳み込みの折り返しがないので、積 f'g の上側を使う。
         for(std::size_t i = 0; i < extra; ++i) work[i] = work[known - 1 + i];
         std::fill(work.begin() + extra, work.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(work);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(work);
         multiply_in_spectrum(inverse_spectrum);
 
         difference.resize(extra);
@@ -169,17 +169,17 @@ std::vector<mint<MOD>> exponential_ntt(
             difference[i] = work[i];
         }
         std::fill(work.begin() + extra, work.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(work);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(work);
         multiply_in_spectrum(series_spectrum);
         for(std::size_t i = 0; i < extra; ++i) result[known + i] = mint<MOD>::raw(work[i].value());
         if(next == size) break;
 
         // 逆数の補正には g*inverse の高次係数と f-log(g) をまとめて使う。
         for(std::size_t i = 0; i < length; ++i) work[i] = series_spectrum[i] * inverse_spectrum[i];
-        montgomery_ntt_internal::transform<MOD>(work, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(work);
         for(std::size_t i = 0; i < extra; ++i) work[i] = work[known + i] + difference[i];
         std::fill(work.begin() + extra, work.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(work);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(work);
         multiply_in_spectrum(inverse_spectrum);
         for(std::size_t i = 0; i < extra; ++i){
             inverse[known + i] = mint<MOD>::raw((Residue{} - work[i]).value());
