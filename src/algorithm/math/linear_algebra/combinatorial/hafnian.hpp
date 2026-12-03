@@ -72,16 +72,10 @@ std::vector<T> set_power_series_exp(const std::vector<T>& connected){
     return result;
 }
 
-}  // namespace hafnian_detail
-
 template<class T>
-T hafnian(const std::vector<std::vector<T>>& matrix){
-    hafnian_detail::validate(matrix);
+T compute_component(const std::vector<std::vector<T>>& matrix){
     const std::size_t size = matrix.size();
     const std::size_t half_size = size / 2;
-    if(half_size >= std::numeric_limits<std::size_t>::digits)[[unlikely]]{
-        throw std::length_error("library assertion fault: size overflow (hafnian).");
-    }
     const std::size_t subset_count = std::size_t{1} << half_size;
     std::vector<T> connected(subset_count);
 
@@ -105,6 +99,7 @@ T hafnian(const std::vector<std::vector<T>>& matrix){
         for(std::size_t subset = 1; subset < last_flag; ++subset){
             const std::size_t offset = stride * subset;
             std::size_t endpoint_pairs = subset;
+            T closed{};
             while(endpoint_pairs != 0){
                 const std::size_t pair = static_cast<std::size_t>(
                     std::countr_zero(endpoint_pairs)
@@ -116,10 +111,12 @@ T hafnian(const std::vector<std::vector<T>>& matrix){
                 const T odd_paths = paths[offset + odd];
                 if(even_paths == T{} && odd_paths == T{}) continue;
 
-                connected[subset | last_flag] +=
+                closed +=
                     even_paths * matrix[second_vertex][even] +
                     odd_paths * matrix[second_vertex][odd];
 
+                const auto& even_edges = matrix[even];
+                const auto& odd_edges = matrix[odd];
                 std::size_t unused_pairs = (last_flag - 1) ^ subset;
                 while(unused_pairs != 0){
                     const std::size_t next_pair = static_cast<std::size_t>(
@@ -128,21 +125,60 @@ T hafnian(const std::vector<std::vector<T>>& matrix){
                     unused_pairs &= unused_pairs - 1;
                     const std::size_t next_even = 2 * next_pair;
                     const std::size_t next_odd = next_even + 1;
-                    const std::size_t next_offset = stride * (
-                        subset | (std::size_t{1} << next_pair)
-                    );
+                    const std::size_t next_offset = offset + (stride << next_pair);
                     paths[next_offset + next_even] +=
-                        even_paths * matrix[even][next_odd] +
-                        odd_paths * matrix[odd][next_odd];
+                        even_paths * even_edges[next_odd] + odd_paths * odd_edges[next_odd];
                     paths[next_offset + next_odd] +=
-                        even_paths * matrix[even][next_even] +
-                        odd_paths * matrix[odd][next_even];
+                        even_paths * even_edges[next_even] + odd_paths * odd_edges[next_even];
                 }
             }
+            connected[subset | last_flag] = std::move(closed);
         }
     }
 
-    return hafnian_detail::set_power_series_exp(connected).back();
+    return set_power_series_exp(connected).back();
+}
+
+}  // namespace hafnian_detail
+
+template<class T>
+T hafnian(const std::vector<std::vector<T>>& matrix){
+    hafnian_detail::validate(matrix);
+    const std::size_t size = matrix.size();
+    if(size / 2 >= std::numeric_limits<std::size_t>::digits)[[unlikely]]{
+        throw std::length_error("library assertion fault: size overflow (hafnian).");
+    }
+    std::vector<bool> visited(size);
+    std::vector<std::vector<std::size_t>> components;
+    for(std::size_t start = 0; start < size; ++start){
+        if(visited[start]) continue;
+        auto& component = components.emplace_back(1, start);
+        visited[start] = true;
+        for(std::size_t i = 0; i < component.size(); ++i){
+            const auto& row = matrix[component[i]];
+            for(std::size_t next = 0; next < size; ++next){
+                if(!visited[next] && row[next] != T{}){
+                    visited[next] = true;
+                    component.push_back(next);
+                }
+            }
+        }
+        if((component.size() & 1U) != 0U) return T{};
+    }
+    if(components.size() == 1) return hafnian_detail::compute_component(matrix);
+
+    T result(1);
+    for(const auto& component: components){
+        const std::size_t width = component.size();
+        std::vector block(width, std::vector<T>(width));
+        for(std::size_t row = 0; row < width; ++row){
+            for(std::size_t column = 0; column < width; ++column){
+                block[row][column] = matrix[component[row]][component[column]];
+            }
+        }
+        result = result * hafnian_detail::compute_component(block);
+    }
+    return result;
 }
 
 template<class T, int MAX_ROW, int MAX_COL>
