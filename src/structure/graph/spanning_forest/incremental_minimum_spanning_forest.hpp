@@ -51,8 +51,8 @@ class IncrementalMinimumSpanningForest{
         || MAX_VERTICES <= std::numeric_limits<int>::max() - MAX_FOREST_EDGES);
 
     using Entry = IncrementalMinimumSpanningForestPathEntry<Weight>;
-    static constexpr auto maximum_monoid =
-        IncrementalMinimumSpanningForestMaximumMonoid<Weight>{};
+    static constexpr auto maximum_monoid = link_cut_tree_internal::PathAggregateOnly<
+        IncrementalMinimumSpanningForestMaximumMonoid<Weight>>{};
     using Forest = LinkCutTree<maximum_monoid, (MAX_VERTICES < 0 || MAX_EDGES < 0
         ? -1 : MAX_VERTICES + MAX_FOREST_EDGES)>;
 

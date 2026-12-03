@@ -15,6 +15,19 @@ namespace link_cut_tree_internal{
 template<class Monoid>
 inline constexpr bool stores_reverse_aggregate = true;
 
+template<class Monoid>
+struct PathAggregateOnly : Monoid{};
+
+template<class Monoid>
+inline constexpr bool stores_reverse_aggregate<PathAggregateOnly<Monoid>> =
+    stores_reverse_aggregate<Monoid>;
+
+template<class Monoid>
+inline constexpr bool stores_path_size = true;
+
+template<class Monoid>
+inline constexpr bool stores_path_size<PathAggregateOnly<Monoid>> = false;
+
 } // namespace link_cut_tree_internal
 
 template<auto Monoid, int MAX_SIZE = -1>
@@ -26,17 +39,20 @@ private:
     template<class Weight, int MAX_VERTICES, int MAX_EDGES>
     friend class IncrementalMinimumSpanningForest;
 
-    static constexpr bool stores_reverse =
-        link_cut_tree_internal::stores_reverse_aggregate<std::remove_cvref_t<decltype(Monoid)>>;
+    using MonoidType = std::remove_cvref_t<decltype(Monoid)>;
+    static constexpr bool stores_reverse = link_cut_tree_internal::stores_reverse_aggregate<MonoidType>;
+    static constexpr bool stores_path_size = link_cut_tree_internal::stores_path_size<MonoidType>;
     struct EmptyStorage{};
+    using IndexStorage = cpplib_detail::StaticOrVector<int,
+        (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
     using ValueStorage = cpplib_detail::StaticOrVector<S,
         (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
 
     struct State{
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> left{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> right{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> parent{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> size{};
+        IndexStorage left{};
+        IndexStorage right{};
+        IndexStorage parent{};
+        [[no_unique_address]] std::conditional_t<stores_path_size, IndexStorage, EmptyStorage> size{};
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> reversed{};
         ValueStorage value;
         ValueStorage aggregate;
@@ -45,7 +61,7 @@ private:
             left.resize(static_cast<std::size_t>(n));
             right.resize(static_cast<std::size_t>(n));
             parent.resize(static_cast<std::size_t>(n));
-            size.resize(static_cast<std::size_t>(n));
+            if constexpr(stores_path_size) size.resize(static_cast<std::size_t>(n));
             reversed.resize(static_cast<std::size_t>(n));
             value.resize(static_cast<std::size_t>(n));
             aggregate.resize(static_cast<std::size_t>(n));
@@ -60,7 +76,7 @@ private:
     void check_vertex(int v, const char* message) const{
         if(v < 0 || _n <= v)[[unlikely]] throw std::runtime_error(message);
     }
-    int size_or_zero(int v) const{
+    int size_or_zero(int v) const requires(stores_path_size){
         return v == -1 ? 0 : state->size[v];
     }
     S aggregate_or_e(int v) const{
@@ -74,7 +90,9 @@ private:
         return p == -1 || (state->left[p] != v && state->right[p] != v);
     }
     void pull(int v){
-        state->size[v] = size_or_zero(state->left[v]) + 1 + size_or_zero(state->right[v]);
+        if constexpr(stores_path_size){
+            state->size[v] = size_or_zero(state->left[v]) + 1 + size_or_zero(state->right[v]);
+        }
         state->aggregate[v] = Monoid.op(
             aggregate_or_e(state->left[v]),
             Monoid.op(state->value[v], aggregate_or_e(state->right[v]))
@@ -200,12 +218,12 @@ private:
         state->left[middle] = state->right[middle] = -1;
         state->parent[right] = -1;
         state->parent[middle] = second;
-        state->size[middle] = 1;
+        if constexpr(stores_path_size) state->size[middle] = 1;
         state->value[middle] = state->aggregate[middle] = value;
         if constexpr(stores_reverse) state->rev_aggregate[middle] = value;
         return true;
     }
-    int kth_in_auxiliary_tree(int v, int k){
+    int kth_in_auxiliary_tree(int v, int k) requires(stores_path_size){
         while(true){
             push(v);
             const int left_size = size_or_zero(state->left[v]);
@@ -229,7 +247,7 @@ public:
         state = std::make_unique<State>(_n);
         for(int k = 0; k < (MAX_SIZE < 0 ? _n : MAX_SIZE); k++){
             state->left[k] = state->right[k] = state->parent[k] = -1;
-            state->size[k] = 1;
+            if constexpr(stores_path_size) state->size[k] = 1;
             state->reversed[k] = false;
             state->value[k] = Monoid.e();
             state->aggregate[k] = Monoid.e();
@@ -259,14 +277,14 @@ public:
         state->left.ensure(static_cast<std::size_t>(next_size));
         state->right.ensure(static_cast<std::size_t>(next_size));
         state->parent.ensure(static_cast<std::size_t>(next_size));
-        state->size.ensure(static_cast<std::size_t>(next_size));
+        if constexpr(stores_path_size) state->size.ensure(static_cast<std::size_t>(next_size));
         state->reversed.ensure(static_cast<std::size_t>(next_size));
         state->value.ensure(static_cast<std::size_t>(next_size));
         state->aggregate.ensure(static_cast<std::size_t>(next_size));
         if constexpr(stores_reverse) state->rev_aggregate.ensure(static_cast<std::size_t>(next_size));
         const int vertex = _n;
         state->left[vertex] = state->right[vertex] = state->parent[vertex] = -1;
-        state->size[vertex] = 1;
+        if constexpr(stores_path_size) state->size[vertex] = 1;
         state->reversed[vertex] = false;
         state->value[vertex] = state->aggregate[vertex] = initial;
         if constexpr(stores_reverse) state->rev_aggregate[vertex] = initial;
@@ -328,19 +346,19 @@ public:
         access(v);
         return state->aggregate[v];
     }
-    int path_size(int u, int v){
+    int path_size(int u, int v) requires(stores_path_size){
         check_vertex(u, "library assertion fault: range violation (path_size).");
         check_vertex(v, "library assertion fault: range violation (path_size).");
         if(!expose_path_unchecked(u, v)) return -1;
         return state->size[v];
     }
-    int kth_on_path(int u, int v, int k){
+    int kth_on_path(int u, int v, int k) requires(stores_path_size){
         check_vertex(u, "library assertion fault: range violation (kth_on_path).");
         check_vertex(v, "library assertion fault: range violation (kth_on_path).");
         if(k < 0 || !expose_path_unchecked(u, v) || state->size[v] <= k) return -1;
         return kth_in_auxiliary_tree(v, k);
     }
-    int jump(int u, int v, int k){
+    int jump(int u, int v, int k) requires(stores_path_size){
         return kth_on_path(u, v, k);
     }
 };
