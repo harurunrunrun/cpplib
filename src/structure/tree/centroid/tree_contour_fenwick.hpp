@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <variant>
@@ -20,7 +21,7 @@ class TreeContourFenwick{
         >>;
         struct Consecutive{ Distance first, last; };
         std::variant<std::monostate, Consecutive, std::vector<Distance>> coordinates;
-        std::vector<T> bit;
+        std::span<T> bit;
 
         static UnsignedDistance difference(Distance high, Distance low){
             return static_cast<UnsignedDistance>(
@@ -40,18 +41,20 @@ class TreeContourFenwick{
                 coordinates = Consecutive{distance, distance};
             }
         }
-        void build(){
+        std::size_t build_coordinates(){
             if(const auto* bounds = std::get_if<Consecutive>(&coordinates)){
                 // 0・1 の辺では、最遠点へのパスだけで途中の全距離が現れる。
-                bit.resize(static_cast<std::size_t>(difference(bounds->last, bounds->first)) + 2);
+                return static_cast<std::size_t>(difference(bounds->last, bounds->first)) + 2;
             }else if(auto* values = std::get_if<std::vector<Distance>>(&coordinates)){
                 std::sort(values->begin(), values->end());
                 values->erase(std::unique(values->begin(), values->end()), values->end());
-                bit.resize(values->size() + 1);
+                const auto count = values->size();
                 if(difference(values->back(), values->front()) == values->size() - 1){
                     coordinates = Consecutive{values->front(), values->back()};
                 }
+                return count + 1;
             }
+            return 0;
         }
         int coordinate_count() const{ return bit.empty() ? 0 : static_cast<int>(bit.size() - 1); }
         int lower(Distance x) const{
@@ -117,6 +120,7 @@ class TreeContourFenwick{
     };
     CentroidDistanceIndex<Distance, MAX_SIZE> index;
     std::vector<Bucket> buckets;
+    std::vector<T> bit_storage;
     std::vector<T> initial;
 public:
     TreeContourFenwick(const std::vector<T>& values,
@@ -134,7 +138,23 @@ public:
             buckets[e.centroid].observe(e.distance, unit_steps);
             if(e.branch != -1 && e.centroid != v) buckets[size() + e.branch].observe(e.distance, unit_steps);
         }
-        for(auto& b: buckets) b.build();
+        {
+            std::vector<std::size_t> lengths;
+            lengths.reserve(buckets.size());
+            std::size_t total = 0;
+            for(auto& bucket: buckets){
+                const auto length = bucket.build_coordinates();
+                if(length > bit_storage.max_size() - total) throw std::length_error("contour storage too large");
+                lengths.push_back(length);
+                total += length;
+            }
+            bit_storage.resize(total);
+            auto remaining = std::span<T>(bit_storage);
+            for(std::size_t i = 0; i < buckets.size(); ++i){
+                buckets[i].bit = remaining.first(lengths[i]);
+                remaining = remaining.subspan(lengths[i]);
+            }
+        }
         if constexpr(!RangeAdd){
             for(int v = 0; v < size(); ++v) for(const auto& e: index.entries(v)){
                 auto& a = buckets[e.centroid]; a.bit[a.lower(e.distance) + 1] += values[v];
