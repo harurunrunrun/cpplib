@@ -35,7 +35,7 @@ Polynomial<MOD> shift_numerator_ntt(
             spectrum[i] = Residue(polynomial[i].val());
         }
         std::fill(spectrum.begin() + polynomial.size(), spectrum.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(spectrum);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(spectrum);
     };
     transform_polynomial(divisor_spectrum, denominator);
     transform_polynomial(reciprocal_spectrum, reciprocal);
@@ -43,15 +43,15 @@ Polynomial<MOD> shift_numerator_ntt(
     const auto reduce_spectrum = [&]{
         // Only the high coefficients are needed to construct the reversed quotient.
         std::copy(value.begin(), value.end(), workspace.begin());
-        montgomery_ntt_internal::transform<MOD>(workspace, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(workspace);
         std::reverse_copy(workspace.begin() + degree, workspace.begin() + 2 * degree, workspace.begin());
         std::fill(workspace.begin() + degree, workspace.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(workspace);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(workspace);
         for(std::size_t i = 0; i < length; ++i) workspace[i] *= reciprocal_spectrum[i];
-        montgomery_ntt_internal::transform<MOD>(workspace, true);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(workspace);
         std::reverse(workspace.begin(), workspace.begin() + degree);
         std::fill(workspace.begin() + degree, workspace.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(workspace);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(workspace);
         // Leave the remainder transformed so it can be squared directly.
         for(std::size_t i = 0; i < length; ++i) value[i] -= workspace[i] * divisor_spectrum[i];
     };
@@ -65,10 +65,10 @@ Polynomial<MOD> shift_numerator_ntt(
     if(!std::has_single_bit(start)){
         x_spectrum.resize(length);
         x_spectrum[1] = Residue(1);
-        montgomery_ntt_internal::transform<MOD>(x_spectrum);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(x_spectrum);
     }
     for(std::size_t i = 0; i < degree; ++i) value[i] = Residue((-denominator[i + 1]).val());
-    montgomery_ntt_internal::transform<MOD>(value);
+    montgomery_ntt_internal::forward_bit_reversed<MOD>(value);
     while(steps > 0){
         for(auto& coefficient: value) coefficient *= coefficient;
         if(multiply_by_x[--steps]){
@@ -80,7 +80,7 @@ Polynomial<MOD> shift_numerator_ntt(
     transform_polynomial(workspace, numerator);
     for(std::size_t i = 0; i < length; ++i) value[i] *= workspace[i];
     reduce_spectrum();
-    montgomery_ntt_internal::transform<MOD>(value, true);
+    montgomery_ntt_internal::inverse_bit_reversed<MOD>(value);
     Polynomial<MOD> result(degree);
     for(std::size_t i = 0; i < degree; ++i) result[i] = Modint<MOD>::raw(value[i].value());
     polynomial_internal::trim(result);
