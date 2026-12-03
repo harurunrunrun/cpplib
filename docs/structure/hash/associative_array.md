@@ -5,6 +5,8 @@ documentation_of: ../../../src/structure/hash/associative_array.hpp
 
 Robin Hood 法によるオープンアドレス法のハッシュテーブル。削除では後方シフトを行うため、墓標（tombstone）を残さない。
 
+自明に初期化・コピー・移動代入できるキーと値はスロットに直接格納し、探索距離の欄で空きスロットを識別する。
+
 固定長版のバケット数は $2 \cdot \texttt{MAX_SIZE}$ 以上の最小の 2 冪で、領域は構築時にヒープへ確保する。
 
 ## テンプレート引数

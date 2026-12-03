@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include "../array/static_or_vector.hpp"
 
@@ -55,13 +56,36 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
     };
 
     struct Slot{
-        std::optional<Entry> entry;
-        std::size_t distance = 0;
+        static constexpr bool inline_entry = std::is_trivially_copyable_v<Entry> &&
+            std::is_trivially_default_constructible_v<Entry> &&
+            std::is_trivially_move_assignable_v<Entry>;
+
+        std::conditional_t<inline_entry, Entry, std::optional<Entry>> storage{};
+        // Zero marks an empty slot. Occupied slots store probe distance plus one.
+        std::uint32_t distance = 0;
+
+        Entry& entry(){
+            if constexpr(inline_entry) return storage;
+            else return *storage;
+        }
+        const Entry& entry() const{
+            if constexpr(inline_entry) return storage;
+            else return *storage;
+        }
+        void emplace(Entry&& item, std::uint32_t probe_distance){
+            if constexpr(inline_entry) storage = std::move(item);
+            else storage.emplace(std::move(item));
+            distance = probe_distance;
+        }
+        void clear(){
+            if constexpr(!inline_entry) storage.reset();
+            distance = 0;
+        }
     };
 
     struct Position{
         std::size_t index;
-        std::size_t distance;
+        std::uint32_t distance;
         bool found;
     };
 
@@ -88,9 +112,9 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
             state_->slots = std::move(replacement);
             size_ = 0;
             for(auto& slot: previous){
-                if(slot.entry){
-                    const auto index = hash_key(slot.entry->key) & (capacity - 1);
-                    place_entry(index, 0, std::move(*slot.entry));
+                if(slot.distance != 0){
+                    const auto index = hash_key(slot.entry().key) & (capacity - 1);
+                    place_entry(index, 1, std::move(slot.entry()));
                 }
             }
         }
@@ -112,30 +136,29 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
     Position probe(const Key& key, std::size_t hash) const{
         const std::size_t mask = table_storage_capacity() - 1;
         std::size_t index = hash & mask;
-        std::size_t distance = 0;
+        std::uint32_t distance = 1;
         while(true){
             const Slot& slot = state_->slots[index];
-            if(!slot.entry || slot.distance < distance) return {index, distance, false};
-            if(equal_(slot.entry->key, key)) return {index, distance, true};
+            if(slot.distance < distance) return {index, distance, false};
+            if(equal_(slot.entry().key, key)) return {index, distance, true};
             index = (index + 1) & mask;
             ++distance;
         }
     }
 
-    T& place_entry(std::size_t index, std::size_t distance, Entry&& incoming){
+    T& place_entry(std::size_t index, std::uint32_t distance, Entry&& incoming){
         const std::size_t mask = table_storage_capacity() - 1;
         // The first swap places the new entry. Later swaps only move displaced entries.
         Slot* placed = nullptr;
         while(true){
             Slot& slot = state_->slots[index];
-            if(!slot.entry){
-                slot.entry.emplace(std::move(incoming));
-                slot.distance = distance;
+            if(slot.distance == 0){
+                slot.emplace(std::move(incoming), distance);
                 ++size_;
-                return (placed ? placed : &slot)->entry->value;
+                return (placed ? placed : &slot)->entry().value;
             }
             if(slot.distance < distance){
-                std::swap(*slot.entry, incoming);
+                std::swap(slot.entry(), incoming);
                 std::swap(slot.distance, distance);
                 if(placed == nullptr) placed = &slot;
             }
@@ -150,7 +173,7 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
             if((static_cast<std::size_t>(size_) + 1) * 2 > table_storage_capacity()){
                 rehash(table_storage_capacity() * 2);
                 position.index = hash & (table_storage_capacity() - 1);
-                position.distance = 0;
+                position.distance = 1;
             }
         }
         if(size_ == MAX_SIZE)[[unlikely]]{
@@ -165,7 +188,7 @@ class AssociativeArray : public associative_array_detail::CapacityReport<
     T& get_or_insert(K&& key){
         const auto hash = hash_key(key);
         const auto position = probe(key, hash);
-        if(position.found) return state_->slots[position.index].entry->value;
+        if(position.found) return state_->slots[position.index].entry().value;
         return insert_new(position, hash, {std::forward<K>(key), T()});
     }
 
@@ -191,12 +214,12 @@ public:
 
     T* find(const Key& key){
         const auto position = probe(key, hash_key(key));
-        return position.found ? &state_->slots[position.index].entry->value : nullptr;
+        return position.found ? &state_->slots[position.index].entry().value : nullptr;
     }
 
     const T* find(const Key& key) const{
         const auto position = probe(key, hash_key(key));
-        return position.found ? &state_->slots[position.index].entry->value : nullptr;
+        return position.found ? &state_->slots[position.index].entry().value : nullptr;
     }
 
     bool contains(const Key& key) const{ return find(key) != nullptr; }
@@ -217,7 +240,7 @@ public:
         const auto hash = hash_key(key);
         const auto position = probe(key, hash);
         if(position.found){
-            state_->slots[position.index].entry->value = std::move(value);
+            state_->slots[position.index].entry().value = std::move(value);
             return false;
         }
         insert_new(position, hash, {std::move(key), std::move(value)});
@@ -234,23 +257,19 @@ public:
         const auto mask = table_storage_capacity() - 1;
         auto index = position.index;
         std::size_t next = (index + 1) & mask;
-        while(state_->slots[next].entry && state_->slots[next].distance > 0){
-            state_->slots[index].entry = std::move(state_->slots[next].entry);
-            state_->slots[index].distance = state_->slots[next].distance - 1;
+        while(state_->slots[next].distance > 1){
+            state_->slots[index] = std::move(state_->slots[next]);
+            --state_->slots[index].distance;
             index = next;
             next = (next + 1) & mask;
         }
-        state_->slots[index].entry.reset();
-        state_->slots[index].distance = 0;
+        state_->slots[index].clear();
         --size_;
         return true;
     }
 
     void clear(){
-        for(Slot& slot: state_->slots){
-            slot.entry.reset();
-            slot.distance = 0;
-        }
+        for(Slot& slot: state_->slots) slot.clear();
         size_ = 0;
     }
 };
