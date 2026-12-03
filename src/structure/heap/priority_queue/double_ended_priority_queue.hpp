@@ -8,6 +8,7 @@
 #include <functional>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -73,72 +74,63 @@ private:
         }
     }
 
-    int best_descendant(int index, bool take_min) const{
-        int best = -1;
-        const long long child = static_cast<long long>(index) * 2 + 1;
-        for(long long candidate = child; candidate <= child + 1 && candidate < count; candidate++){
-            if(best == -1 ||
-               (take_min ? less_value(static_cast<int>(candidate), best) : less_value(best, static_cast<int>(candidate)))){
-                best = static_cast<int>(candidate);
+    template<bool Min>
+    bool precedes(int lhs, int rhs) const{
+        if constexpr(Min) return less_value(lhs, rhs);
+        else return less_value(rhs, lhs);
+    }
+
+    template<bool Min>
+    int better(int first, int second) const{
+        return precedes<Min>(second, first) ? second : first;
+    }
+
+    template<bool Min>
+    int best_child(int index) const{
+        const int child = index * 2 + 1;
+        return child + 1 < count ? better<Min>(child, child + 1) : child;
+    }
+
+    template<bool Min>
+    int best_descendant(int index) const{
+        if(index >= count / 4) return best_child<Min>(index);
+        const int grandchild = index * 4 + 3;
+        if(count - grandchild >= 4){
+            const int left = better<Min>(grandchild, grandchild + 1);
+            const int right = better<Min>(grandchild + 2, grandchild + 3);
+            const int best_grandchild = better<Min>(left, right);
+            if constexpr(std::is_integral_v<T> &&
+                         (std::is_same_v<Compare, std::less<T>> || std::is_same_v<Compare, std::greater<T>>)){
+                // The opposite-level children cannot improve on their own children.
+                return best_grandchild;
             }
+            return better<Min>(best_child<Min>(index), best_grandchild);
         }
-        const long long grandchild = static_cast<long long>(index) * 4 + 3;
-        for(long long candidate = grandchild; candidate <= grandchild + 3 && candidate < count; candidate++){
-            if(best == -1 ||
-               (take_min ? less_value(static_cast<int>(candidate), best) : less_value(best, static_cast<int>(candidate)))){
-                best = static_cast<int>(candidate);
-            }
+        int best = best_child<Min>(index);
+        for(int candidate = grandchild; candidate < count; candidate++){
+            best = better<Min>(best, candidate);
         }
         return best;
     }
 
-    void trickle_down_min(int index){
-        while(true){
-            int next = best_descendant(index, true);
-            if(next == -1) return;
-            const long long first_grandchild = static_cast<long long>(index) * 4 + 3;
-            if(next >= first_grandchild){
-                if(!less_value(next, index)) return;
-                swap_values(heap[static_cast<std::size_t>(next)], heap[static_cast<std::size_t>(index)]);
-                int parent = (next - 1) >> 1;
-                if(less_value(parent, next)){
-                    swap_values(heap[static_cast<std::size_t>(parent)], heap[static_cast<std::size_t>(next)]);
-                }
-                index = next;
-            }else{
-                if(less_value(next, index)){
-                    swap_values(heap[static_cast<std::size_t>(next)], heap[static_cast<std::size_t>(index)]);
-                }
-                return;
+    template<bool Min>
+    void trickle_down_level(int index){
+        while(index < count / 2){
+            const int next = best_descendant<Min>(index);
+            if(!precedes<Min>(next, index)) return;
+            swap_values(heap[static_cast<std::size_t>(next)], heap[static_cast<std::size_t>(index)]);
+            const int parent = (next - 1) >> 1;
+            if(parent == index) return;
+            if(precedes<Min>(parent, next)){
+                swap_values(heap[static_cast<std::size_t>(parent)], heap[static_cast<std::size_t>(next)]);
             }
-        }
-    }
-
-    void trickle_down_max(int index){
-        while(true){
-            int next = best_descendant(index, false);
-            if(next == -1) return;
-            const long long first_grandchild = static_cast<long long>(index) * 4 + 3;
-            if(next >= first_grandchild){
-                if(!less_value(index, next)) return;
-                swap_values(heap[static_cast<std::size_t>(next)], heap[static_cast<std::size_t>(index)]);
-                int parent = (next - 1) >> 1;
-                if(less_value(next, parent)){
-                    swap_values(heap[static_cast<std::size_t>(parent)], heap[static_cast<std::size_t>(next)]);
-                }
-                index = next;
-            }else{
-                if(less_value(index, next)){
-                    swap_values(heap[static_cast<std::size_t>(next)], heap[static_cast<std::size_t>(index)]);
-                }
-                return;
-            }
+            index = next;
         }
     }
 
     void trickle_down(int index){
-        if(min_level(index)) trickle_down_min(index);
-        else trickle_down_max(index);
+        if(min_level(index)) trickle_down_level<true>(index);
+        else trickle_down_level<false>(index);
     }
 
     int max_index() const{
@@ -211,7 +203,7 @@ public:
         count--;
         if(count > 0){
             heap[0] = std::move(heap[static_cast<std::size_t>(count)]);
-            trickle_down_min(0);
+            trickle_down_level<true>(0);
         }
         return result;
     }
@@ -225,7 +217,7 @@ public:
         count--;
         if(index < count){
             heap[static_cast<std::size_t>(index)] = std::move(heap[static_cast<std::size_t>(count)]);
-            trickle_down_max(index);
+            trickle_down_level<false>(index);
         }
         return result;
     }
