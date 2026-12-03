@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <deque>
+#include <limits>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -21,16 +23,29 @@ Polynomial<MOD> product_of_polynomial_sequence(
         Polynomial<MOD> coefficients;
     };
     Modint<MOD> scale{1};
+    std::size_t zero_prefix = 0;
     std::vector<Factor> inputs;
     inputs.reserve(polynomials.size());
-    for(Polynomial<MOD> polynomial: polynomials){
-        polynomial_internal::trim(polynomial);
-        if(polynomial.empty()) return {};
-        if(polynomial.size() == 1) scale *= polynomial.front();
-        else inputs.push_back({polynomial.size() - 1, std::move(polynomial)});
+    const auto nonzero = [](const Modint<MOD>& coefficient){ return coefficient != Modint<MOD>{}; };
+    for(const auto& polynomial: polynomials){
+        const auto first = std::find_if(polynomial.begin(), polynomial.end(), nonzero);
+        if(first == polynomial.end()) return {};
+        const auto last = std::find_if(polynomial.rbegin(), polynomial.rend(), nonzero).base();
+        const auto offset = static_cast<std::size_t>(first - polynomial.begin());
+        if(offset > std::numeric_limits<std::size_t>::max() - zero_prefix){
+            throw std::length_error("polynomial product is too large");
+        }
+        zero_prefix += offset;
+        const auto degree = static_cast<std::size_t>(last - first - 1);
+        if(degree == 0) scale *= *first;
+        else inputs.push_back({degree, Polynomial<MOD>(first, last)});
     }
     if(scale == Modint<MOD>{}) return {};
-    if(inputs.empty()) return {scale};
+    if(inputs.empty()){
+        Polynomial<MOD> monomial(zero_prefix);
+        monomial.push_back(scale);
+        return monomial;
+    }
     const auto smaller = [](const Factor& left, const Factor& right){ return left.degree < right.degree; };
     if(!std::is_sorted(inputs.begin(), inputs.end(), smaller)) std::sort(inputs.begin(), inputs.end(), smaller);
 
@@ -57,6 +72,7 @@ Polynomial<MOD> product_of_polynomial_sequence(
         for(auto& coefficient: result) coefficient *= scale;
         polynomial_internal::trim(result);
     }
+    if(!result.empty()) result.insert(result.begin(), zero_prefix, Modint<MOD>{});
     return result;
 }
 
