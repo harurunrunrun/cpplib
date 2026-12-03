@@ -141,6 +141,21 @@ private:
         return result;
     }
 
+    int count_between(int root, int left, int right) const{
+        while(root != -1){
+            const auto& current = positions[static_cast<std::size_t>(root)];
+            if(root < left){
+                root = current.right;
+            }else if(root >= right){
+                root = current.left;
+            }else{
+                return 1 + node_size(current.left) - count_less(current.left, left)
+                    + count_less(current.right, right);
+            }
+        }
+        return 0;
+    }
+
     Candidate merge_candidate(Candidate left, Candidate right) const{
         if(left.balance == 0) return right;
         if(right.balance == 0) return left;
@@ -257,10 +272,11 @@ public:
         const Candidate candidate = merge_candidate(left_result, right_result);
         if(candidate.balance == 0) return std::nullopt;
         const T& value = values[static_cast<std::size_t>(candidate.representative)];
+        const int half = (right - left) / 2;
+        if(candidate.balance > half) return value;
         const auto iterator = roots.find(value);
-        const int frequency = count_less(iterator->second, right) -
-            count_less(iterator->second, left);
-        if((right - left) / 2 < frequency) return value;
+        const int root = iterator->second;
+        if(node_size(root) > half && count_between(root, left, right) > half) return value;
         return std::nullopt;
     }
 };
