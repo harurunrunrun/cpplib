@@ -13,7 +13,7 @@ explicit SegmentLiChaoTree(std::vector<long long> query_coordinates)
 
 クエリに使う全 $x$ 座標を渡す。重複や未整列の入力を許す。以下、$K$ を相異なるクエリ座標の個数とする。
 
-$K > 0$ のとき、木のノードを行きがけ順に $2K-1$ 個配置する。直線の追加では、中点で値が小さい直線を現在のノードに置き、もう一方が端点までに値を改善する子だけを調べる。
+$K > 0$ のとき、木のノードを行きがけ順に $2K-1$ 個配置する。直線と格納の有無は別々の配列に保持する。直線の追加では、中点で値が小さい直線を現在のノードに置き、もう一方が端点までに値を改善する子だけを反復処理する。
 
 ## Line
 
@@ -80,4 +80,4 @@ const std::vector<long long>& coordinates() const
 - `query` の座標はコンストラクタで与えた座標のいずれかでなければならない。未登録の座標は `std::runtime_error` を投げる。
 - 線分の有効範囲は座標値の半開区間 $[l,r)$ である。`r < l` は `std::runtime_error` を投げる。
 - 一次関数の評価値が `long long` に収まらない場合は `std::overflow_error` を投げる。
-- 追加時の再帰スタックは $O(\log K)$、`query` の追加領域は $O(1)$。
+- `add_segment` の再帰スタックは $O(\log K)$、`add_line` と `query` の追加領域は $O(1)$。

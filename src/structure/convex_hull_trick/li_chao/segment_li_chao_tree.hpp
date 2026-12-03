@@ -32,10 +32,15 @@ public:
 
 private:
     std::vector<long long> xs_;
-    std::vector<std::optional<Line>> lines_;
+    std::vector<Line> lines_;
+    std::vector<unsigned char> occupied_;
     bool has_line_ = false;
 
     static bool less_at(const Line& left, const Line& right, long long x){
+        long long slope_difference;
+        if(!__builtin_sub_overflow(left.slope, right.slope, &slope_difference)){
+            return static_cast<__int128_t>(slope_difference) * x + left.intercept < right.intercept;
+        }
         return left.eval128(x) < right.eval128(x);
     }
 
@@ -44,24 +49,28 @@ private:
     }
 
     void add_line_impl(std::size_t node, int left, int right, Line line){
-        auto& current = lines_[node];
-        if(!current){
-            current = line;
-            return;
+        while(occupied_[node]){
+            auto& current = lines_[node];
+            if(line.slope == current.slope){
+                if(line.intercept < current.intercept) current = line;
+                return;
+            }
+            const int middle = left + (right - left) / 2;
+            if(less_at(line, current, xs_[middle])) std::swap(line, current);
+            if(right - left == 1) return;
+            // The line losing at the midpoint can improve only towards one end.
+            if(line.slope > current.slope){
+                if(!less_at(line, current, xs_[left])) return;
+                ++node;
+                right = middle;
+            }else{
+                if(!less_at(line, current, xs_[right - 1])) return;
+                node = right_child(node, left, middle);
+                left = middle;
+            }
         }
-        if(line.slope == current->slope){
-            if(line.intercept < current->intercept) *current = line;
-            return;
-        }
-        const int middle = left + (right - left) / 2;
-        if(less_at(line, *current, xs_[middle])) std::swap(line, *current);
-        if(right - left == 1) return;
-        // The line losing at the midpoint can improve only towards one end.
-        if(line.slope > current->slope){
-            if(less_at(line, *current, xs_[left])) add_line_impl(node + 1, left, middle, line);
-        }else if(less_at(line, *current, xs_[right - 1])){
-            add_line_impl(right_child(node, left, middle), middle, right, line);
-        }
+        lines_[node] = line;
+        occupied_[node] = 1;
     }
 
     void add_segment_impl(
@@ -99,6 +108,7 @@ public:
         std::sort(xs_.begin(), xs_.end());
         xs_.erase(std::unique(xs_.begin(), xs_.end()), xs_.end());
         lines_.resize(xs_.empty() ? 0 : 2 * xs_.size() - 1);
+        occupied_.resize(lines_.size());
     }
 
     int size() const noexcept{ return static_cast<int>(xs_.size()); }
@@ -135,7 +145,7 @@ public:
             std::lower_bound(xs_.begin(), xs_.end(), left) - xs_.begin()
         );
         const int query_right = static_cast<int>(
-            std::lower_bound(xs_.begin(), xs_.end(), right) - xs_.begin()
+            std::lower_bound(xs_.begin() + query_left, xs_.end(), right) - xs_.begin()
         );
         if(query_left == query_right) return;
         add_segment_impl(0, 0, size(), query_left, query_right, line);
@@ -148,13 +158,11 @@ public:
         std::size_t node = 0;
         int left = 0;
         int right = size();
-        std::optional<__int128_t> answer;
+        // A product of two long longs plus a long long fits below this value.
+        constexpr auto no_answer = std::numeric_limits<__int128_t>::max();
+        auto answer = no_answer;
         while(true){
-            const auto& line = lines_[node];
-            if(line){
-                const __int128_t value = line->eval128(x);
-                if(!answer || value < *answer) answer = value;
-            }
+            if(occupied_[node]) answer = std::min(answer, lines_[node].eval128(x));
             if(right - left == 1) break;
             const int middle = left + (right - left) / 2;
             if(index < middle){
@@ -165,12 +173,12 @@ public:
                 left = middle;
             }
         }
-        if(!answer) return std::nullopt;
-        if(*answer < static_cast<__int128_t>(std::numeric_limits<long long>::min()) ||
-           static_cast<__int128_t>(std::numeric_limits<long long>::max()) < *answer)[[unlikely]]{
+        if(answer == no_answer) return std::nullopt;
+        if(answer < static_cast<__int128_t>(std::numeric_limits<long long>::min()) ||
+           static_cast<__int128_t>(std::numeric_limits<long long>::max()) < answer)[[unlikely]]{
             throw std::overflow_error("SegmentLiChaoTree::query overflow");
         }
-        return static_cast<long long>(*answer);
+        return static_cast<long long>(answer);
     }
 };
 
