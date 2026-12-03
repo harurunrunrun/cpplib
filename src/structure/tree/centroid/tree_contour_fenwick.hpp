@@ -6,6 +6,7 @@
 #include <limits>
 #include <tuple>
 #include <type_traits>
+#include <variant>
 #include <vector>
 #include "centroid_distance_index.hpp"
 
@@ -17,7 +18,8 @@ class TreeContourFenwick{
         using UnsignedDistance = std::make_unsigned_t<std::conditional_t<
             std::is_same_v<Distance, bool>, unsigned char, Distance
         >>;
-        std::vector<Distance> coordinates;
+        struct Consecutive{ Distance first, last; };
+        std::variant<std::monostate, Consecutive, std::vector<Distance>> coordinates;
         std::vector<T> bit;
 
         static UnsignedDistance difference(Distance high, Distance low){
@@ -27,34 +29,41 @@ class TreeContourFenwick{
         }
         void observe(Distance distance, bool unit_steps){
             if(!unit_steps){
-                coordinates.push_back(distance);
-            }else if(coordinates.empty()){
-                coordinates.assign(2, distance);
+                if(std::holds_alternative<std::monostate>(coordinates)){
+                    coordinates.template emplace<std::vector<Distance>>();
+                }
+                std::get<std::vector<Distance>>(coordinates).push_back(distance);
+            }else if(auto* bounds = std::get_if<Consecutive>(&coordinates)){
+                bounds->first = std::min(bounds->first, distance);
+                bounds->last = std::max(bounds->last, distance);
             }else{
-                if(distance < coordinates.front()) coordinates.front() = distance;
-                if(coordinates.back() < distance) coordinates.back() = distance;
+                coordinates = Consecutive{distance, distance};
             }
         }
-        void build(bool unit_steps){
-            if(coordinates.empty()) return;
-            if(unit_steps){
+        void build(){
+            if(const auto* bounds = std::get_if<Consecutive>(&coordinates)){
                 // 0・1 の辺では、最遠点へのパスだけで途中の全距離が現れる。
-                bit.resize(static_cast<std::size_t>(difference(coordinates.back(), coordinates.front())) + 2);
-                return;
+                bit.resize(static_cast<std::size_t>(difference(bounds->last, bounds->first)) + 2);
+            }else if(auto* values = std::get_if<std::vector<Distance>>(&coordinates)){
+                std::sort(values->begin(), values->end());
+                values->erase(std::unique(values->begin(), values->end()), values->end());
+                bit.resize(values->size() + 1);
+                if(difference(values->back(), values->front()) == values->size() - 1){
+                    coordinates = Consecutive{values->front(), values->back()};
+                }
             }
-            std::sort(coordinates.begin(), coordinates.end());
-            coordinates.erase(std::unique(coordinates.begin(), coordinates.end()), coordinates.end());
-            bit.resize(coordinates.size() + 1);
         }
         int coordinate_count() const{ return bit.empty() ? 0 : static_cast<int>(bit.size() - 1); }
         int lower(Distance x) const{
-            if(coordinates.empty() || x <= coordinates.front()) return 0;
-            const int count = coordinate_count();
-            if(coordinates.back() < x) return count;
-            if(difference(coordinates.back(), coordinates.front()) == static_cast<std::size_t>(count - 1)){
-                return static_cast<int>(difference(x, coordinates.front()));
+            if(const auto* bounds = std::get_if<Consecutive>(&coordinates)){
+                if(x <= bounds->first) return 0;
+                if(bounds->last < x) return coordinate_count();
+                return static_cast<int>(difference(x, bounds->first));
             }
-            return static_cast<int>(std::lower_bound(coordinates.begin(), coordinates.end(), x) - coordinates.begin());
+            const auto* values = std::get_if<std::vector<Distance>>(&coordinates);
+            if(values == nullptr || x <= values->front()) return 0;
+            if(values->back() < x) return coordinate_count();
+            return static_cast<int>(std::lower_bound(values->begin(), values->end(), x) - values->begin());
         }
         int lower_shifted(Distance x, Distance shift) const{
             if constexpr(std::is_signed_v<Distance>){
@@ -74,11 +83,27 @@ class TreeContourFenwick{
         }
         T prefix(int p) const{ T s{}; for(; p; p -= p & -p) s += bit[p]; return s; }
         T interval(Distance l, Distance r, Distance shift) const{
-            return prefix(lower_shifted(r, shift)) - prefix(lower_shifted(l, shift));
+            int left = lower_shifted(l, shift), right = lower_shifted(r, shift);
+            if constexpr(std::is_integral_v<T> && sizeof(T) >= sizeof(unsigned)){
+                using Unsigned = std::make_unsigned_t<T>;
+                Unsigned sum = 0;
+                while(left != right){
+                    if(left < right){
+                        sum += static_cast<Unsigned>(bit[right]);
+                        right &= right - 1;
+                    }else{
+                        sum -= static_cast<Unsigned>(bit[left]);
+                        left &= left - 1;
+                    }
+                }
+                return static_cast<T>(sum);
+            }else return prefix(right) - prefix(left);
         }
         void range_add(Distance l, Distance r, Distance shift, const T& x){
-            add(lower_shifted(l, shift), x);
-            add(lower_shifted(r, shift), -x);
+            const int left = lower_shifted(l, shift), right = lower_shifted(r, shift);
+            if(left == right) return;
+            add(left, x);
+            add(right, -x);
         }
         T point(Distance x) const{ return prefix(lower(x) + 1); }
         // bit[p + 1] に各座標の値を直接積んだ後、Fenwick を線形時間で組み立てる
@@ -109,7 +134,7 @@ public:
             buckets[e.centroid].observe(e.distance, unit_steps);
             if(e.branch != -1 && e.centroid != v) buckets[size() + e.branch].observe(e.distance, unit_steps);
         }
-        for(auto& b: buckets) b.build(unit_steps);
+        for(auto& b: buckets) b.build();
         if constexpr(!RangeAdd){
             for(int v = 0; v < size(); ++v) for(const auto& e: index.entries(v)){
                 auto& a = buckets[e.centroid]; a.bit[a.lower(e.distance) + 1] += values[v];
