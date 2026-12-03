@@ -11,8 +11,8 @@
 #include <numeric>
 #include <optional>
 #include <stdexcept>
-#include <type_traits>
 #include <vector>
+#include "../../../algorithm/other/utility/coordinate_compression.hpp"
 #include "wavelet_matrix.hpp"
 
 template<
@@ -61,26 +61,9 @@ private:
         const auto [min_it, max_it] = std::minmax_element(sequence.begin(), sequence.end());
         const auto minimum = static_cast<std::int64_t>(*min_it);
         const auto range = static_cast<std::uint64_t>(static_cast<std::int64_t>(*max_it) - minimum) + 1;
-        if(range <= sequence.size()){
-            std::vector<int> code(static_cast<std::size_t>(range), -1);
-            for(T value: sequence) code[static_cast<std::int64_t>(value) - minimum] = 0;
-            for(std::size_t i = 0; i < code.size(); ++i){
-                if(code[i] == -1) continue;
-                code[i] = static_cast<int>(values.size());
-                values.push_back(static_cast<T>(minimum + static_cast<std::int64_t>(i)));
-            }
-            for(int i = 0; i < _n; ++i){
-                ids[i] = static_cast<internal_id_type>(code[static_cast<std::int64_t>(sequence[i]) - minimum]);
-            }
-            return;
-        }
+        if(cpplib_detail::compress_dense_integral_coordinates(sequence, minimum, range, values, ids)) return;
 
-        std::vector<std::uint64_t> ordered(sequence.size());
-        for(int i = 0; i < _n; ++i){
-            const auto key = static_cast<std::uint64_t>(static_cast<std::int64_t>(sequence[i]) - minimum);
-            ordered[i] = (key << 32) | static_cast<std::uint32_t>(i);
-        }
-        std::sort(ordered.begin(), ordered.end());
+        const auto ordered = cpplib_detail::order_packed_coordinate_indices(sequence, minimum);
         for(int i = 0; i < _n; ++i){
             const auto index = static_cast<std::uint32_t>(ordered[i]);
             if(values.empty() || values.back() != sequence[index]){
@@ -98,7 +81,7 @@ private:
         }
     }
     void compress(const std::vector<T>& sequence, std::vector<internal_id_type>& ids){
-        if constexpr(std::is_integral_v<T> && sizeof(T) <= sizeof(std::uint32_t) && !std::is_same_v<T, bool>){
+        if constexpr(cpplib_detail::supports_packed_coordinate_indices<T>){
             if(sequence.size() >= 1024){
                 compress_integral(sequence, ids);
                 return;

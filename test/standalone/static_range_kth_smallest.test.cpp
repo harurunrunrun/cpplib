@@ -1,9 +1,10 @@
 // competitive-verifier: STANDALONE
 
+#include <algorithm>
 #include <cassert>
 #include <climits>
+#include <cstdint>
 #include <iostream>
-#include <cassert>
 #include <string>
 #include <stdexcept>
 #include <vector>
@@ -56,6 +57,26 @@ void self_test(){
             thrown = true;
         }
         assert(thrown);
+    }
+    {
+        std::vector<int> dense(1100);
+        for(int i = 0; i < static_cast<int>(dense.size()); ++i) dense[i] = INT_MIN + (37 * i) % 67;
+        StaticRangeKthSmallest<int, 1100> statistics(dense);
+        std::sort(dense.begin() + 11, dense.end() - 19);
+        for(int index = 11; index < 1081; ++index){
+            assert(statistics.kth_smallest(11, 1081, index - 11) == dense[index]);
+        }
+    }
+    {
+        std::vector<std::uint32_t> sparse(1100);
+        for(std::uint32_t i = 0; i < sparse.size(); ++i) sparse[i] = i * 0x9e3779b9u;
+        sparse[7] = UINT32_MAX;
+        sparse[23] = UINT32_MAX;
+        StaticRangeKthSmallest<std::uint32_t> statistics(sparse);
+        std::sort(sparse.begin(), sparse.end());
+        for(int index = 0; index < static_cast<int>(sparse.size()); ++index){
+            assert(statistics.kth_smallest(0, 1100, index) == sparse[index]);
+        }
     }
 }
 

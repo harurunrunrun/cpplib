@@ -4,10 +4,12 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
 
+#include "../../../algorithm/other/utility/coordinate_compression.hpp"
 #include "../../array/static_or_vector.hpp"
 #include "../../wavelet_matrix/static/wavelet_matrix.hpp"
 
@@ -50,10 +52,35 @@ class StaticRangeKthSmallest{
         return encoded;
     }
 
+    static std::vector<unsigned> compressed_ranks(const std::vector<Value>& values, std::vector<Value>& distinct){
+        if constexpr(cpplib_detail::supports_packed_coordinate_indices<Value>){
+            if(values.size() >= 1024){
+                const auto [min_it, max_it] = std::minmax_element(values.begin(), values.end());
+                const auto minimum = static_cast<std::int64_t>(*min_it);
+                const auto range = static_cast<std::uint64_t>(static_cast<std::int64_t>(*max_it) - minimum) + 1;
+                std::vector<unsigned> encoded(values.size());
+                if(cpplib_detail::compress_dense_integral_coordinates(values, minimum, range, distinct, encoded)){
+                    return encoded;
+                }
+
+                const auto ordered = cpplib_detail::order_packed_coordinate_indices(values, minimum);
+                distinct.reserve(values.size());
+                for(std::uint64_t entry: ordered){
+                    const auto index = static_cast<std::uint32_t>(entry);
+                    const auto value = values[index];
+                    if(distinct.empty() || distinct.back() != value) distinct.push_back(value);
+                    encoded[index] = static_cast<unsigned>(distinct.size() - 1);
+                }
+                return encoded;
+            }
+        }
+        distinct = distinct_values(values);
+        return ranks(values, distinct);
+    }
+
 public:
     explicit StaticRangeKthSmallest(const std::vector<Value>& values):
-        size_(checked_size(values.size())), distinct_(distinct_values(values)),
-        matrix_(ranks(values, distinct_)){}
+        size_(checked_size(values.size())), matrix_(compressed_ranks(values, distinct_)){}
 
     StaticRangeKthSmallest(const StaticRangeKthSmallest&) = delete;
     StaticRangeKthSmallest& operator=(const StaticRangeKthSmallest&) = delete;
