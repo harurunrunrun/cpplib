@@ -538,6 +538,14 @@ EuclideanMstResult euclidean_mst(
 ){
     if(points.size() <= 1) return {};
     const auto bounds = euclidean_mst_detail::coordinate_bounds(points);
+    if(bounds.width == 0 && bounds.height == 0){
+        EuclideanMstResult result;
+        result.edges.reserve(points.size() - 1);
+        for(std::size_t vertex = 1; vertex < points.size(); ++vertex){
+            result.edges.push_back({vertex, 0, 0});
+        }
+        return result;
+    }
     constexpr __uint128_t narrow_span = 28000;
     // Each incircle term is bounded by four times the fourth power of the span.
     static_assert(12 * narrow_span * narrow_span * narrow_span * narrow_span
