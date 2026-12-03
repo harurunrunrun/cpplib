@@ -9,6 +9,7 @@ documentation_of: ../../../../src/structure/graph/spanning_forest/incremental_mi
 
 森で使うパスの集約値は頂点数に依存しないため、補助木のサイズの保持と更新を省略する。
 整数の重みでは、最初の自己ループ以外の辺の重みを基準とする。新しい辺より軽い経路が、基準以下の辺で連結性を管理する補助 Union-Find から分かる場合は、森のパスを調べずに新しい辺を取り除く。
+整数の重みで頂点数が 16 以下の場合は、隣接集合をビットマスクで保持し、森の経路を直接探索する。森が連結していて、新しい辺の重みが森全体の最大重み以上なら探索を省く。
 
 ## コンストラクタ
 
@@ -17,7 +18,7 @@ IncrementalMinimumSpanningForest<Weight, MAX_VERTICES = -1, MAX_EDGES = -1> fore
 ```
 
 頂点集合を $[0, \texttt{vertex_count})$ とする空の森を構築する。
-`MAX_VERTICES` と `MAX_EDGES` は頂点数と追加する辺数の上限である。省略（`-1`）すると `std::vector` を使う。辺番号ごとに、現在その辺が使う Link-Cut Tree のノードを記録する。
+`MAX_VERTICES` と `MAX_EDGES` は頂点数と追加する辺数の上限である。省略（`-1`）すると `std::vector` を使う。辺番号ごとに森への所属を記録し、Link-Cut Tree を使う場合は対応するノードを保持する。
 
 ```cpp
 IncrementalMinimumSpanningForest<long long> dynamic(vertex_count);
@@ -56,8 +57,8 @@ int component_count() const;
 頂点数を $V$、追加した辺数を $E$ とする。
 
 - コンストラクタは可変長版で $O(V)$。上限を指定した場合は対応する固定長配列を初期化する。
-- `add_edge` は償却 $O(\log(V+1))$。
-- 最初に基準より重い辺を受け取ったとき、補助 Union-Find の初期化に可変長版で $O(V)$、固定長版で $O(\texttt{MAX_VERTICES})$ かかる。
+- Link-Cut Tree を使う場合の `add_edge` は償却 $O(\log(V+1))$。整数の重みで頂点数が 16 以下の場合は $O(V)$。
+- 補助 Union-Find を使う場合、最初に基準より重い辺を受け取ったときの初期化に可変長版で $O(V)$、固定長版で $O(\texttt{MAX_VERTICES})$ かかる。
 - `contains_edge`、`vertex_count`、`edge_count`、`component_count`: $O(1)$
 
 ## 空間計算量
