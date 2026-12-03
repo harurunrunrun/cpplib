@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_DECOMPOSITION_THREE_EDGE_CONNECTED_COMPONENTS_HPP_INCLUDED
 
 #include <algorithm>
+#include <cstddef>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -21,17 +22,26 @@ inline ThreeEdgeConnectedComponentsResult three_edge_connected_components(
         "library assertion fault: range violation "
         "(three_edge_connected_components).";
     if(vertex_count < 0)[[unlikely]] throw std::runtime_error(message);
-    std::vector<std::vector<int>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
+    std::vector<std::size_t> offset(static_cast<std::size_t>(vertex_count) + 1);
     for(const auto& [left, right]: edges){
         if(left < 0 || vertex_count <= left ||
            right < 0 || vertex_count <= right)[[unlikely]]{
             throw std::runtime_error(message);
         }
-        graph[static_cast<std::size_t>(left)].push_back(right);
-        graph[static_cast<std::size_t>(right)].push_back(left);
+        if(left == right) continue;
+        ++offset[static_cast<std::size_t>(left) + 1];
+        ++offset[static_cast<std::size_t>(right) + 1];
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> graph(offset.back());
+    // Keep the input order within each vertex's adjacency list.
+    for(const auto& [left, right]: edges){
+        if(left == right) continue;
+        graph[offset[left]++] = right;
+        graph[offset[right]++] = left;
+    }
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
 
     const int none = vertex_count;
     std::vector<int> preorder(static_cast<std::size_t>(vertex_count));
@@ -94,12 +104,11 @@ inline ThreeEdgeConnectedComponentsResult three_edge_connected_components(
         if(visited[static_cast<std::size_t>(start)]) continue;
         visited[static_cast<std::size_t>(start)] = 1;
         preorder[static_cast<std::size_t>(start)] = discovery_count++;
-        stack.push_back({start, none, 0, false});
+        stack.push_back({start, none, offset[start], false});
         while(!stack.empty()){
             Frame& frame = stack.back();
             const int vertex = frame.vertex;
-            const auto& adjacent = graph[static_cast<std::size_t>(vertex)];
-            if(frame.next_edge == adjacent.size()){
+            if(frame.next_edge == offset[static_cast<std::size_t>(vertex) + 1]){
                 subtree_end[static_cast<std::size_t>(vertex)] =
                     discovery_count;
                 stack.pop_back();
@@ -109,8 +118,7 @@ inline ThreeEdgeConnectedComponentsResult three_edge_connected_components(
                 continue;
             }
 
-            const int to = adjacent[frame.next_edge++];
-            if(to == vertex) continue;
+            const int to = graph[frame.next_edge++];
             if(to == frame.parent && !frame.parent_edge_skipped){
                 frame.parent_edge_skipped = true;
                 continue;
@@ -141,22 +149,18 @@ inline ThreeEdgeConnectedComponentsResult three_edge_connected_components(
 
             visited[static_cast<std::size_t>(to)] = 1;
             preorder[static_cast<std::size_t>(to)] = discovery_count++;
-            stack.push_back({to, vertex, 0, false});
+            stack.push_back({to, vertex, offset[to], false});
         }
     }
 
     ThreeEdgeConnectedComponentsResult result;
     result.id.assign(static_cast<std::size_t>(vertex_count), -1);
-    std::vector<unsigned char> enumerated(
-        static_cast<std::size_t>(vertex_count)
-    );
     for(int start = 0; start < vertex_count; ++start){
-        if(enumerated[static_cast<std::size_t>(start)]) continue;
+        if(result.id[static_cast<std::size_t>(start)] != -1) continue;
         const int component = static_cast<int>(result.groups.size());
         result.groups.push_back({});
         int vertex = start;
         do{
-            enumerated[static_cast<std::size_t>(vertex)] = 1;
             result.id[static_cast<std::size_t>(vertex)] = component;
             result.groups.back().push_back(vertex);
             vertex = component_next[static_cast<std::size_t>(vertex)];
