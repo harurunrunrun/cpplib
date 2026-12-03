@@ -37,7 +37,7 @@ private:
         int middle = 0;
         Prefix prefix;
 
-        explicit Level(int n): dictionary(n), prefix(static_cast<std::size_t>(n) + 1){}
+        explicit Level(int n): dictionary(n){}
     };
 
     struct State{
@@ -73,8 +73,8 @@ private:
     }
 
     template<class Collect>
-    void visit_less_blocks(int l, int r, U upper, Collect collect) const{
-        for(int bit = bit_count - 1; bit >= 0 && l != r; --bit){
+    void visit_less_blocks(int l, int r, U upper, int bit, Collect collect) const{
+        for(; bit >= 0 && l != r; --bit){
             const auto& level = *state->levels[bit];
             const int left_l = level.dictionary.rank(false, l);
             const int left_r = level.dictionary.rank(false, r);
@@ -93,8 +93,21 @@ private:
         const U upper_prefix = upper & prefix_mask;
         if(upper_prefix != prefix) return upper_prefix > prefix ? r - l : 0;
         int result = 0;
-        visit_less_blocks(l, r, upper, [&](const Level&, int first, int last){
+        visit_less_blocks(l, r, upper, bit_count - 1, [&](const Level&, int first, int last){
             result += last - first;
+        });
+        return result;
+    }
+
+    template<class Sum = W>
+    Sum sum_less_path(int l, int r, U upper, int bit) const{
+        Sum result{};
+        visit_less_blocks(l, r, upper, bit, [&](const Level& level, int first, int last){
+            if constexpr(std::is_same_v<Sum, W>){
+                result += level.prefix[last] - level.prefix[first];
+            }else{
+                result += static_cast<Sum>(level.prefix[last]) - static_cast<Sum>(level.prefix[first]);
+            }
         });
         return result;
     }
@@ -103,11 +116,7 @@ private:
         const U upper_prefix = upper & prefix_mask;
         if(upper_prefix < prefix) return W{};
         if(upper_prefix > prefix) return state->original[r] - state->original[l];
-        W result{};
-        visit_less_blocks(l, r, upper, [&](const Level& level, int first, int last){
-            result += level.prefix[last] - level.prefix[first];
-        });
-        return result;
+        return sum_less_path(l, r, upper, bit_count - 1);
     }
 
 public:
@@ -152,7 +161,6 @@ public:
 
         for(int bit = bit_count - 1; bit >= 0; --bit){
             auto& level = state->levels[bit].emplace(_n);
-            level.prefix[0] = W{};
             for(int k = 0; k < _n; k++){
                 if(((*current)[k] >> bit) & 1) level.dictionary.set(k);
             }
@@ -165,9 +173,11 @@ public:
                 (*next)[destination] = value;
                 (*next_weight)[destination] = (*current_weight)[k];
             }
-            for(int k = 0; k < _n; k++){
-                level.prefix[k + 1] = level.prefix[k] + (*next_weight)[k];
-            }
+            // Only the final level needs both sides to select part of a run of equal values.
+            const int prefix_length = bit == 0 ? _n : level.middle;
+            level.prefix.resize(static_cast<std::size_t>(prefix_length) + 1);
+            level.prefix[0] = W{};
+            for(int k = 0; k < prefix_length; ++k) level.prefix[k + 1] = level.prefix[k] + (*next_weight)[k];
             std::swap(current, next);
             std::swap(current_weight, next_weight);
         }
@@ -281,7 +291,7 @@ public:
         if(upper_prefix < prefix) return {};
         if(upper_prefix > prefix) return {r - l, state->original[r] - state->original[l]};
         std::pair<int, W> result{};
-        visit_less_blocks(l, r, encoded, [&](const Level& level, int first, int last){
+        visit_less_blocks(l, r, encoded, bit_count - 1, [&](const Level& level, int first, int last){
             result.first += last - first;
             result.second += level.prefix[last] - level.prefix[first];
         });
@@ -292,8 +302,32 @@ public:
         if(upper < lower)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (range_sum).");
         }
-        return sum_less_encoded(l, r, encode(upper)) -
-            sum_less_encoded(l, r, encode(lower));
+        const U low = encode(lower), high = encode(upper);
+        if constexpr(std::is_integral_v<W> && !std::is_same_v<W, bool>){
+            if(l == r || low == high) return W{};
+            if(bit_count == 0) return low <= prefix && prefix < high
+                ? state->original[r] - state->original[l] : W{};
+            if((low & prefix_mask) == prefix && (high & prefix_mask) == prefix){
+                const int split = std::bit_width(static_cast<U>(low ^ high)) - 1;
+                for(int bit = bit_count - 1; bit > split && l != r; --bit){
+                    const auto& level = *state->levels[bit];
+                    const bool one = (low >> bit) & 1;
+                    const int offset = one ? level.middle : 0;
+                    l = offset + level.dictionary.rank(one, l);
+                    r = offset + level.dictionary.rank(one, r);
+                }
+                if(l == r) return W{};
+                const auto& level = *state->levels[split];
+                const int zl = level.dictionary.rank(false, l), zr = level.dictionary.rank(false, r);
+                // Keep intermediate sums defined when the regrouped signed terms cancel.
+                using Sum = std::make_unsigned_t<W>;
+                const Sum low_side = sum_less_path<Sum>(zl, zr, low, split - 1);
+                const Sum high_side = sum_less_path<Sum>(level.middle + l - zl, level.middle + r - zr, high, split - 1);
+                return static_cast<W>(static_cast<Sum>(level.prefix[zr]) -
+                    static_cast<Sum>(level.prefix[zl]) + high_side - low_side);
+            }
+        }
+        return sum_less_encoded(l, r, high) - sum_less_encoded(l, r, low);
     }
     W sum_k_smallest(int l, int r, int k) const{
         check_range(l, r, "library assertion fault: range violation (sum_k_smallest).");
