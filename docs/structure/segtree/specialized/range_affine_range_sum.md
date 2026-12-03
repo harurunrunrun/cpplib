@@ -21,6 +21,7 @@ public:
 ```
 
 内部では `LazySegtree` を使う。`MAX_SIZE` を省略すると可変長版になり、長さの上限がなくなる。
+`Modint` と `FastModint` では各ノードに区間和を格納し、作用に必要な区間長をノード番号から求める。
 
 ## affine_type
 
