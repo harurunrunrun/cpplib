@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../array/static_or_vector.hpp"
+#include "../types/monoid/common_monoids.hpp"
 
 // Coordinates of every point are registered before construction. Point IDs are
 // independent even at equal coordinates; inactive points ignore past actions.
@@ -21,6 +22,7 @@ public:
 
 private:
     static constexpr int leaf_capacity = 8;
+    static constexpr bool modular = common_monoid_internal::is_static_modint<T>;
 
     struct Point{
         coordinate_type x = 0, y = 0;
@@ -109,13 +111,26 @@ private:
         }
     }
 
+    static T map_sum(const T& a, const T& b, const T& sum, int count){
+        if constexpr(modular){
+            return common_monoid_internal::affine_sum_mapping(MonoidAffine<T>{a, b}, sum, count);
+        }else{
+            return a * sum + b * T(count);
+        }
+    }
+
+    static T map_point(const T& a, const T& b, const T& value){
+        if constexpr(modular) return map_sum(a, b, value, 1);
+        else return a * value + b;
+    }
+
     void apply(int v, const T& a, const T& b){
         auto& node = nodes[v];
         if(node.count == 0) return;
-        node.sum = a * node.sum + b * T(node.count);
+        node.sum = map_sum(a, b, node.sum, node.count);
         if(node.has_action){
             node.multiplier = a * node.multiplier;
-            node.addend = a * node.addend + b;
+            node.addend = map_point(a, b, node.addend);
         }else{
             node.multiplier = a;
             node.addend = b;
@@ -132,7 +147,7 @@ private:
         }else{
             for(int i = node.first; i < node.last; ++i){
                 auto& point = points[i];
-                if(point.active) point.value = node.multiplier * point.value + node.addend;
+                if(point.active) point.value = map_point(node.multiplier, node.addend, point.value);
             }
         }
         node.has_action = false;
@@ -162,7 +177,7 @@ private:
         }else{
             for(int i = node.first; i < node.last; ++i){
                 auto& point = points[i];
-                if(point.active && inside(point, l, d, r, u)) point.value = a * point.value + b;
+                if(point.active && inside(point, l, d, r, u)) point.value = map_point(a, b, point.value);
             }
         }
         pull(v);
@@ -189,7 +204,7 @@ private:
             }
         }
         if(node.has_action && result.count != 0){
-            result.sum = node.multiplier * result.sum + node.addend * T(result.count);
+            result.sum = map_sum(node.multiplier, node.addend, result.sum, result.count);
         }
         return result;
     }
@@ -207,9 +222,20 @@ private:
         auto& point = points[index];
         for(int v = point.leaf; v != -1; v = nodes[v].parent) path[length++] = v;
         for(int i = length; i > 0; --i) push(path[i - 1]);
+        if constexpr(modular){
+            const T difference = (active ? value : T{}) - (point.active ? point.value : T{});
+            const int count_change = static_cast<int>(active) - static_cast<int>(point.active);
+            for(int i = 0; i < length; ++i){
+                auto& node = nodes[path[i]];
+                node.sum += difference;
+                node.count += count_change;
+            }
+        }
         point.active = active;
         point.value = value;
-        for(int i = 0; i < length; ++i) pull(path[i]);
+        if constexpr(!modular){
+            for(int i = 0; i < length; ++i) pull(path[i]);
+        }
     }
 
 public:
