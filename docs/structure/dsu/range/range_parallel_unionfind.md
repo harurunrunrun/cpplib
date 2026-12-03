@@ -57,18 +57,14 @@ int size() const
 
 $N$ を頂点数とする。
 
-- コンストラクタ: $O(N \log N)$
-- $Q$ 回の `merge`・`merge_ranges` 全体で
-
-$$O((N\log N+Q)\alpha(N))$$
-
-  1 回の操作では、新たに展開される補助区間の数に比例する。
+- コンストラクタは $O(N+1)$。頂点の階層を初期化し、長い区間に対応する階層は初回使用時に初期化する。
+- $Q$ 回の `merge`・`merge_ranges` 全体で $O((N\log(N+1)+Q)\alpha(N))$。各操作のコストには、新たに初期化した階層と展開した補助区間の処理を含む。
 - `leader`、`same`、`component_size`: 償却 $O(\alpha(N))$
 - `groups`、`size`: $O(1)$
 
 ## 空間計算量
 
-- 本体: $O(N \log N)$（固定長版では $O(\texttt{MAX_SIZE} \log \texttt{MAX_SIZE})$）
+- 本体は最大 $O(N\log(N+1))$。動的版は使用した階層の配列だけを確保する。固定長版は $O(\texttt{MAX_SIZE}\log(\texttt{MAX_SIZE}+1))$ の領域を予約し、使用した階層だけに書き込む。
 - `leader` などの検索の追加領域: $O(1)$
 - `merge_ranges` の再帰スタック: $O(\log N)$
 

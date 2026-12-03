@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_DSU_RANGE_RANGE_PARALLEL_UNIONFIND_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_DSU_RANGE_RANGE_PARALLEL_UNIONFIND_HPP_INCLUDED
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <type_traits>
@@ -26,11 +27,12 @@ class RangeParallelUnionFind{
 
     struct State{
         std::conditional_t<MAX_SIZE < 0, std::vector<std::vector<int>>,
-            std::array<std::array<int, (MAX_SIZE < 0 ? 0 : MAX_SIZE)>, LEVEL_COUNT>> parent_or_size{};
+            std::array<std::array<int, (MAX_SIZE < 0 ? 0 : MAX_SIZE)>, LEVEL_COUNT>> parent_or_size;
     };
 
     int n_ = 0;
     int group_count_ = 0;
+    int prepared_levels_ = 0;
     std::unique_ptr<State> state_;
 
     void check_vertex(int vertex, const char* message) const{
@@ -43,32 +45,44 @@ class RangeParallelUnionFind{
         }
     }
 
-    int leader_at_level(int level, int vertex){
-        auto& parent = state_->parent_or_size[static_cast<std::size_t>(level)];
-        int root = vertex;
-        while(parent[static_cast<std::size_t>(root)] >= 0){
-            root = parent[static_cast<std::size_t>(root)];
-        }
+    static int find_leader(auto& parent, int vertex){
+        const int first = parent[vertex];
+        if(first < 0) return vertex;
+        int root = parent[first];
+        if(root < 0) return first;
+        while(parent[root] >= 0) root = parent[root];
         while(vertex != root){
-            const int next = parent[static_cast<std::size_t>(vertex)];
-            parent[static_cast<std::size_t>(vertex)] = root;
+            const int next = parent[vertex];
+            parent[vertex] = root;
             vertex = next;
         }
         return root;
     }
+    int leader_at_level(int level, int vertex){
+        return find_leader(state_->parent_or_size[level], vertex);
+    }
 
+    void prepare_levels(int highest){
+        for(; prepared_levels_ <= highest; ++prepared_levels_){
+            auto& parent = state_->parent_or_size[prepared_levels_];
+            const int count = n_ - (1 << prepared_levels_) + 1;
+            if constexpr(MAX_SIZE < 0){
+                parent.assign(static_cast<std::size_t>(count), -1);
+            }else{
+                std::fill_n(parent.begin(), count, -1);
+            }
+        }
+    }
     std::pair<int, int> unite_at_level(int level, int left, int right){
-        left = leader_at_level(level, left);
-        right = leader_at_level(level, right);
+        auto& parent = state_->parent_or_size[level];
+        left = find_leader(parent, left);
+        right = find_leader(parent, right);
         if(left == right) return {left, -1};
-        auto& parent = state_->parent_or_size[static_cast<std::size_t>(level)];
-        if(-parent[static_cast<std::size_t>(left)] <
-           -parent[static_cast<std::size_t>(right)]){
+        if(parent[left] > parent[right]){
             std::swap(left, right);
         }
-        parent[static_cast<std::size_t>(left)] +=
-            parent[static_cast<std::size_t>(right)];
-        parent[static_cast<std::size_t>(right)] = left;
+        parent[left] += parent[right];
+        parent[right] = left;
         return {left, right};
     }
 
@@ -88,24 +102,18 @@ class RangeParallelUnionFind{
 
 public:
     explicit RangeParallelUnionFind(int n = (MAX_SIZE < 0 ? 0 : MAX_SIZE)):
-        n_(n), group_count_(n), state_(std::make_unique<State>()){
+        n_(n), group_count_(n){
         if(n < 0 || (MAX_SIZE >= 0 && MAX_SIZE < n))[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: range violation (RangeParallelUnionFind constructor)."
             );
         }
-        const int active_levels = MAX_SIZE < 0 ? std::max(1, static_cast<int>(std::bit_width(static_cast<unsigned>(n)))) : LEVEL_COUNT;
-        if constexpr(MAX_SIZE < 0) state_->parent_or_size.resize(active_levels);
-        for(int level = 0; level < active_levels; ++level){
-            const int length = 1 << level;
-            const int count = n_ - length + 1;
-            if(count <= 0) break;
-            auto& parent = state_->parent_or_size[static_cast<std::size_t>(level)];
-            if constexpr(MAX_SIZE < 0) parent.resize(static_cast<std::size_t>(count));
-            for(int index = 0; index < count; ++index){
-                parent[static_cast<std::size_t>(index)] = -1;
-            }
+        state_ = std::make_unique_for_overwrite<State>();
+        if constexpr(MAX_SIZE < 0){
+            const auto levels = std::bit_width(static_cast<unsigned>(n));
+            state_->parent_or_size.resize(std::max(1, static_cast<int>(levels)));
         }
+        prepare_levels(0);
     }
 
     RangeParallelUnionFind(const RangeParallelUnionFind&) = delete;
@@ -175,8 +183,8 @@ public:
         if(length == 1){
             return merge_level(0, first_left, second_left, callback_reference);
         }
-        int level = 0;
-        while((std::size_t(1) << (level + 1)) < static_cast<std::size_t>(length)) ++level;
+        const int level = std::bit_width(static_cast<unsigned>(length - 1)) - 1;
+        prepare_levels(level);
         const int block_length = 1 << level;
         int result = merge_level(level, first_left, second_left, callback_reference);
         result += merge_level(
