@@ -5,10 +5,13 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 #include "wavelet_matrix.hpp"
 
@@ -27,6 +30,8 @@ private:
     int _n = 0;
     std::vector<T> values;
     std::unique_ptr<WaveletMatrix<internal_id_type, MAX_SIZE, ID_BIT_WIDTH>> matrix;
+    std::vector<int> occurrence_offset;
+    std::vector<int> occurrences;
 
     void check_range(int l, int r, const char* message) const{
         if(l < 0 || r < l || _n < r)[[unlikely]] throw std::runtime_error(message);
@@ -52,21 +57,81 @@ private:
         if(cpplib_detail::checked_int_size(values.size()) <= upper) return r - l;
         return matrix->range_freq(l, r, static_cast<internal_id_type>(upper));
     }
+    void compress_integral(const std::vector<T>& sequence, std::vector<internal_id_type>& ids){
+        const auto [min_it, max_it] = std::minmax_element(sequence.begin(), sequence.end());
+        const auto minimum = static_cast<std::int64_t>(*min_it);
+        const auto range = static_cast<std::uint64_t>(static_cast<std::int64_t>(*max_it) - minimum) + 1;
+        if(range <= sequence.size()){
+            std::vector<int> code(static_cast<std::size_t>(range), -1);
+            for(T value: sequence) code[static_cast<std::int64_t>(value) - minimum] = 0;
+            for(std::size_t i = 0; i < code.size(); ++i){
+                if(code[i] == -1) continue;
+                code[i] = static_cast<int>(values.size());
+                values.push_back(static_cast<T>(minimum + static_cast<std::int64_t>(i)));
+            }
+            for(int i = 0; i < _n; ++i){
+                ids[i] = static_cast<internal_id_type>(code[static_cast<std::int64_t>(sequence[i]) - minimum]);
+            }
+            return;
+        }
+
+        std::vector<std::uint64_t> ordered(sequence.size());
+        for(int i = 0; i < _n; ++i){
+            const auto key = static_cast<std::uint64_t>(static_cast<std::int64_t>(sequence[i]) - minimum);
+            ordered[i] = (key << 32) | static_cast<std::uint32_t>(i);
+        }
+        std::sort(ordered.begin(), ordered.end());
+        for(int i = 0; i < _n; ++i){
+            const auto index = static_cast<std::uint32_t>(ordered[i]);
+            if(values.empty() || values.back() != sequence[index]){
+                occurrence_offset.push_back(i);
+                values.push_back(sequence[index]);
+            }
+            ids[index] = static_cast<internal_id_type>(values.size() - 1);
+        }
+        if(values.size() < 256){
+            occurrence_offset.clear();
+        }else{
+            occurrence_offset.push_back(_n);
+            occurrences.resize(sequence.size());
+            for(int i = 0; i < _n; ++i) occurrences[i] = static_cast<std::uint32_t>(ordered[i]);
+        }
+    }
+    void compress(const std::vector<T>& sequence, std::vector<internal_id_type>& ids){
+        if constexpr(std::is_integral_v<T> && sizeof(T) <= sizeof(std::uint32_t) && !std::is_same_v<T, bool>){
+            if(sequence.size() >= 1024){
+                compress_integral(sequence, ids);
+                return;
+            }
+        }
+        values = std::vector<T>(sequence);
+        std::sort(values.begin(), values.end());
+        values.erase(std::unique(values.begin(), values.end()), values.end());
+        for(int i = 0; i < _n; ++i){
+            ids[i] = static_cast<internal_id_type>(lower_id(sequence[i]));
+        }
+    }
+    void build_occurrences(const std::vector<internal_id_type>& ids){
+        if(values.size() < 256) return;
+        occurrence_offset.resize(values.size() + 1);
+        for(const auto id: ids) ++occurrence_offset[id + 1];
+        std::partial_sum(occurrence_offset.begin(), occurrence_offset.end(), occurrence_offset.begin());
+        occurrences.resize(ids.size());
+        for(int i = 0; i < _n; ++i) occurrences[occurrence_offset[ids[i]]++] = i;
+        std::move_backward(occurrence_offset.begin(), occurrence_offset.end() - 1, occurrence_offset.end());
+        occurrence_offset.front() = 0;
+    }
 
 public:
     explicit CompressedWaveletMatrix(const std::vector<T>& sequence):
-        _n(cpplib_detail::checked_int_size(sequence.size())), values(sequence), matrix(nullptr){
+        _n(cpplib_detail::checked_int_size(sequence.size())), matrix(nullptr){
         if(sequence.size() > static_cast<std::size_t>(MAX_SIZE))[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (constructor).");
         }
-        std::sort(values.begin(), values.end());
-        values.erase(std::unique(values.begin(), values.end()), values.end());
         std::vector<internal_id_type> ids(sequence.size());
-        for(int k = 0; k < _n; k++){
-            ids[static_cast<std::size_t>(k)] = static_cast<internal_id_type>(
-                lower_id(sequence[static_cast<std::size_t>(k)]));
-        }
+        compress(sequence, ids);
         matrix = std::make_unique<WaveletMatrix<internal_id_type, MAX_SIZE, ID_BIT_WIDTH>>(ids);
+        if(occurrence_offset.empty()) build_occurrences(ids);
     }
 
     template<std::size_t N>
@@ -97,6 +162,14 @@ public:
         check_range(l, r, "library assertion fault: range violation (rank).");
         auto id = find_id(value);
         if(!id) return 0;
+        if(!occurrence_offset.empty()){
+            const auto first = occurrences.begin() + occurrence_offset[*id];
+            const auto last = occurrences.begin() + occurrence_offset[*id + 1];
+            if(last - first <= 256){
+                const auto lower = std::lower_bound(first, last, l);
+                return static_cast<int>(std::lower_bound(lower, last, r) - lower);
+            }
+        }
         return matrix->rank(static_cast<internal_id_type>(*id), l, r);
     }
     int select(const T& value, int k) const{
@@ -105,6 +178,10 @@ public:
         }
         auto id = find_id(value);
         if(!id) return _n;
+        if(!occurrence_offset.empty()){
+            const int first = occurrence_offset[*id], last = occurrence_offset[*id + 1];
+            return k < last - first ? occurrences[first + k] : _n;
+        }
         return matrix->select(static_cast<internal_id_type>(*id), k);
     }
 
