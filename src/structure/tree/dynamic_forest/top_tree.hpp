@@ -42,7 +42,7 @@ private:
         static bool id(){ return false; }
     };
 
-    using Engine = top_tree_internal::SelfAdjustingTopTree<Traits, MAX_SIZE>;
+    using Engine = top_tree_internal::SelfAdjustingTopTree<Traits, MAX_SIZE, false>;
     using Vertex = typename Engine::Vertex;
 
     struct State{

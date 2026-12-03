@@ -26,7 +26,7 @@ struct EdgeKeyHash{
     }
 };
 
-template<class Traits, int MAX_SIZE = -1>
+template<class Traits, int MAX_SIZE = -1, bool EnableLazy = true>
 struct SelfAdjustingTopTree{
     static_assert(MAX_SIZE == -1 || MAX_SIZE > 0);
     using S = typename Traits::S;
@@ -187,7 +187,7 @@ private:
             node->data = compress_data(left_data, *right->boundary[0], right->data);
             left->boundary[1]->handle = node;
         }else if(node->type == Type::Rake){
-            propagate(node);
+            if constexpr(EnableLazy) propagate(node);
             Node* left = node->child[0];
             Node* right = node->child[1];
             node->boundary[0] = left->boundary[0];
@@ -220,23 +220,25 @@ private:
     }
 
     void propagate(Node* node){
-        if(node->type == Type::Compress && node->reversed){
+        if((!EnableLazy || node->type == Type::Compress) && node->reversed){
             std::swap(node->child[0], node->child[1]);
             toggle(node->child[0]);
             toggle(node->child[1]);
             node->reversed = false;
         }
-        if(!node->has_lazy) return;
-        if(node->type == Type::Compress){
-            apply_node(node->child[0], node->lazy);
-            Vertex* middle = node->child[1]->boundary[0];
-            middle->value = Traits::mapping(node->lazy, middle->value, 1);
-            apply_node(node->child[1], node->lazy);
-        }else if(node->type == Type::Rake){
-            apply_node(node->child[0], node->lazy);
+        if constexpr(EnableLazy){
+            if(!node->has_lazy) return;
+            if(node->type == Type::Compress){
+                apply_node(node->child[0], node->lazy);
+                Vertex* middle = node->child[1]->boundary[0];
+                middle->value = Traits::mapping(node->lazy, middle->value, 1);
+                apply_node(node->child[1], node->lazy);
+            }else if(node->type == Type::Rake){
+                apply_node(node->child[0], node->lazy);
+            }
+            node->lazy = Traits::id();
+            node->has_lazy = false;
         }
-        node->lazy = Traits::id();
-        node->has_lazy = false;
     }
 
     void toggle_and_propagate(Node* node){
@@ -633,7 +635,7 @@ public:
         );
     }
 
-    void path_apply(Vertex* left, Vertex* right, const T& action){
+    void path_apply(Vertex* left, Vertex* right, const T& action) requires(EnableLazy){
         if(left == right){
             set_vertex(left, Traits::mapping(action, get_vertex(left), 1));
             return;

@@ -6,6 +6,7 @@ documentation_of: ../../../../src/structure/tree/dynamic_forest/top_tree.hpp
 自己調整 Top Tree である。動的な森を `Edge`、`Compress`、`Rake` の 3 種類のクラスタの階層で管理する。`Compress` 木と `Rake` 木はそれぞれ splay により調整され、2 頂点を expose してパスのクラスタを取り出す。
 
 各頂点には単位元を持つ補助葉を 1 つ接続する。これにより、孤立頂点を含めて各連結成分を 1 つの Top Tree として扱う。
+クラスタを降りるときは、保留中のパスの反転を必要な子に反映する。
 
 ## テンプレート引数
 
