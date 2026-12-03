@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <deque>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -18,13 +19,30 @@ Polynomial<MOD> product_of_polynomial_sequence(
     const std::vector<Polynomial<MOD>>& polynomials
 ){
     if(polynomials.empty()) return {Modint<MOD>(1)};
-    struct Factor{
+    using Mint = Modint<MOD>;
+    struct Product{
         std::size_t degree;
         Polynomial<MOD> coefficients;
     };
+    struct Factor{
+        std::size_t degree;
+        Polynomial<MOD> owned;
+        std::span<const Mint> input;
+
+        std::span<const Mint> coefficients() const{
+            return input.empty() ? std::span<const Mint>(owned) : input;
+        }
+        Polynomial<MOD>& materialize(){
+            if(!input.empty()){
+                owned.assign(input.begin(), input.end());
+                input = {};
+            }
+            return owned;
+        }
+    };
     Modint<MOD> scale{1};
     std::size_t zero_prefix = 0;
-    std::vector<Factor> inputs;
+    std::vector<std::span<const Mint>> inputs;
     inputs.reserve(polynomials.size());
     const auto nonzero = [](const Modint<MOD>& coefficient){ return coefficient != Modint<MOD>{}; };
     for(const auto& polynomial: polynomials){
@@ -38,7 +56,7 @@ Polynomial<MOD> product_of_polynomial_sequence(
         zero_prefix += offset;
         const auto degree = static_cast<std::size_t>(last - first - 1);
         if(degree == 0) scale *= *first;
-        else inputs.push_back({degree, Polynomial<MOD>(first, last)});
+        else inputs.emplace_back(first, last);
     }
     if(scale == Modint<MOD>{}) return {};
     if(inputs.empty()){
@@ -46,28 +64,33 @@ Polynomial<MOD> product_of_polynomial_sequence(
         monomial.push_back(scale);
         return monomial;
     }
-    const auto smaller = [](const Factor& left, const Factor& right){ return left.degree < right.degree; };
+    const auto smaller = [](const auto& left, const auto& right){ return left.size() < right.size(); };
     if(!std::is_sorted(inputs.begin(), inputs.end(), smaller)) std::sort(inputs.begin(), inputs.end(), smaller);
 
     // 入力と合成済みの積を、それぞれ次数の昇順で取り出す。
     std::size_t next = 0;
-    std::deque<Factor> combined;
+    std::deque<Product> combined;
     const auto take_smallest = [&]() -> Factor{
-        if(next < inputs.size() && (combined.empty() || inputs[next].degree <= combined.front().degree)){
-            return std::move(inputs[next++]);
+        if(next < inputs.size() && (combined.empty() || inputs[next].size() - 1 <= combined.front().degree)){
+            const auto input = inputs[next++];
+            return {input.size() - 1, {}, input};
         }
-        Factor result = std::move(combined.front());
+        auto result = std::move(combined.front());
         combined.pop_front();
-        return result;
+        return {result.degree, std::move(result.coefficients), {}};
     };
     while(inputs.size() - next + combined.size() > 1){
         auto left = take_smallest();
         auto right = take_smallest();
-        auto product = polynomial_multiply<MOD>(left.coefficients, right.coefficients);
+        const auto first = left.coefficients(), second = right.coefficients();
+        auto product = first.size() <= polynomial_internal::naive_work_limit / second.size()
+            ? polynomial_internal::naive_multiply<MOD>(first, second)
+            : polynomial_multiply<MOD>(left.materialize(), right.materialize());
         if(product.empty()) return {};
         combined.push_back({left.degree + right.degree, std::move(product)});
     }
-    auto result = take_smallest().coefficients;
+    auto final_factor = take_smallest();
+    auto result = std::move(final_factor.materialize());
     if(scale != Modint<MOD>{1}){
         for(auto& coefficient: result) coefficient *= scale;
         polynomial_internal::trim(result);
