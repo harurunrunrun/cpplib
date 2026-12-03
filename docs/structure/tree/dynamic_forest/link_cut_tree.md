@@ -5,6 +5,8 @@ documentation_of: ../../../../src/structure/tree/dynamic_forest/link_cut_tree.hp
 
 動的な森に対して、辺の追加・削除、連結判定、パス上のモノイド積の取得を行う。
 
+splay の二重回転では、続く回転で再計算するノードの集約を最後に更新する。
+
 ## テンプレート引数
 
 ```cpp

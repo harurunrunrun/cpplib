@@ -101,6 +101,7 @@ private:
         toggle(state->right[v]);
         state->reversed[v] = false;
     }
+    template<bool PullRoot = true>
     void rotate(int v){
         int p = state->parent[v];
         int g = state->parent[p];
@@ -121,7 +122,7 @@ private:
         if(b != -1) state->parent[b] = p;
         state->parent[p] = v;
         pull(p);
-        pull(v);
+        if constexpr(PullRoot) pull(v);
     }
     void rotate_to_auxiliary_root(int v){
         while(!is_splay_root(v)){
@@ -129,7 +130,8 @@ private:
             int g = state->parent[p];
             if(!is_splay_root(p)){
                 bool zigzig = (state->left[p] == v) == (state->left[g] == p);
-                rotate(zigzig ? p : v);
+                // The second rotation recomputes the first rotation's new root.
+                rotate<false>(zigzig ? p : v);
             }
             rotate(v);
         }
