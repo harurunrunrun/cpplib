@@ -305,15 +305,18 @@ private:
             while(head != tail){
                 const int vertex = active[head];
                 head = advance(head);
-                auto& adjacent = graph[static_cast<std::size_t>(vertex)];
-                while(excess[static_cast<std::size_t>(vertex)] > 0){
-                    auto& edge_pointer =
-                        pointer[static_cast<std::size_t>(vertex)];
+                const auto& adjacent = graph[static_cast<std::size_t>(vertex)];
+                auto& edge_pointer = pointer[static_cast<std::size_t>(vertex)];
+                auto& price = potential[static_cast<std::size_t>(vertex)];
+                // Residual self-loops were excluded, so only a destination's excess needs a write here.
+                Wide remaining = excess[static_cast<std::size_t>(vertex)];
+                while(remaining > 0){
                     while(edge_pointer < adjacent.size()){
                         const int edge_id = adjacent[edge_pointer];
                         const auto& edge =
                             residual_edges[static_cast<std::size_t>(edge_id)];
-                        if(edge.capacity > 0 && reduced_cost(edge) < 0){
+                        if(edge.capacity > 0 && edge.scaled_cost + price
+                            - potential[static_cast<std::size_t>(edge.to)] < 0){
                             break;
                         }
                         ++edge_pointer;
@@ -326,7 +329,8 @@ private:
                                 static_cast<std::size_t>(edge_id)
                             ];
                             if(edge.capacity <= 0) continue;
-                            const Wide value = reduced_cost(edge);
+                            const Wide value = edge.scaled_cost + price
+                                - potential[static_cast<std::size_t>(edge.to)];
                             if(!found || value < minimum_reduced_cost){
                                 found = true;
                                 minimum_reduced_cost = value;
@@ -338,8 +342,7 @@ private:
                                 "(MinimumCostBFlow::solve)"
                             );
                         }
-                        potential[static_cast<std::size_t>(vertex)] -=
-                            minimum_reduced_cost + epsilon;
+                        price -= minimum_reduced_cost + epsilon;
                         edge_pointer = 0;
                         continue;
                     }
@@ -347,19 +350,19 @@ private:
                     auto& edge =
                         residual_edges[static_cast<std::size_t>(edge_id)];
                     const long long amount = static_cast<long long>(std::min(
-                        excess[static_cast<std::size_t>(vertex)],
+                        remaining,
                         static_cast<Wide>(edge.capacity)
                     ));
                     const int to = edge.to;
-                    const bool activate =
-                        excess[static_cast<std::size_t>(to)] <= 0
-                        && excess[static_cast<std::size_t>(to)] + amount > 0;
-                    excess[static_cast<std::size_t>(vertex)] -= amount;
-                    excess[static_cast<std::size_t>(to)] += amount;
+                    auto& destination_excess = excess[static_cast<std::size_t>(to)];
+                    const bool was_nonpositive = destination_excess <= 0;
+                    remaining -= amount;
+                    destination_excess += amount;
                     push(edge_id, amount);
                     // キュー待ちの頂点の超過流量は正のままなので二重に追加されない。
-                    if(activate) enqueue(to);
+                    if(was_nonpositive && destination_excess > 0) enqueue(to);
                 }
+                excess[static_cast<std::size_t>(vertex)] = 0;
             }
             if(epsilon == 1) break;
             epsilon >>= 2;
