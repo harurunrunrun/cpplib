@@ -94,6 +94,22 @@ void self_test(){
         thrown = true;
     }
     assert(thrown);
+
+    SuffixAutomaton<2, 4> nearly_full("ab");
+    assert(nearly_full.occurrence_count("b") == 1);
+    thrown = false;
+    try{
+        (void)nearly_full.extend('b');  // This needs both a new prefix and a clone.
+    }catch(const std::runtime_error&){
+        thrown = true;
+    }
+    assert(thrown);
+    assert(nearly_full.size() == 3);
+    assert(!nearly_full.contains("bb"));
+    assert(nearly_full.occurrence_count("b") == 1);
+    nearly_full.extend('a');
+    assert(nearly_full.size() == 4);
+    assert(nearly_full.occurrence_count("a") == 2);
 }
 
 #include "../../src/algorithm/string/automata/aho_corasick.hpp"

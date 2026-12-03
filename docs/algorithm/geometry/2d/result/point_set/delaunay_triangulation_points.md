@@ -13,7 +13,7 @@ DelaunayTriangulationResult delaunay_triangulation(
 );
 ```
 
-重複点を 1 つの site にまとめてから分割統治法で三角形分割を構築する。返り値 `DelaunayTriangulationResult` のメンバは次のとおり。添字はすべて入力列の添字である。
+重複点を 1 つの site にまとめてから分割統治法で三角形分割を構築する。各無向辺の両方向に添字を付け、面の境界を連続した配列から復元する。返り値 `DelaunayTriangulationResult` のメンバは次のとおり。添字はすべて入力列の添字である。
 
 - `triangles`: 三角形の頂点添字の組。各組は最小の添字が先頭に来るように回転してあり、全体はソート済みである。4 点以上が共円な場合、その部分をどう三角形分割するかは未規定である（どの分割も Delaunay 条件を満たす）。
 - `edges`: 無向辺 `(first, second)`（`first < second`）のソート済み列。

@@ -66,12 +66,14 @@ int range_freq(int l, int r, T lower, T upper) const
 W sum(int l, int r) const
 W range_sum(int l, int r, T upper) const
 W range_sum(int l, int r, T lower, T upper) const
+std::pair<int, W> range_count_sum(int l, int r, T upper) const
 W sum_k_smallest(int l, int r, int k) const
 W sum_k_largest(int l, int r, int k) const
 ```
 
 - `sum`: 区間 $[l, r)$ の全要素の重みの総和を返す。
 - `range_sum`: 区間 $[l, r)$ のうち、値が `upper` 未満、または $[\mathit{lower}, \mathit{upper})$ に含まれる要素の重みの総和を返す。
+- `range_count_sum` は、値が `upper` 未満の要素の個数と重みの総和を一度の走査で求め、その順に返す。
 - `sum_k_smallest`: 区間 $[l, r)$ を値の小さい順に並べたときの先頭 `k` 個の重みの総和を返す。$0 \le k \le r - l$ である。
 - `sum_k_largest`: 同様に、値の大きい方から `k` 個の重みの総和を返す。
 
@@ -92,7 +94,7 @@ $B \le D$ であり、全要素が等しい場合や空列では $B = 0$ とな�
 
 - 可変長版の構築は $O(D + (B+1)(N+1))$、固定長版の構築は配列の初期化を含めて最悪 $O(D(\texttt{MAX_SIZE}+1))$。
 - `size` と `sum` は $O(1)$。
-- `access`, `operator[]`, `rank`, `kth_smallest`, `kth_largest`, `range_freq`, `range_sum`, `sum_k_smallest`, `sum_k_largest`, `prev_value`, `next_value` は $O(B+1)$。
+- `access`, `operator[]`, `rank`, `kth_smallest`, `kth_largest`, `range_freq`, `range_sum`, `range_count_sum`, `sum_k_smallest`, `sum_k_largest`, `prev_value`, `next_value` は $O(B+1)$。
 
 ## 空間計算量
 

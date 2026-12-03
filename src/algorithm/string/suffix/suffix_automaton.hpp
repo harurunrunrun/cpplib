@@ -39,8 +39,8 @@ private:
     int used = 1;
     int last_state = 0;
     bool occurrence_built = false;
+    static constexpr int state_capacity = MAX_STATES < 0 ? std::numeric_limits<int>::max() : MAX_STATES;
     cpplib_detail::StaticOrVector<State, (MAX_STATES < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_STATES))> states{};
-    cpplib_detail::StaticOrVector<bool, (MAX_STATES < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_STATES))> terminal_contribution{};
 
     int char_id(char c) const{
         int id = static_cast<int>(c - OFFSET);
@@ -49,21 +49,15 @@ private:
         }
         return id;
     }
-    int new_state(){
-        if(used == MAX_STATES || used == std::numeric_limits<int>::max())[[unlikely]]{
-            throw std::runtime_error("library assertion fault: capacity exceeded (extend).");
-        }
-        states.ensure(static_cast<std::size_t>(used) + 1);
-        terminal_contribution.ensure(static_cast<std::size_t>(used) + 1);
-        states[used] = State();
-        terminal_contribution[used] = false;
-        return used++;
-    }
-
 public:
-    SuffixAutomaton(){ states.resize(1); terminal_contribution.resize(1); }
+    SuffixAutomaton(){ states.resize(1); }
 
     explicit SuffixAutomaton(std::string_view s): SuffixAutomaton(){
+        if constexpr(MAX_STATES < 0){
+            if(s.size() <= static_cast<std::size_t>(state_capacity) / 2){
+                states.reserve(2 * s.size());
+            }
+        }
         for(char c: s) extend(c);
     }
 
@@ -77,12 +71,26 @@ public:
     }
 
     int extend(char c){
+        const int x = char_id(c);
+        const int room = state_capacity - used;
+        if(room < 2)[[unlikely]]{
+            if(room == 0){
+                throw std::runtime_error("library assertion fault: capacity exceeded (extend).");
+            }
+            // The final available slot suffices if this extension needs no clone.
+            int p = last_state;
+            while(p != -1 && states[p].next[x] == -1) p = states[p].link;
+            if(p != -1 && states[p].length + 1 != states[states[p].next[x]].length){
+                throw std::runtime_error("library assertion fault: capacity exceeded (extend).");
+            }
+        }
+        // Reserve the states needed by this extension before changing any transitions.
+        const std::size_t needed = static_cast<std::size_t>(used) + std::min(room, 2);
+        states.ensure(needed);
         occurrence_built = false;
-        int x = char_id(c);
-        int cur = new_state();
+        const int cur = used++;
         states[cur].length = states[last_state].length + 1;
         states[cur].occurrence = 1;
-        terminal_contribution[cur] = true;
 
         int p = last_state;
         while(p != -1 && states[p].next[x] == -1){
@@ -96,7 +104,7 @@ public:
             if(states[p].length + 1 == states[q].length){
                 states[cur].link = q;
             }else{
-                int clone = new_state();
+                const int clone = used++;
                 states[clone] = states[q];
                 states[clone].length = states[p].length + 1;
                 states[clone].occurrence = 0;
@@ -131,13 +139,17 @@ public:
 
     void build_occurrences(){
         if(occurrence_built) return;
-        int max_len = 0;
-        for(int v = 0; v < used; v++){
-            states[v].occurrence = terminal_contribution[v] ? 1 : 0;
-            max_len = std::max(max_len, states[v].length);
-        }
+        const int max_len = states[last_state].length;
         std::vector<int> count(static_cast<std::size_t>(max_len) + 1), order(static_cast<std::size_t>(used));
-        for(int v = 0; v < used; v++) count[static_cast<std::size_t>(states[v].length)]++;
+        int prefix_length = 1;
+        for(int v = 0; v < used; v++){
+            const int length = states[v].length;
+            // Each prefix state precedes its clone, whose length is strictly smaller.
+            const bool is_prefix = length == prefix_length;
+            states[v].occurrence = is_prefix;
+            prefix_length += is_prefix;
+            ++count[length];
+        }
         for(int i = 1; i <= max_len; i++) count[static_cast<std::size_t>(i)] += count[static_cast<std::size_t>(i - 1)];
         for(int v = used - 1; v >= 0; v--){
             order[static_cast<std::size_t>(--count[static_cast<std::size_t>(states[v].length)])] = v;

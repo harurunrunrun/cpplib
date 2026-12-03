@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_MULTIPOINT_EVALUATION_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <type_traits>
@@ -178,6 +179,41 @@ std::vector<Modint<MOD>> evaluate_with_product_tree(
     return result;
 }
 
+template<int MOD>
+Modint<MOD> evaluate_at(const Polynomial<MOD>& polynomial, Modint<MOD> point){
+    Modint<MOD> value{};
+    for(auto coefficient = polynomial.rbegin(); coefficient != polynomial.rend(); ++coefficient){
+        value = value * point + *coefficient;
+    }
+    return value;
+}
+
+template<int MOD>
+std::vector<Modint<MOD>> evaluate_points(
+    Polynomial<MOD> polynomial,
+    const std::vector<Modint<MOD>>& points
+){
+    if(polynomial.size() <= 32 || points.size() <= 4){
+        std::vector<Modint<MOD>> result(points.size());
+        std::transform(points.begin(), points.end(), result.begin(), [&](auto point){
+            return evaluate_at<MOD>(polynomial, point);
+        });
+        return result;
+    }
+    const ProductTree<MOD> tree(points);
+    return evaluate_with_product_tree<MOD>(std::move(polynomial), tree);
+}
+
+template<int MOD>
+bool many_duplicate_points(const std::vector<Modint<MOD>>& points){
+    std::array<int, 512> sample;
+    if(points.size() < sample.size()) return false;
+    const std::size_t step = points.size() / sample.size();
+    for(std::size_t i = 0; i < sample.size(); ++i) sample[i] = points[i * step].val();
+    std::sort(sample.begin(), sample.end());
+    return sample.end() - std::unique(sample.begin(), sample.end()) >= 8;
+}
+
 } // namespace polynomial_internal
 
 template<int MOD>
@@ -185,20 +221,44 @@ std::vector<Modint<MOD>> multipoint_evaluation(
     Polynomial<MOD> polynomial,
     const std::vector<Modint<MOD>>& points
 ){
-    polynomial_internal::trim(polynomial);
-    if(polynomial.size() <= 8){
-        std::vector<Modint<MOD>> result(points.size());
-        for(std::size_t i = 0; i < points.size(); ++i){
-            for(auto coefficient = polynomial.rbegin(); coefficient != polynomial.rend(); ++coefficient){
-                result[i] = result[i] * points[i] + *coefficient;
-            }
-        }
-        return result;
+    using namespace polynomial_internal;
+    trim(polynomial);
+    if(points.empty() || polynomial.empty()) return std::vector<Modint<MOD>>(points.size());
+    if(polynomial.size() == 1) return std::vector<Modint<MOD>>(points.size(), polynomial.front());
+    if(std::all_of(points.begin() + 1, points.end(), [&](auto point){ return point == points.front(); })){
+        return std::vector<Modint<MOD>>(points.size(), evaluate_at<MOD>(polynomial, points.front()));
     }
-    const polynomial_internal::ProductTree<MOD> tree(points);
-    return polynomial_internal::evaluate_with_product_tree<MOD>(
-        std::move(polynomial), tree
-    );
+    constexpr auto modulus_minus_one = static_cast<unsigned>(MOD - 1);
+    constexpr auto transform_limit = modulus_minus_one & (0U - modulus_minus_one);
+    if(polynomial.size() <= 32 || !convolution_internal::native_ntt_modulus<MOD>
+        || std::max(polynomial.size(), points.size()) > transform_limit / 2
+        || !many_duplicate_points<MOD>(points)){
+        return evaluate_points<MOD>(std::move(polynomial), points);
+    }
+
+    std::vector<std::pair<int, std::size_t>> indexed;
+    indexed.reserve(points.size());
+    for(std::size_t i = 0; i < points.size(); ++i) indexed.emplace_back(points[i].val(), i);
+    std::sort(indexed.begin(), indexed.end(), [](const auto& a, const auto& b){ return a.first < b.first; });
+    std::vector<Modint<MOD>> distinct;
+    int previous = -1;
+    for(const auto& [value, index]: indexed){
+        if(value == previous) continue;
+        distinct.push_back(points[index]);
+        previous = value;
+    }
+    const auto evaluated = evaluate_points<MOD>(std::move(polynomial), distinct);
+    std::vector<Modint<MOD>> result(points.size());
+    std::size_t current = 0;
+    previous = indexed.front().first;
+    for(const auto& [value, index]: indexed){
+        if(value != previous){
+            previous = value;
+            ++current;
+        }
+        result[index] = evaluated[current];
+    }
+    return result;
 }
 
 } // namespace math

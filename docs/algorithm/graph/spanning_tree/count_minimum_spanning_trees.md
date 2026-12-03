@@ -3,7 +3,7 @@ title: Count Minimum Spanning Trees (最小全域木数え上げ)
 documentation_of: ../../../../src/algorithm/graph/spanning_tree/count_minimum_spanning_trees.hpp
 ---
 
-重み付き無向多重グラフの最小全域木の重みと個数を求める。Kruskal 法で同じ重みの辺をまとめて処理して縮約し、縮約した各多重グラフに行列木定理（Matrix-Tree 定理）を適用する。
+重み付き無向多重グラフの最小全域木の重みと個数を求める。Kruskal 法で同じ重みの辺をまとめて処理して縮約し、縮約した多重グラフの連結成分ごとに選び方を数える。木では1通り、閉路が一つなら閉路の辺数になる。一般の成分には行列木定理（Matrix-Tree 定理）を適用する。
 
 ## `MinimumSpanningTreeCountEdge<Weight>`
 
@@ -61,7 +61,7 @@ assert(result.count_mod == 2);
 
 ## 計算量
 
-頂点数を $N$、辺数を $M$ とする。同じ重みの辺の処理で得られる、縮約後の各連結成分の頂点数を $K_i$ とする。
+頂点数を $N$、辺数を $M$ とする。同じ重みの辺の処理で得られる、縮約後の行列式を計算する各連結成分の頂点数を $K_i$ とする。
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |

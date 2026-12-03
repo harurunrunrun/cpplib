@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 #include "../../src/algorithm/other/offline_query/point_rectangle/offline_point_add_rectangle_sum.hpp"
@@ -20,6 +21,15 @@ void self_test(){
     assert(solver.query_count() == expected.size());
     assert(solver.solve() == expected);
     assert(solver.solve() == expected);
+
+    OfflinePointAddRectangleSum<long long> extremes;
+    constexpr auto low = std::numeric_limits<long long>::min();
+    extremes.add_initial_point(low, 0, low);
+    extremes.add_initial_point(0, 0, 1);
+    for(int i = 2; i <= 140; ++i) extremes.add_initial_point(i, i, 0);
+    extremes.rectangle_sum(0, 0, 1, 1);
+    extremes.rectangle_sum(low, 0, 0, 1);
+    assert((extremes.solve() == std::vector<long long>{1, low}));
 }
 
 int main(){

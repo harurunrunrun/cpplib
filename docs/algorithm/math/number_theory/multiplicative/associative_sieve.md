@@ -33,7 +33,7 @@ std::vector<math::AssociativeSieveValue> math::associative_sieve_summatory_quoti
 
 素数冪 $p^e$ の状態を $(p \bmod 4) \cdot (e \bmod 4) \bmod 4$ とし、互いに素な数の積の状態を `operation` で合成する（$1$ の状態は $0$）。戻り値の長さは $\lfloor \sqrt n \rfloor$ で、$i-1$ 番目（$1 \le i \le \lfloor \sqrt n \rfloor$）は $1 \le v \le \lfloor n/i \rfloor$ の範囲の $v^{\mathrm{exponent}}$ を状態別に足し合わせた値である。
 
-素数に関する部分和は、等差数列 $4k+1, 4k+3$ 上の冪和を多項式補間と多点評価で求めてから篩で計算し、その後に素数冪を逆順に掛け合わせる（min_25 篩と同様の手順）。
+素数に関する部分和は、等差数列 $4k+1, 4k+3$ 上の冪和を使って篩で計算する。小さい商の冪和は順に加算し、大きい商は多項式補間と多点評価で求める。その後、各素数冪の重みを再利用して素数の逆順に組み合わせる（min_25 篩と同様の手順）。
 
 ## 時間計算量・空間計算量
 

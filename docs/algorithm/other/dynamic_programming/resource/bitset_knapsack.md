@@ -17,7 +17,7 @@ BitsetKnapsack knapsack(capacity);
 void knapsack.add(weight);
 ```
 
-非負の重みの品物を 1 個追加する。
+非負の重みの品物を 1 個追加する。最高位の非零語を見つけ、そこまでのビットだけをシフトして結果に加える。重みが 64 の倍数の場合は語単位で移動する。
 
 ```cpp
 bool knapsack.reachable(weight) const;

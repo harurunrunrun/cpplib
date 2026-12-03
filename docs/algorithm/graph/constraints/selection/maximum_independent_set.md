@@ -4,6 +4,7 @@ documentation_of: ../../../../../src/algorithm/graph/constraints/selection/maxim
 ---
 
 無向グラフの最大独立集合を 1 つ求める。補グラフを作り、`maximum_clique` で最大クリークを求める。
+頂点数が 64 以下なら、隣接集合と補グラフを 64 ビット整数で表す。
 
 ## 関数
 

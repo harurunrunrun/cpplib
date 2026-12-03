@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -60,6 +61,26 @@ void self_test(){
         assert(res.cost == 3000000000000000000LL);
         assert(res.left_match[0] == 0);
         assert(res.right_match[0] == 0);
+    }
+    {
+        constexpr auto low = std::numeric_limits<long long>::min();
+        constexpr auto high = std::numeric_limits<long long>::max();
+        const auto result = minimum_weight_bipartite_matching<long long>(
+            2, 2, {{0, 0, low}, {0, 1, high}, {1, 0, low + 1}}
+        );
+        assert(result.size == 2);
+        assert(result.cost == 0);
+        assert((result.left_match == std::vector<int>{1, 0}));
+
+        bool overflow = false;
+        try{
+            (void)minimum_weight_bipartite_matching<long long>(
+                2, 2, {{0, 0, high}, {1, 1, high}}
+            );
+        }catch(const std::overflow_error&){
+            overflow = true;
+        }
+        assert(overflow);
     }
     {
         std::vector<MinimumWeightBipartiteMatchingEdge<long long>> edges = {

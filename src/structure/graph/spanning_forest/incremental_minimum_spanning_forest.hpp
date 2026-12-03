@@ -32,6 +32,13 @@ struct IncrementalMinimumSpanningForestMaximumMonoid{
     }
 };
 
+namespace link_cut_tree_internal{
+
+template<class Weight>
+inline constexpr bool stores_reverse_aggregate<IncrementalMinimumSpanningForestMaximumMonoid<Weight>> = false;
+
+} // namespace link_cut_tree_internal
+
 template<class Weight, int MAX_VERTICES = -1, int MAX_EDGES = -1>
 class IncrementalMinimumSpanningForest{
     static_assert(MAX_VERTICES == -1 || MAX_VERTICES > 0);
@@ -54,7 +61,6 @@ class IncrementalMinimumSpanningForest{
     DSU<MAX_VERTICES> components_;
     Forest forest_;
     cpplib_detail::StaticOrVector<int, MAX_EDGES> edge_nodes_{};
-    cpplib_detail::StaticOrVector<std::pair<int, int>, MAX_FOREST_EDGES> endpoints_{};
 
     static int check_vertex_count(int vertex_count){
         if(vertex_count < 0 || (MAX_VERTICES >= 0 && MAX_VERTICES < vertex_count))[[unlikely]]{
@@ -82,31 +88,7 @@ class IncrementalMinimumSpanningForest{
     int create_edge_node(){
         const int active_edges = vertex_count_ - components_.groups();
         const int node = cpplib_detail::checked_int_size(static_cast<std::size_t>(vertex_count_) + active_edges);
-        endpoints_.ensure(static_cast<std::size_t>(active_edges) + 1);
         if constexpr(MAX_EDGES < 0) forest_.add_vertex(maximum_monoid.e());
-        return node;
-    }
-
-    void attach_edge(int edge, int node, int first, int second, const Weight& weight){
-        forest_.set(node, Entry{weight, edge});
-        if(!forest_.link(first, node) || !forest_.link(node, second))[[unlikely]]{
-            throw std::logic_error(
-                "incremental minimum spanning forest link invariant failed"
-            );
-        }
-        endpoints_[node - vertex_count_] = {first, second};
-        edge_nodes_[edge] = node;
-    }
-
-    int detach_edge(int edge){
-        const int node = edge_nodes_[edge];
-        const auto [first, second] = endpoints_[node - vertex_count_];
-        if(!forest_.cut(first, node) || !forest_.cut(node, second))[[unlikely]]{
-            throw std::logic_error(
-                "incremental minimum spanning forest cut invariant failed"
-            );
-        }
-        edge_nodes_[edge] = -1;
         return node;
     }
 
@@ -152,7 +134,9 @@ public:
         int discarded_edge = edge;
         if(first != second){
             if(!components_.same(first, second)){
-                attach_edge(edge, create_edge_node(), first, second, weight);
+                const int node = create_edge_node();
+                forest_.link_through_isolated_vertex(first, node, second, Entry{weight, edge});
+                edge_nodes_[edge] = node;
                 components_.merge(first, second);
                 discarded_edge = -1;
             }else{
@@ -163,7 +147,14 @@ public:
                     );
                 }
                 if(weight < maximum.weight){
-                    attach_edge(edge, detach_edge(maximum.edge), first, second, weight);
+                    const int node = edge_nodes_[maximum.edge];
+                    if(!forest_.replace_exposed_middle_vertex(node, second, Entry{weight, edge}))[[unlikely]]{
+                        throw std::logic_error(
+                            "incremental minimum spanning forest replacement invariant failed"
+                        );
+                    }
+                    edge_nodes_[maximum.edge] = -1;
+                    edge_nodes_[edge] = node;
                     discarded_edge = maximum.edge;
                 }
             }

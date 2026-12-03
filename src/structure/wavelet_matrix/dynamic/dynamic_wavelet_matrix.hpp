@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_WAVELET_MATRIX_DYNAMIC_DYNAMIC_WAVELET_MATRIX_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_WAVELET_MATRIX_DYNAMIC_DYNAMIC_WAVELET_MATRIX_HPP_INCLUDED
 #include "../../array/static_or_vector.hpp"
+#include "../../bit/select_set_bit.hpp"
 
 #include <algorithm>
 #include <array>
@@ -772,31 +773,6 @@ private:
             throw std::logic_error("DynamicBitVector access failure.");
         }
 
-#if DYNAMIC_WAVELET_MATRIX_X86 && (defined(__GNUC__) || defined(__clang__))
-        static bool runtime_has_bmi2(){
-            static const bool available = []{
-                __builtin_cpu_init();
-                return __builtin_cpu_supports("bmi2");
-            }();
-            return available;
-        }
-
-        __attribute__((target("bmi2")))
-        static int select_set_bit_bmi2(std::uint64_t word, int k){
-            return static_cast<int>(std::countr_zero(
-                _pdep_u64(std::uint64_t{1} << k, word)
-            ));
-        }
-#endif
-
-        static int select_set_bit(std::uint64_t word, int k){
-#if DYNAMIC_WAVELET_MATRIX_X86 && (defined(__GNUC__) || defined(__clang__))
-            if(runtime_has_bmi2()) return select_set_bit_bmi2(word, k);
-#endif
-            while(k-- > 0) word &= word - 1;
-            return static_cast<int>(std::countr_zero(word));
-        }
-
         static int select_recursive(const Node* node, int k, bool value){
             if(node->is_leaf){
                 const Leaf* leaf = as_leaf(node);
@@ -809,7 +785,7 @@ private:
                     }
                     int count = std::popcount(word);
                     if(k < count){
-                        return word_index * 64 + select_set_bit(word, k);
+                        return word_index * 64 + cpplib_detail::select_set_bit(word, k);
                     }
                     k -= count;
                 }

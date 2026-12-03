@@ -50,13 +50,9 @@ std::optional<T> kth_shortest_walk_1indexed(graph, source, target, int k)
 
 ## アルゴリズム
 
-逆グラフ上の Dijkstra 法で各頂点から `target` までの最短距離と最短路木を求める。木に選ばれなかった各辺 $(u, v)$ を sidetrack とし、
+逆グラフ上の Dijkstra 法で各頂点から `target` までの最短距離と最短路木を求める。最短の歩道だけを求める場合は `source` の距離が確定した時点で終了する。
 
-$$
-\mathrm{cost}(u, v) + \mathrm{dist}[v] - \mathrm{dist}[u]
-$$
-
-を追加コストとして永続 leftist heap に格納する。Eppstein の方法に従い sidetrack 列を優先度付きキューで展開するため、順位ごとに全辺や全頂点を展開し直すことはない。重み $0$ の閉路、多重辺、最短距離が等しい辺も、それぞれ独立した sidetrack として列挙する。
+木に選ばれなかった各辺 $(u, v)$ を sidetrack とし、$\mathrm{cost}(u, v) + \mathrm{dist}[v] - \mathrm{dist}[u]$ を追加コストとして永続 leftist heap に格納する。`source` と候補になった sidetrack の行き先から、必要な最短路木の経路上のヒープを順次構築する。Eppstein の方法に従い sidetrack 列を優先度付きキューで展開する。重み $0$ の閉路、多重辺、最短距離が等しい辺も、それぞれ独立した sidetrack として列挙する。
 
 ## 計算量
 
@@ -68,13 +64,7 @@ $N$ を頂点数、$M$ を辺数、$K$ を実際に求める順位の個数と�
 
 `kth_shortest_walks(..., 0)` は入力の検査だけを行い、時間 $O(N + M)$ である。
 
-$S$ を `target` へ到達可能な部分にある sidetrack の個数とすると、逆辺、距離、最短路木、永続ヒープ、列挙用のキューを合わせた作業領域は
-
-$$
-O(N + M + S\log(S + 1) + K)
-$$
-
-である。頂点ごとに順位の回数だけ展開する素朴な方法で必要になる $O(KM)$ の候補領域は使わない。`kth_shortest_walks` はこれに加えて戻り値の $O(K)$ を使い、指定順位版は距離列を保存しない。
+$S$ を構築したヒープに含まれる異なる sidetrack の個数とすると、逆辺、距離、最短路木、永続ヒープ、列挙用のキューを合わせた作業領域は $O(N + M + S\log(S + 1) + K)$ である。`kth_shortest_walks` はこれに加えて戻り値の $O(K)$ を使う。
 
 ## 注意点
 

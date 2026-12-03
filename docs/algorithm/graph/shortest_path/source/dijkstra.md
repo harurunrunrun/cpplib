@@ -3,7 +3,7 @@ title: Dijkstra (ダイクストラ法) [GRL_1_A]
 documentation_of: ../../../../../src/algorithm/graph/shortest_path/source/dijkstra.hpp
 ---
 
-単一始点最短路を求める。辺の重みは非負でなければならない。
+単一始点最短路を求める。辺の重みは非負でなければならない。整数の距離を radix heap に保持し、同距離の候補は頂点番号の昇順に取り出す。
 
 ## 関数
 

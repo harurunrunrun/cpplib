@@ -27,7 +27,7 @@ explicit PalindromicTree(string_view s)
 int add(char c)
 ```
 
-- デフォルトコンストラクタは長さ $-1$ と $0$ の 2 つの根だけを構築する。文字列を受け取るコンストラクタは各文字を `add` する。
+- デフォルトコンストラクタは長さ $-1$ と $0$ の 2 つの根だけを構築する。文字列を受け取るコンストラクタは文字列領域を確保してから各文字を `add` する。周期が 2 以下の文字列では可変長版のノード領域も先に確保する。
 - `add(c)` は末尾に文字を追加し、新しい最長の回文接尾辞のノード番号を返す。
 
 ## クエリ
@@ -78,7 +78,7 @@ int series_link(int v) const
 ### 出現・検索
 
 - `build_occurrences()` は接尾辞リンクに沿って出現回数を伝播する。更新があったときだけ再計算する。
-- `count_palindromic_substrings()` は位置の異なる出現をすべて数える。
+- `count_palindromic_substrings()` は位置の異なる出現をすべて数え、次の文字が追加されるまで合計を保持する。
 - `find_node(s)` は、`s` が回文で、かつ出現済みならノード番号を、そうでなければ `-1` を返す。空文字列には長さ 0 の根であるノード 1 を返す。
 - `contains(s)` は `find_node(s) != -1` を返す。
 - `occurrence_count(s)` は出現回数を返す。必要なら `build_occurrences` を内部で呼ぶ。空文字列は `size() + 1` 回と数える。
@@ -103,7 +103,7 @@ $N$ を現在の文字列長、$V$ を使用ノード数、$L$ をクエリの�
 | `size()` / `node_count()` / `distinct_palindromes()` / `last()` | $O(1)$ |
 | `operator[]` / `length` / `parent` / `link` / `diff` / `series_link` / `str()` | $O(1)$ |
 | `build_occurrences()` | 更新後の初回 $O(V)$、次の更新までの再呼び出しは $O(1)$ |
-| `count_palindromic_substrings()` | $O(V)$（必要なら前処理も行う） |
+| `count_palindromic_substrings()` | 追加後の初回は $O(V)$、再呼び出しは $O(1)$ |
 | `longest_suffix_palindrome_length()` | $O(1)$ |
 | `find_node(s)` / `contains(s)` | $O(L)$ |
 | `occurrence_count(s)` | 前処理済みなら $O(L)$、未処理なら $O(V+L)$ |

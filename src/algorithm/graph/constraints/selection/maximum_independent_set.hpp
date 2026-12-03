@@ -7,6 +7,17 @@
 
 inline std::vector<int> maximum_independent_set(const std::vector<std::vector<int>>& graph){
     const int n = static_cast<int>(graph.size());
+    if(graph.size() <= maximum_clique_internal::word_bits){
+        using maximum_clique_internal::Word;
+        auto adjacent = maximum_clique_internal::adjacency_masks(graph,
+            "library assertion fault: range violation (maximum_independent_set).",
+            "library assertion fault: graph must be undirected (maximum_independent_set).");
+        const Word mask = n == maximum_clique_internal::word_bits ? ~Word(0) : (Word(1) << n) - 1;
+        for(int vertex = 0; vertex < n; ++vertex){
+            adjacent[vertex] = mask & ~(adjacent[vertex] | (Word(1) << vertex));
+        }
+        return maximum_clique_internal::solve_masks(adjacent, n);
+    }
     std::vector<std::vector<char>> adjacent(static_cast<std::size_t>(n), std::vector<char>(static_cast<std::size_t>(n), 0));
     for(int v = 0; v < n; v++){
         for(int to: graph[static_cast<std::size_t>(v)]){

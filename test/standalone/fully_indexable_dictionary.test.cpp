@@ -2,17 +2,28 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
 #include <iostream>
 #include <random>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
+#include "../../src/structure/bit/select_set_bit.hpp"
 #include "../../src/structure/wavelet_matrix/detail/mutable_btree_bit_sequence.hpp"
 #include "../../src/structure/wavelet_matrix/dynamic/dynamic_fully_indexable_dictionary.hpp"
 #include "../../src/structure/wavelet_matrix/static/fully_indexable_dictionary.hpp"
 
 int main(){
+    for(std::uint64_t word: {1ULL, ~0ULL, 0x0101010101010101ULL, 0x810ff17e00028003ULL}){
+        int rank = 0;
+        for(int bit = 0; bit < 64; ++bit){
+            if((word >> bit & 1) == 0) continue;
+            assert(cpplib_detail::select_set_bit(word, rank) == bit);
+            assert(cpplib_detail::select_set_bit_portable(word, rank) == bit);
+            ++rank;
+        }
+    }
     int input_n, q;
     if(std::cin >> input_n >> q){
         std::vector<bool> input(static_cast<std::size_t>(input_n));

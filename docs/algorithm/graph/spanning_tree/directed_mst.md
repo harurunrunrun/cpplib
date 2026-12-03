@@ -46,18 +46,21 @@ DirectedMstRootChoiceResult<T> directed_mst_with_root_choices(
 
 許可された根の中でコストが最小になる木を選び、メンバ `root` と `tree`（`DirectedMstResult<T>`）を返す。根の候補が空、またはどの候補からも全域木が作れない場合は `root == -1`、`tree.exists == false` である。複数の配送拠点の候補から、最適な拠点と有向配送木を同時に選ぶような問題に使える。
 
+最小コストが等しい場合は `allowed_roots` に先に現れる根を選ぶ。候補が少ない場合はそれぞれの根で計算する。候補が多い場合は仮の根から各候補へ辺を張り、仮の辺を使う本数、元のコスト、候補の順序で最適化する。
+
 ## 時間計算量
 
 $N$ を元の頂点数、$M$ を元の辺数、$K$ を根の候補の個数とする。
 
 - `directed_mst`: 償却 $O((N + M)\log(N + M))$
-- `directed_mst_with_root_choices`: $O(K(N + M)\log(N + M))$
+- `directed_mst_with_root_choices`: 償却 $O((N + M + K)\log(N + M + K))$
 
 流入辺を lazy pairing heap に保持し、閉路の縮約でヒープを併合する。元の各辺は高々 1 回削除し、縮約の履歴から採用した辺を復元する。ヒープと復元は再帰を使わない。
 
 ## 空間計算量
 
-$O(N + M)$
+- `directed_mst` は $O(N + M)$。
+- `directed_mst_with_root_choices` は $O(N + M + K)$。
 
 ## 注意点
 

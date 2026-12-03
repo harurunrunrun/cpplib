@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -25,10 +26,17 @@ struct OfflineDynamicConnectivity{
     };
 
 private:
-    static constexpr int SEG_SIZE = MAX_TIME * 4 + 5;
+    static constexpr std::ptrdiff_t SEG_SIZE = static_cast<std::ptrdiff_t>(MAX_TIME) * 4 + 6;
+
+    struct Interval{
+        int begin, end;
+        Edge edge;
+    };
 
     struct State{
-        cpplib_detail::StaticOrVector<std::vector<Edge>, (MAX_TIME < 0 ? -1 : static_cast<std::ptrdiff_t>(SEG_SIZE))> segment;
+        cpplib_detail::StaticOrVector<std::size_t, (MAX_TIME < 0 ? -1 : SEG_SIZE)> end;
+        std::vector<Edge> edges;
+        std::vector<Interval> closed;
         std::map<std::pair<int, int>, std::vector<int>> active;
     };
 
@@ -53,27 +61,44 @@ private:
         if(v < u) std::swap(u, v);
         return {u, v};
     }
-    void add_interval(int ql, int qr, Edge edge, int node, int nl, int nr){
+    template<class Visit>
+    static void cover(int ql, int qr, int node, int nl, int nr, Visit& visit){
         if(qr <= nl || nr <= ql) return;
         if(ql <= nl && nr <= qr){
-            state->segment[node].push_back(edge);
+            visit(node);
             return;
         }
         int mid = (nl + nr) >> 1;
-        add_interval(ql, qr, edge, node << 1, nl, mid);
-        add_interval(ql, qr, edge, node << 1 | 1, mid, nr);
-    }
-    void add_interval(int l, int r, int u, int v){
-        if(l >= r || u == v) return;
-        add_interval(l, r, Edge{u, v}, 1, 0, _time_size);
+        cover(ql, qr, node << 1, nl, mid, visit);
+        cover(ql, qr, node << 1 | 1, mid, nr, visit);
     }
     void build(){
         if(built) return;
-        for(auto& item: state->active){
-            int u = item.first.first;
-            int v = item.first.second;
-            for(int l: item.second) add_interval(l, _time_size, u, v);
-        }
+        const auto intervals = [&](auto visit){
+            for(const auto& interval: state->closed) visit(interval);
+            for(const auto& [edge, starts]: state->active){
+                if(edge.first == edge.second) continue;
+                for(int begin: starts) visit(Interval{begin, _time_size, {edge.first, edge.second}});
+            }
+        };
+        const auto table_size = static_cast<std::size_t>(_time_size) * 4 + 6;
+        auto& end = state->end;
+        end.resize(table_size);
+        std::fill_n(end.begin(), table_size, std::size_t(0));
+        const auto count_event = [&](int node){ ++end[node + 1]; };
+        intervals([&](const Interval& interval){
+            cover(interval.begin, interval.end, 1, 0, _time_size, count_event);
+        });
+        std::partial_sum(end.begin(), end.begin() + table_size, end.begin());
+        std::vector<Edge> edges(end[table_size - 1]);
+        // Keep the same edge order within each node, including parallel edges.
+        intervals([&](const Interval& interval){
+            const auto place_event = [&](int node){ edges[end[node]++] = interval.edge; };
+            cover(interval.begin, interval.end, 1, 0, _time_size, place_event);
+        });
+
+        state->edges.swap(edges);
+        std::vector<Interval>().swap(state->closed);
         state->active.clear();
         built = true;
     }
@@ -81,7 +106,8 @@ private:
     template<class F>
     void dfs(int node, int l, int r, F& f){
         int snapshot = dsu->snapshot();
-        for(const Edge& edge: state->segment[node]){
+        for(std::size_t i = state->end[node - 1]; i < state->end[node]; ++i){
+            const Edge& edge = state->edges[i];
             dsu->merge(edge.u, edge.v);
         }
         if(r - l == 1){
@@ -106,7 +132,6 @@ public:
         if(time_size > (std::numeric_limits<int>::max() - 5) / 4)
             throw std::length_error("offline connectivity time index overflow");
         state = std::make_unique<State>();
-        state->segment.resize(static_cast<std::size_t>(time_size) * 4 + 5);
     }
 
     OfflineDynamicConnectivity(const OfflineDynamicConnectivity&) = delete;
@@ -131,9 +156,11 @@ public:
         if(it == state->active.end() || it->second.empty())[[unlikely]]{
             throw std::runtime_error("library assertion fault: edge is not active (erase_edge).");
         }
-        int l = it->second.back();
+        const int begin = it->second.back();
+        if(begin < time && edge.first != edge.second){
+            state->closed.push_back({begin, time, {edge.first, edge.second}});
+        }
         it->second.pop_back();
-        add_interval(l, time, edge.first, edge.second);
         if(it->second.empty()) state->active.erase(it);
     }
 
@@ -141,8 +168,15 @@ public:
     void run(F&& f){
         build();
         dsu = std::make_unique<RollbackDSU<MAX_SIZE, MAX_HISTORY>>(_n);
-        if(_time_size == 0) return;
-        dfs(1, 0, _time_size, f);
+        if(state->edges.empty()){
+            for(int time = 0; time < _time_size; ++time){
+                const int snapshot = dsu->snapshot();
+                f(time, *dsu);
+                dsu->rollback(snapshot);
+            }
+        }else{
+            dfs(1, 0, _time_size, f);
+        }
         dsu.reset();
     }
 };

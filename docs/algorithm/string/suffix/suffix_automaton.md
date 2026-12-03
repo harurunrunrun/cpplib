@@ -48,9 +48,9 @@ int longest_common_substring_length(std::span<const std::string_view> additional
 
 - `State::next[c]` は文字の添字 `c` で遷移する先の状態、`link` は suffix link、`length` はその状態が表す最長の文字列の長さ、`occurrence` は出現回数である。
 - `Match::position`, `Match::length` は、クエリ文字列内における最長共通部分文字列の開始位置と長さである。
-- デフォルトコンストラクタは根の状態だけを持つ。`SuffixAutomaton(s)` は `s` の文字を順に追加する。
+- デフォルトコンストラクタは根の状態だけを持つ。`SuffixAutomaton(s)` は `s` の文字を順に追加する。可変長版では文字列長に応じて状態の領域を先に確保し、構築中の再配置を抑える。
 - `extend(c)` は末尾に 1 文字追加し、新しい末尾の状態を返す。
-  文字は `[OFFSET, OFFSET + ALPHABET)` に含まれ、状態数は `MAX_STATES` 以下でなければならない。違反時は `std::runtime_error` を送出する。
+  文字は `[OFFSET, OFFSET + ALPHABET)` に含まれ、状態数は `MAX_STATES` 以下でなければならない。違反時は状態を変更せず `std::runtime_error` を送出する。
 - `size()` は使用中の状態数、`last()` は現在の文字列全体に対応する状態を返す。
   `operator[](state)` は状態への const 参照を返し、範囲外では `std::runtime_error` を送出する。
 - `contains(s)` は `s` が構築した文字列の部分文字列かを返す。

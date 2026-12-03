@@ -47,16 +47,20 @@ struct SquaredDistance{
 };
 
 template<std::integral Coordinate>
-SquaredDistance square_difference(
-    Coordinate first,
-    Coordinate second
-){
-    const __int128_t difference =
-        static_cast<__int128_t>(first) - static_cast<__int128_t>(second);
-    const __uint128_t magnitude = difference < 0
-        ? static_cast<__uint128_t>(-difference)
-        : static_cast<__uint128_t>(difference);
-    return {false, magnitude * magnitude};
+__uint128_t square_nonnegative_difference(Coordinate high, Coordinate low){
+    // The unsigned difference equals the nonnegative mathematical difference.
+    const auto magnitude = static_cast<std::uint64_t>(high) - static_cast<std::uint64_t>(low);
+    if constexpr(sizeof(Coordinate) <= sizeof(std::uint32_t)){
+        return magnitude * magnitude;
+    }else{
+        return static_cast<__uint128_t>(magnitude) * magnitude;
+    }
+}
+
+template<std::integral Coordinate>
+__uint128_t square_difference(Coordinate first, Coordinate second){
+    if(first < second) std::swap(first, second);
+    return square_nonnegative_difference(first, second);
 }
 
 template<std::integral Coordinate>
@@ -64,8 +68,8 @@ SquaredDistance squared_distance(
     const IndexedPoint<Coordinate>& first,
     const IndexedPoint<Coordinate>& second
 ){
-    const __uint128_t x = square_difference(first.x, second.x).low;
-    const __uint128_t y = square_difference(first.y, second.y).low;
+    const __uint128_t x = square_difference(first.x, second.x);
+    const __uint128_t y = square_difference(first.y, second.y);
     const __uint128_t low = x + y;
     return {low < x, low};
 }
@@ -131,91 +135,63 @@ ClosestPairResult closest_pair_indices(
         return {duplicate_result.first, duplicate_result.second, 0};
     }
 
-    std::vector<IndexedPoint> buffer(sorted.size());
-    std::vector<IndexedPoint> strip;
-    strip.reserve(sorted.size());
-    const auto solve = [&](auto&& self, std::size_t left, std::size_t right)
-        -> Result {
-        if(right - left <= 3){
-            Result result;
+    const auto by_y = [](const IndexedPoint& first, const IndexedPoint& second){
+        if(first.y != second.y) return first.y < second.y;
+        if(first.x != second.x) return first.x < second.x;
+        return first.index < second.index;
+    };
+    std::vector<IndexedPoint> buffer = sorted;
+    std::vector<const IndexedPoint*> left_strip, right_strip;
+    Result result;
+    using closest_pair_indices_detail::square_nonnegative_difference;
+    using closest_pair_indices_detail::squared_distance;
+    using closest_pair_indices_detail::update;
+
+    // Both buffers enter a segment in x order. Children write their y order into source.
+    const auto solve = [&](auto&& self, std::vector<IndexedPoint>& source,
+        std::vector<IndexedPoint>& destination, std::size_t left, std::size_t right) -> void{
+        if(right - left <= 4){
             for(std::size_t first = left; first < right; ++first){
                 for(std::size_t second = first + 1; second < right; ++second){
-                    closest_pair_indices_detail::update(
-                        result,
-                        sorted[first].index,
-                        sorted[second].index,
-                        closest_pair_indices_detail::squared_distance(
-                            sorted[first], sorted[second]
-                        )
-                    );
+                    update(result, source[first].index, source[second].index,
+                           squared_distance(source[first], source[second]));
                 }
             }
-            std::sort(
-                sorted.begin() + static_cast<std::ptrdiff_t>(left),
-                sorted.begin() + static_cast<std::ptrdiff_t>(right),
-                [](const auto& first, const auto& second){
-                    if(first.y != second.y) return first.y < second.y;
-                    if(first.x != second.x) return first.x < second.x;
-                    return first.index < second.index;
-                }
-            );
-            return result;
+            std::sort(destination.begin() + left, destination.begin() + right, by_y);
+            return;
         }
 
-        const std::size_t middle = (left + right) / 2;
-        const Coordinate middle_x = sorted[middle].x;
-        Result result = self(self, left, middle);
-        const Result right_result = self(self, middle, right);
-        if(right_result.exists()){
-            closest_pair_indices_detail::update(
-                result,
-                right_result.first,
-                right_result.second,
-                right_result.squared_distance
-            );
-        }
+        const std::size_t middle = left + (right - left) / 2;
+        const Coordinate middle_x = source[middle].x;
+        self(self, destination, source, left, middle);
+        self(self, destination, source, middle, right);
 
-        std::merge(
-            sorted.begin() + static_cast<std::ptrdiff_t>(left),
-            sorted.begin() + static_cast<std::ptrdiff_t>(middle),
-            sorted.begin() + static_cast<std::ptrdiff_t>(middle),
-            sorted.begin() + static_cast<std::ptrdiff_t>(right),
-            buffer.begin() + static_cast<std::ptrdiff_t>(left),
-            [](const auto& first, const auto& second){
-                if(first.y != second.y) return first.y < second.y;
-                if(first.x != second.x) return first.x < second.x;
-                return first.index < second.index;
+        left_strip.clear();
+        right_strip.clear();
+        std::size_t first = left, second = middle;
+        for(std::size_t out = left; out < right; ++out){
+            const bool from_left = second == right
+                || (first < middle && !by_y(source[second], source[first]));
+            const auto& point = from_left ? source[first++] : source[second++];
+            destination[out] = point;
+            const auto x_from_middle = from_left ? square_nonnegative_difference(middle_x, point.x)
+                : square_nonnegative_difference(point.x, middle_x);
+            if(!result.squared_distance.high && x_from_middle > result.squared_distance.low) continue;
+
+            const auto& opposite = from_left ? right_strip : left_strip;
+            for(auto candidate = opposite.rbegin(); candidate != opposite.rend(); ++candidate){
+                const auto& other = **candidate;
+                const __uint128_t y = square_nonnegative_difference(point.y, other.y);
+                if(!result.squared_distance.high && y > result.squared_distance.low) break;
+                const __uint128_t x = from_left ? square_nonnegative_difference(other.x, point.x)
+                    : square_nonnegative_difference(point.x, other.x);
+                const __uint128_t low = x + y;
+                update(result, point.index, other.index, {low < x, low});
             }
-        );
-        std::copy(
-            buffer.begin() + static_cast<std::ptrdiff_t>(left),
-            buffer.begin() + static_cast<std::ptrdiff_t>(right),
-            sorted.begin() + static_cast<std::ptrdiff_t>(left)
-        );
-
-        strip.clear();
-        for(std::size_t index = left; index < right; ++index){
-            if(closest_pair_indices_detail::square_difference(
-                sorted[index].x, middle_x
-            ) > result.squared_distance) continue;
-            for(std::size_t candidate = strip.size(); candidate-- > 0;){
-                if(closest_pair_indices_detail::square_difference(
-                    sorted[index].y, strip[candidate].y
-                ) > result.squared_distance) break;
-                closest_pair_indices_detail::update(
-                    result,
-                    sorted[index].index,
-                    strip[candidate].index,
-                    closest_pair_indices_detail::squared_distance(
-                        sorted[index], strip[candidate]
-                    )
-                );
-            }
-            strip.push_back(sorted[index]);
+            (from_left ? left_strip : right_strip).push_back(&point);
         }
-        return result;
     };
-    const Result result = solve(solve, 0, sorted.size());
+    solve(solve, sorted, buffer, 0, sorted.size());
     return {
         result.first,
         result.second,

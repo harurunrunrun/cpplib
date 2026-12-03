@@ -1,13 +1,12 @@
 #ifndef CPPLIB_SRC_ALGORITHM_STRING_COMPRESSION_LZ77_FACTORIZATION_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_STRING_COMPRESSION_LZ77_FACTORIZATION_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
-#include <iterator>
-#include <set>
 #include <string>
 #include <vector>
 
-#include "../suffix/longest_common_extension.hpp"
+#include "../suffix/suffix_array.hpp"
 
 struct LZ77Factor{
     int source = -1;
@@ -19,34 +18,39 @@ struct LZ77Factor{
 inline std::vector<LZ77Factor> lz77_factorization(const std::string& text){
     const int size = static_cast<int>(text.size());
     if(size == 0) return {};
-    const LongestCommonExtension lce(text);
-    std::vector<int> rank(static_cast<std::size_t>(size));
-    for(int order = 0; order < size; ++order){
-        rank[static_cast<std::size_t>(
-            lce.suffixes[static_cast<std::size_t>(order)]
-        )] = order;
+    struct Match{
+        int source = -1;
+        int length = 0;
+    };
+    std::vector<Match> matches(static_cast<std::size_t>(size));
+    // Eligible suffixes start before the current position. The adjacent
+    // eligible ranks are the previous and next smaller entries in the SA.
+    {
+        const auto suffixes = suffix_array(text);
+        const auto lcp = lcp_array(text, suffixes);
+        // Each entry stores the LCP with the preceding stack entry.
+        std::vector<Match> stack;
+        stack.reserve(static_cast<std::size_t>(size));
+        for(int rank = 0; rank < size; ++rank){
+            const int position = suffixes[rank];
+            int common = rank == 0 ? 0 : lcp[rank - 1];
+            while(!stack.empty() && stack.back().source > position){
+                const auto last = stack.back();
+                auto& best = matches[last.source];
+                if(common > best.length
+                   || (common == best.length && (best.source == -1 || position < best.source))){
+                    best = {position, common};
+                }
+                common = std::min(common, last.length);
+                stack.pop_back();
+            }
+            if(!stack.empty()) matches[position] = {stack.back().source, common};
+            stack.push_back({position, common});
+        }
     }
-    std::set<int> active_ranks;
     std::vector<LZ77Factor> result;
     for(int position = 0; position < size;){
-        const int current_rank = rank[static_cast<std::size_t>(position)];
-        int best_source = -1;
-        int best_length = 0;
-        const auto inspect = [&](std::set<int>::const_iterator iterator){
-            if(iterator == active_ranks.end()) return;
-            const int source =
-                lce.suffixes[static_cast<std::size_t>(*iterator)];
-            const int length = lce.lce(position, source);
-            if(length > best_length
-                || (length == best_length
-                    && (best_source == -1 || source < best_source))){
-                best_length = length;
-                best_source = source;
-            }
-        };
-        const auto next = active_ranks.lower_bound(current_rank);
-        inspect(next);
-        if(next != active_ranks.begin()) inspect(std::prev(next));
+        const auto [best_source, best_length] = matches[position];
         LZ77Factor factor;
         factor.source = best_source;
         factor.length = best_length;
@@ -58,11 +62,7 @@ inline std::vector<LZ77Factor> lz77_factorization(const std::string& text){
             );
         }
         result.push_back(factor);
-        const int advance = best_length + (factor.has_next_symbol ? 1 : 0);
-        for(int index = position; index < position + advance; ++index){
-            active_ranks.insert(rank[static_cast<std::size_t>(index)]);
-        }
-        position += advance;
+        position += best_length + (factor.has_next_symbol ? 1 : 0);
     }
     return result;
 }

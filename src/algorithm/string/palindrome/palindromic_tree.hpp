@@ -3,6 +3,7 @@
 
 #include "../../../structure/array/static_or_vector.hpp"
 
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <stdexcept>
@@ -36,6 +37,7 @@ private:
     int used = 2;
     int last_node = 1;
     bool occurrence_built = false;
+    long long palindrome_count = -1;
     std::string text;
     cpplib_detail::StaticOrVector<Node, (MAX_NODES < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_NODES))> nodes{};
 
@@ -46,18 +48,10 @@ private:
         }
         return id;
     }
-    int new_node(){
-        if(used == MAX_NODES || used == std::numeric_limits<int>::max())[[unlikely]]{
-            throw std::runtime_error("library assertion fault: capacity exceeded (add).");
-        }
-        nodes.ensure(static_cast<std::size_t>(used) + 1);
-        nodes[used] = Node();
-        return used++;
-    }
     int suffix_candidate(int v, int pos, char c) const{
         while(true){
-            int l = nodes[v].length;
-            if(pos - 1 - l >= 0 && text[static_cast<std::size_t>(pos - 1 - l)] == c) return v;
+            const int left = pos - 1 - nodes[v].length;
+            if(left >= 0 && text[static_cast<std::size_t>(left)] == c) return v;
             v = nodes[v].link;
         }
     }
@@ -65,17 +59,20 @@ private:
 public:
     PalindromicTree(){
         nodes.resize(2);
-        nodes[0] = Node();
-        nodes[1] = Node();
         nodes[0].length = -1;
-        nodes[0].link = 0;
-        nodes[0].series_link = 0;
-        nodes[1].length = 0;
-        nodes[1].link = 0;
-        nodes[1].series_link = 0;
     }
 
     explicit PalindromicTree(std::string_view s): PalindromicTree(){
+        if(s.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() - 2)){
+            throw std::length_error("palindrome text exceeds int index range");
+        }
+        text.reserve(s.size());
+        if constexpr(MAX_NODES < 0){
+            // Each prefix of a string with period at most two introduces a new palindrome.
+            if(s.size() <= 2 || std::equal(s.begin() + 2, s.end(), s.begin())){
+                nodes.reserve(s.size() + 2);
+            }
+        }
         for(char c: s) add(c);
     }
 
@@ -99,19 +96,31 @@ public:
     int add(char c){
         if(text.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max() - 2))
             throw std::length_error("palindrome text exceeds int index range");
-        occurrence_built = false;
-        int id = char_id(c);
+        const int id = char_id(c);
         text.push_back(c);
-        int pos = static_cast<int>(text.size()) - 1;
-        int cur = suffix_candidate(last_node, pos, c);
-        if(nodes[cur].next[id] != -1){
-            last_node = nodes[cur].next[id];
+        const int pos = static_cast<int>(text.size()) - 1;
+        const int cur = suffix_candidate(last_node, pos, c);
+        const int existing = nodes[cur].next[id];
+        if(existing == -1){
+            try{
+                if(used == MAX_NODES || used == std::numeric_limits<int>::max())[[unlikely]]{
+                    throw std::runtime_error("library assertion fault: capacity exceeded (add).");
+                }
+                nodes.ensure(static_cast<std::size_t>(used) + 1);
+            }catch(...){
+                text.pop_back();
+                throw;
+            }
+        }
+        occurrence_built = false;
+        if(existing != -1){
+            last_node = existing;
             nodes[last_node].terminal_occurrence++;
             nodes[last_node].occurrence++;
             return last_node;
         }
 
-        int created = new_node();
+        const int created = used++;
         nodes[created].parent = cur;
         nodes[created].length = nodes[cur].length + 2;
         nodes[created].terminal_occurrence = 1;
@@ -143,14 +152,17 @@ public:
         for(int v = used - 1; v >= 2; v--){
             nodes[nodes[v].link].occurrence += nodes[v].occurrence;
         }
+        palindrome_count = -1;
         occurrence_built = true;
     }
 
     long long count_palindromic_substrings(){
         build_occurrences();
-        long long result = 0;
-        for(int v = 2; v < used; v++) result += nodes[v].occurrence;
-        return result;
+        if(palindrome_count < 0){
+            palindrome_count = 0;
+            for(int v = 2; v < used; ++v) palindrome_count += nodes[v].occurrence;
+        }
+        return palindrome_count;
     }
 
     int longest_suffix_palindrome_length() const{

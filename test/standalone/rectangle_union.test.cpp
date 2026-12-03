@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <vector>
 #include "../../src/algorithm/other/offline_query/grid_aggregation/rectangle_union.hpp"
@@ -33,6 +34,15 @@ void self_test(){
             {1, 1, 4, 4},
         };
         assert(rectangle_union_area<long long>(rectangles) == 14);
+    }
+    {
+        constexpr auto low = std::numeric_limits<long long>::min();
+        constexpr auto high = std::numeric_limits<long long>::max();
+        const std::vector<Rect> rectangles = {
+            {low, low, low + 1, low + 1},
+            {high - 1, high - 1, high, high},
+        };
+        assert(rectangle_union_area<long long>(rectangles) == 2);
     }
     std::mt19937 rng(20260911);
     for(int step = 0; step < 500; step++){

@@ -17,7 +17,7 @@ mo.build(root);
 
 テンプレート引数 `MAX_SIZE` は頂点の容量である。省略する（`-1` にする）と、実行時のサイズに合わせて `std::vector` を使う。
 `n` は実際の頂点数で、`0 <= n`（固定容量版では `n <= MAX_SIZE` も）を満たす必要がある。
-`add_edge(u, v)` で 0-indexed の無向辺をちょうど $n-1$ 本追加し、`build(root)` で Euler tour とダブリングの表を反復的な DFS により構築する。
+`add_edge(u, v)` で 0-indexed の無向辺をちょうど $n-1$ 本追加し、`build(root)` で 反復的な DFS で Euler tour と部分木の大きさを求め、LCA 用の重いパス分解を構築する。
 再帰を使わないため、パス状の深い木でもコールスタックに依存しない。
 
 $n = 0$ では辺なしの `build()` が成功し、`root() == -1` になる。
@@ -93,15 +93,15 @@ $C$ を容量（固定容量版では $\texttt{MAX_SIZE}$、可変長版では $
 
 | API | 時間計算量 |
 | --- | --- |
-| `TreeMo(n)` | $O(C \log(C + 1))$ |
+| `TreeMo(n)` | $O(C)$ |
 | ムーブ構築・ムーブ代入 | $O(1)$ |
 | `size()` / `edge_count()` / `query_count()` | $O(1)$ |
 | `reserve_queries(count)` | 再確保時 $O(Q)$、再確保がなければ $O(1)$ |
 | `add_edge(u, v)` | $O(1)$ |
-| `build(root)` | $O(n \log(C + 1))$ |
+| `build(root)` | $O(n)$ |
 | `root()` / `parent(v)` / `depth(v)` | $O(1)$ |
-| `lca(u, v)` | $O(\log(C + 1))$ |
-| `add_query(u, v)` | 償却 $O(\log(C + 1))$ |
+| `lca(u, v)` | $O(1+\log(n+1))$ |
+| `add_query(u, v)` | 償却 $O(1+\log(n+1))$ |
 | `clear_queries()` | $O(Q)$ |
 | `solve(..., B)` | $O(Q \log Q + (QB + M^2/B + M)(A+E+1) + QR + n(E+1))$ |
 | `solve(...)`（自動幅） | $O(Q \log Q + M \sqrt{Q}(A+E+1) + QR + n(E+1))$ |
@@ -109,7 +109,7 @@ $C$ を容量（固定容量版では $\texttt{MAX_SIZE}$、可変長版では $
 `answer` は各クエリについてちょうど 1 回呼ばれる。
 祖先・子孫の関係にない 2 頂点間のパスでは LCA を一時的に追加・削除するため、上表の移動回数とは別に、最大 $Q$ 回ずつ `add` と `erase` が呼ばれる。
 
-オブジェクトは木・Euler 列・ダブリングの表とクエリ列を保持し、$O(C \log(C+1) + Q)$ の領域を使う。
+オブジェクトは木・Euler 列・重いパスの先頭とクエリ列を保持し、$O(C+Q)$ の領域を使う。
 `solve` の追加領域は、クエリの順序とアクティブフラグの $O(n+Q)$ である。
 
 ## 注意点

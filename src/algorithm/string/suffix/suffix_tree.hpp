@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -25,6 +26,8 @@ struct SuffixTree{
 private:
     std::string text_;
     std::vector<Node> nodes_;
+    std::vector<int> suffixes_;
+    std::vector<int> first_rank_;
 
     int add_node(Node node){
         nodes_.push_back(std::move(node));
@@ -50,18 +53,29 @@ private:
 
 public:
     explicit SuffixTree(std::string text): text_(std::move(text)){
-        nodes_.push_back(Node{});
+        if(text_.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() / 2))[[unlikely]]{
+            throw std::length_error("suffix tree node indices exceed int range");
+        }
         const int length = static_cast<int>(text_.size());
+        nodes_.reserve(2 * static_cast<std::size_t>(length) + 1);
+        first_rank_.reserve(2 * static_cast<std::size_t>(length) + 1);
+        nodes_.push_back(Node{});
+        first_rank_.push_back(0);
         if(length == 0) return;
-        const std::vector<int> suffixes = suffix_array(text_);
-        const std::vector<int> lcp = lcp_array(text_, suffixes);
+        suffixes_ = suffix_array(text_);
+        const std::vector<int> lcp = lcp_array(text_, suffixes_);
         std::vector<int> stack{0};
+        const auto close = [&](int rank_end){
+            const int node = stack.back();
+            nodes_[node].leaf_count = rank_end - first_rank_[node];
+            stack.pop_back();
+        };
         for(int order = 0; order < length; ++order){
             const int common = order == 0
                 ? 0 : lcp[static_cast<std::size_t>(order - 1)];
             while(nodes_[static_cast<std::size_t>(stack.back())].string_depth
                 > common){
-                stack.pop_back();
+                close(order);
             }
             if(nodes_[static_cast<std::size_t>(stack.back())].string_depth
                 < common){
@@ -71,13 +85,14 @@ public:
                 Node internal;
                 internal.parent = parent;
                 internal.edge_begin =
-                    suffixes[static_cast<std::size_t>(order - 1)]
+                    suffixes_[static_cast<std::size_t>(order - 1)]
                     + nodes_[static_cast<std::size_t>(parent)].string_depth;
                 internal.edge_end =
-                    suffixes[static_cast<std::size_t>(order - 1)] + common;
+                    suffixes_[static_cast<std::size_t>(order - 1)] + common;
                 internal.string_depth = common;
                 internal.children.push_back(old_child);
                 const int internal_id = add_node(std::move(internal));
+                first_rank_.push_back(first_rank_[old_child]);
                 nodes_[static_cast<std::size_t>(old_child)].parent = internal_id;
                 nodes_[static_cast<std::size_t>(old_child)].edge_begin +=
                     common
@@ -87,7 +102,7 @@ public:
                 stack.push_back(internal_id);
             }
             const int parent = stack.back();
-            const int suffix = suffixes[static_cast<std::size_t>(order)];
+            const int suffix = suffixes_[static_cast<std::size_t>(order)];
             Node leaf;
             leaf.parent = parent;
             leaf.edge_begin =
@@ -95,23 +110,12 @@ public:
             leaf.edge_end = length;
             leaf.string_depth = length - suffix;
             leaf.suffix_begin = suffix;
-            leaf.leaf_count = 1;
             const int leaf_id = add_node(std::move(leaf));
+            first_rank_.push_back(order);
             nodes_[static_cast<std::size_t>(parent)].children.push_back(leaf_id);
             stack.push_back(leaf_id);
         }
-        std::vector<int> order{0};
-        for(std::size_t index = 0; index < order.size(); ++index){
-            const auto& children =
-                nodes_[static_cast<std::size_t>(order[index])].children;
-            order.insert(order.end(), children.begin(), children.end());
-        }
-        for(std::size_t index = order.size(); index-- > 1;){
-            const int node = order[index];
-            const int parent = nodes_[static_cast<std::size_t>(node)].parent;
-            nodes_[static_cast<std::size_t>(parent)].leaf_count +=
-                nodes_[static_cast<std::size_t>(node)].leaf_count;
-        }
+        while(!stack.empty()) close(length);
     }
 
     int node_count() const noexcept{
@@ -142,14 +146,14 @@ public:
             );
             if(child == -1) return -1;
             const Node& next = nodes_[static_cast<std::size_t>(child)];
-            for(int position = next.edge_begin;
-                position < next.edge_end && consumed < pattern.size();
-                ++position, ++consumed){
-                if(text_[static_cast<std::size_t>(position)]
-                    != pattern[consumed]){
-                    return -1;
-                }
-            }
+            const auto length = std::min(
+                static_cast<std::size_t>(next.edge_end - next.edge_begin),
+                pattern.size() - consumed
+            );
+            if(length > 1 && std::char_traits<char>::compare(
+                text_.data() + next.edge_begin + 1, pattern.data() + consumed + 1, length - 1
+            ) != 0) return -1;
+            consumed += length;
             node = child;
         }
         return node;
@@ -176,22 +180,8 @@ public:
         }
         const int locus = find_locus(pattern);
         if(locus == -1) return {};
-        std::vector<int> result;
-        result.reserve(static_cast<std::size_t>(
-            nodes_[static_cast<std::size_t>(locus)].leaf_count
-        ));
-        std::vector<int> stack{locus};
-        while(!stack.empty()){
-            const int node = stack.back();
-            stack.pop_back();
-            const Node& current = nodes_[static_cast<std::size_t>(node)];
-            if(current.suffix_begin != -1){
-                result.push_back(current.suffix_begin);
-            }
-                stack.insert(
-                    stack.end(), current.children.begin(), current.children.end()
-                );
-        }
+        const auto first = suffixes_.begin() + first_rank_[locus];
+        std::vector<int> result(first, first + nodes_[locus].leaf_count);
         std::sort(result.begin(), result.end());
         return result;
     }

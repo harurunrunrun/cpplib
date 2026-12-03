@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_DECOMPOSITION_CORE_DECOMPOSITION_HPP_INCLUDED
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -21,9 +22,6 @@ inline CoreDecompositionResult core_decomposition(
             "library assertion fault: range violation (core_decomposition)."
         );
     }
-    std::vector<std::vector<int>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
     std::vector<int> degree(static_cast<std::size_t>(vertex_count), 0);
     for(const auto& [u, v]: edges){
         if(u < 0 || vertex_count <= u || v < 0 || vertex_count <= v)[[unlikely]]{
@@ -32,20 +30,33 @@ inline CoreDecompositionResult core_decomposition(
             );
         }
         if(u == v) continue;
-        graph[static_cast<std::size_t>(u)].push_back(v);
-        graph[static_cast<std::size_t>(v)].push_back(u);
+        if(degree[u] == std::numeric_limits<int>::max() || degree[v] == std::numeric_limits<int>::max())[[unlikely]]{
+            throw std::length_error("core decomposition degree exceeds int range");
+        }
         ++degree[static_cast<std::size_t>(u)];
         ++degree[static_cast<std::size_t>(v)];
     }
 
     int maximum_degree = 0;
-    for(int value: degree) maximum_degree = std::max(maximum_degree, value);
-    std::vector<int> bin(static_cast<std::size_t>(maximum_degree + 1), 0);
+    std::vector<std::size_t> offset(static_cast<std::size_t>(vertex_count) + 1);
+    for(int vertex = 0; vertex < vertex_count; ++vertex){
+        maximum_degree = std::max(maximum_degree, degree[vertex]);
+        offset[vertex + 1] = offset[vertex] + degree[vertex];
+        degree[vertex] = 0;
+    }
+    std::vector<int> adjacency(offset.back());
+    for(const auto& [u, v]: edges){
+        if(u == v) continue;
+        adjacency[offset[u] + degree[u]++] = v;
+        adjacency[offset[v] + degree[v]++] = u;
+    }
+
+    std::vector<int> bin(static_cast<std::size_t>(maximum_degree) + 1, 0);
     for(int value: degree) ++bin[static_cast<std::size_t>(value)];
     int begin = 0;
-    for(int value = 0; value <= maximum_degree; ++value){
-        int count = bin[static_cast<std::size_t>(value)];
-        bin[static_cast<std::size_t>(value)] = begin;
+    for(int& boundary: bin){
+        const int count = boundary;
+        boundary = begin;
         begin += count;
     }
 
@@ -64,14 +75,11 @@ inline CoreDecompositionResult core_decomposition(
     }
     if(!bin.empty()) bin[0] = 0;
 
-    std::vector<int> core(static_cast<std::size_t>(vertex_count), 0);
-    int degeneracy = 0;
     for(int index = 0; index < vertex_count; ++index){
         int vertex = order[static_cast<std::size_t>(index)];
         const int vertex_degree = degree[static_cast<std::size_t>(vertex)];
-        core[static_cast<std::size_t>(vertex)] = vertex_degree;
-        degeneracy = std::max(degeneracy, vertex_degree);
-        for(int to: graph[static_cast<std::size_t>(vertex)]){
+        for(std::size_t edge = offset[vertex]; edge < offset[vertex + 1]; ++edge){
+            const int to = adjacency[edge];
             if(degree[static_cast<std::size_t>(to)] <= vertex_degree) continue;
             int to_degree = degree[static_cast<std::size_t>(to)];
             int to_position = position[static_cast<std::size_t>(to)];
@@ -89,7 +97,9 @@ inline CoreDecompositionResult core_decomposition(
             --degree[static_cast<std::size_t>(to)];
         }
     }
-    return {std::move(core), std::move(order), degeneracy};
+    // Peeling visits nondecreasing degrees, so settled entries retain their core number.
+    const int degeneracy = order.empty() ? 0 : degree[order.back()];
+    return {std::move(degree), std::move(order), degeneracy};
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_DECOMPOSITION_CORE_DECOMPOSITION_HPP_INCLUDED

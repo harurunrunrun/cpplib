@@ -4,6 +4,7 @@ documentation_of: ../../../../src/algorithm/matching/general/general_matching.hp
 ---
 
 一般グラフの最大マッチングを Edmonds の blossom 法で求める。
+未マッチの頂点同士を結ぶ辺を貪欲に追加してから、増加路を探索する。探索の作業状態は交互木に入った頂点について更新し、縮約時にはその頂点を走査する。
 
 ## コンストラクタ
 

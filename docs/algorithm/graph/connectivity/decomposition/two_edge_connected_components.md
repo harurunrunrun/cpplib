@@ -30,13 +30,7 @@ vector<int> bridges;
 
 ## 時間計算量
 
-頂点数を $N$、辺数を $M$、関節点数を $A$、橋の本数を $B$ とする。
-
-- Lowlink と成分を求める DFS: $O(N + M)$
-- 関節点と橋の ID のソート（`lowlink` 内）: $O(A \log (A + 1) + B \log (B + 1))$
-- `two_edge_connected_components` 全体: $O(N + M + A \log (A + 1) + B \log (B + 1))$
-
-全頂点を `groups` へ出力する時間を含む。
+頂点数を $N$、辺数を $M$ とすると、`two_edge_connected_components` は $O(N + M)$。Lowlink と成分を求める DFS で隣接リストを共有する。全頂点を `groups` へ出力する時間を含む。
 
 ## 空間計算量
 
@@ -46,4 +40,4 @@ vector<int> bridges;
 
 - `n` は非負、辺の端点は $[0, n)$ でなければならない。違反時は `std::runtime_error` を送出する。記載した計算量には引数の検査と戻り値の構築を含む。
 - 多重辺を扱える。
-- 内部で呼ぶ `lowlink` の DFS は再帰で実装されており、再帰の深さは最大 $N$ になる。
+- DFS は明示的なスタックで行う。

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -18,8 +19,9 @@ struct Query{
     int left, right, index, block;
 };
 
-inline std::vector<long long> fenwick_sweep(
-    const std::vector<int>& ranks, const std::vector<Query>& queries, int distinct
+inline void fenwick_sweep(
+    const std::vector<int>& ranks, const std::vector<Query>& queries, int distinct,
+    std::vector<long long>& answer
 ){
     std::vector<int> bit(static_cast<std::size_t>(distinct) + 1);
     const auto prefix = [&](int x){
@@ -34,7 +36,6 @@ inline std::vector<long long> fenwick_sweep(
     };
     int left = 0, right = 0;
     long long inversions = 0;
-    std::vector<long long> answer(queries.size());
     for(const auto& query: queries){
         while(left > query.left){
             const int x = ranks[--left];
@@ -59,28 +60,32 @@ inline std::vector<long long> fenwick_sweep(
         }
         answer[query.index] = inversions;
     }
-    return answer;
 }
 
-inline std::vector<long long> prefix_sweep(
-    const std::vector<int>& ranks, const std::vector<Query>& queries, int distinct, int block_bits
+inline void prefix_sweep(
+    const std::vector<int>& ranks, const std::vector<Query>& queries, int distinct, int block_bits,
+    std::vector<long long>& answer
 ){
     struct Event{
-        int prefix, previous, current, query_index;
+        int previous, current, query_index;
         bool left;
     };
     // Track pairs with i < left, j < right and rank[i] > rank[j].
-    std::vector<Event> events;
-    events.reserve(2 * queries.size());
-    int left = 0, right = 0;
-    for(const auto& query: queries){
-        if(left != query.left) events.push_back({right, left, query.left, query.index, true});
-        if(right != query.right) events.push_back({query.left, right, query.right, query.index, false});
-        left = query.left;
-        right = query.right;
-    }
-    std::sort(events.begin(), events.end(), [](const Event& a, const Event& b){
-        return a.prefix < b.prefix;
+    const auto visit_moves = [&](auto visit){
+        int left = 0, right = 0;
+        for(const auto& query: queries){
+            if(left != query.left) visit(right, Event{left, query.left, query.index, true});
+            if(right != query.right) visit(query.left, Event{right, query.right, query.index, false});
+            left = query.left;
+            right = query.right;
+        }
+    };
+    std::vector<std::size_t> event_end(ranks.size() + 2);
+    visit_moves([&](int prefix, const Event&){ ++event_end[static_cast<std::size_t>(prefix) + 1]; });
+    std::partial_sum(event_end.begin(), event_end.end(), event_end.begin());
+    std::vector<Event> events(event_end.back());
+    visit_moves([&](int prefix, const Event& event){
+        events[event_end[prefix]++] = event;
     });
 
     const std::size_t block_size = std::size_t{1} << block_bits;
@@ -90,20 +95,19 @@ inline std::vector<long long> prefix_sweep(
         return before_block[rank >> block_bits] + within_block[rank];
     };
     std::vector<long long> inversions(ranks.size() + 1), increasing(ranks.size() + 1);
-    std::vector<long long> answer(queries.size());
-    auto event = events.begin();
+    std::size_t next_event = 0;
     const int n = static_cast<int>(ranks.size());
     for(int prefix = 0; ; ++prefix){
-        while(event != events.end() && event->prefix == prefix){
-            const auto [first, last] = std::minmax(event->previous, event->current);
+        while(next_event < event_end[prefix]){
+            const Event& event = events[next_event++];
+            const auto [first, last] = std::minmax(event.previous, event.current);
             long long count = 0;
-            if(event->left){
+            if(event.left){
                 for(int i = first; i < last; ++i) count += count_less(ranks[i]);
             }else{
                 for(int i = first; i < last; ++i) count += prefix - count_less(ranks[i] + 1);
             }
-            answer[event->query_index] += event->previous < event->current ? count : -count;
-            ++event;
+            answer[event.query_index] += event.previous < event.current ? count : -count;
         }
         if(prefix == n) break;
         const int rank = ranks[prefix];
@@ -122,7 +126,6 @@ inline std::vector<long long> prefix_sweep(
         // Within [0,left), crossings count all unequal pairs, including increasing ones.
         answer[query.index] = inversions[query.right] + increasing[query.left] - crossing;
     }
-    return answer;
 }
 
 }  // namespace range_inversion_queries_detail
@@ -135,25 +138,47 @@ std::vector<long long> range_inversion_queries(
     if(ranges.empty()) return {};
     const int n = cpplib_detail::checked_int_size(values.size());
     const int q = cpplib_detail::checked_int_size(ranges.size());
-    const int block_width = std::max(1, static_cast<int>(n / std::sqrt(q)));
+    for(const auto& [left, right]: ranges){
+        if(left < 0 || left > right || right > n) throw std::out_of_range("range inversion interval");
+    }
+    std::vector<long long> answer(ranges.size());
+    if(n < 2) return answer;
     std::vector<Query> queries;
     queries.reserve(ranges.size());
     for(int i = 0; i < q; ++i){
         const auto [l, r] = ranges[i];
-        if(l < 0 || l > r || r > n) throw std::out_of_range("range inversion interval");
-        queries.push_back({l, r, i, l / block_width});
+        if(r - l < 2) continue;
+        if(r - l <= 16){
+            for(int right = l + 1; right < r; ++right){
+                for(int left = l; left < right; ++left) answer[i] += values[right] < values[left];
+            }
+        }else{
+            queries.push_back({l, r, i, 0});
+        }
     }
-    if(n < 2) return std::vector<long long>(ranges.size());
+    if(queries.empty() || std::is_sorted(values.begin(), values.end())) return answer;
+    const auto nondecreasing = [](const T& left, const T& right){ return !(right < left); };
+    if(std::adjacent_find(values.begin(), values.end(), nondecreasing) == values.end()){
+        for(const auto& query: queries){
+            const long long length = query.right - query.left;
+            answer[query.index] = length * (length - 1) / 2;
+        }
+        return answer;
+    }
 
-    std::vector<T> keys = values;
-    std::sort(keys.begin(), keys.end());
-    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    const int distinct = static_cast<int>(keys.size());
-    if(distinct < 2) return std::vector<long long>(ranges.size());
     std::vector<int> ranks(values.size());
-    for(int i = 0; i < n; ++i){
-        ranks[i] = static_cast<int>(std::lower_bound(keys.begin(), keys.end(), values[i]) - keys.begin());
+    int distinct = 1;
+    {
+        std::vector<int> order(values.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](int left, int right){ return values[left] < values[right]; });
+        for(int i = 1; i < n; ++i){
+            if(!(values[order[i - 1]] == values[order[i]])) ++distinct;
+            ranks[order[i]] = distinct - 1;
+        }
     }
+    const int block_width = std::max(1, static_cast<int>(n / std::sqrt(queries.size())));
+    for(auto& query: queries) query.block = query.left / block_width;
     std::sort(queries.begin(), queries.end(), [](const Query& a, const Query& b){
         if(a.block != b.block) return a.block < b.block;
         return a.block & 1 ? a.right > b.right : a.right < b.right;
@@ -172,9 +197,11 @@ std::vector<long long> range_inversion_queries(
     const long long sweep_work = static_cast<long long>(n) *
         ((1 << block_bits) + (distinct >> block_bits) + 1);
     if(moves <= sweep_work / rank_bits){
-        return range_inversion_queries_detail::fenwick_sweep(ranks, queries, distinct);
+        range_inversion_queries_detail::fenwick_sweep(ranks, queries, distinct, answer);
+    }else{
+        range_inversion_queries_detail::prefix_sweep(ranks, queries, distinct, block_bits, answer);
     }
-    return range_inversion_queries_detail::prefix_sweep(ranks, queries, distinct, block_bits);
+    return answer;
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_RANGE_OFFLINE_QUERY_RANGE_INVERSION_QUERIES_HPP_INCLUDED

@@ -14,7 +14,7 @@ math::PrimeCounting<MAX_N>   // 固定長版
 math::PrimeCounting<>        // 可変長版（MAX_N = -1）
 ```
 
-- `MAX_N`: 前計算する最大値（固定長の `std::array` の容量）。省略すると（デフォルトの `-1`）、実行時のサイズに合わせて `std::vector` を使う可変長版になる。
+- `MAX_N`: 固定長版で前計算できる最大値。省略すると（デフォルトの `-1`）、実行時のサイズに合わせて `std::vector` を使う可変長版になる。
 
 ```cpp
 math::PrimeCounting<> dynamic(n);
@@ -28,7 +28,7 @@ explicit PrimeCounting(int n = MAX_N)  // 可変長版のデフォルトは n = 
 void build(int n)
 ```
 
-$0, \ldots, n$ についてエラトステネスの篩と素数の個数の累積和を前計算する。`n < 0`、または固定長版で `n > MAX_N` の場合は `std::runtime_error` を送出する。
+$0, \ldots, n$ についてエラトステネスの篩と素数の個数の累積和を前計算する。奇数の判定を64ビットの語に詰め、篩はブロックごとに進める。小さい範囲では各整数の位置に、それ以外は語ごとに累積数を保持する。`n < 0`、または固定長版で `n > MAX_N` の場合は `std::runtime_error` を送出する。
 
 ### クエリ
 
@@ -62,7 +62,7 @@ $n$ 以下の素数の個数を返す。`count_primes` は `prime_count` の別�
 | `math::prime_count(n)` | $O(n^{3/4}/\log n)$ | 保持領域 $O(\sqrt n)$。 |
 | `math::count_primes(n)` | $O(n^{3/4}/\log n)$ | `prime_count` の別名。 |
 | `PrimeCounting(n)` | 固定長版 $O(\texttt{MAX_N} + n \log \log n)$、可変長版 $O(n \log \log n)$ | `build(n)` を含む前処理。 |
-| `build(n)` | 固定長版 $O(\texttt{MAX_N} + n \log \log n)$、可変長版 $O(n \log \log n)$ | 固定長版は配列全体の初期化を含む。 |
+| `build(n)` | $O(n \log \log n)$ | $n$ までの前計算表を更新する。 |
 | `size()` | $O(1)$ | |
 | `is_prime(n)` / `count_primes(n)` / `count_primes_less(n)` | $O(1)$ | 前処理の範囲内のクエリ。 |
 

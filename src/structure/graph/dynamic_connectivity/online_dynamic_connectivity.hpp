@@ -180,8 +180,8 @@ public:
 
     bool add_edge(int left, int right){
         auto edge = normalize(left, right);
-        auto iterator = state->edge.find(edge);
-        if(iterator != state->edge.end()){
+        auto [iterator, inserted] = state->edge.try_emplace(edge);
+        if(!inserted){
             if(iterator->second.multiplicity == std::numeric_limits<int>::max())[[unlikely]]{
                 throw std::runtime_error("library assertion fault: edge multiplicity overflow.");
             }
@@ -189,17 +189,14 @@ public:
             return false;
         }
 
-        EdgeInfo info;
-        info.multiplicity = 1;
-        auto [inserted, success] = state->edge.emplace(edge, info);
-        (void)success;
+        iterator->second.multiplicity = 1;
         if(edge.first == edge.second) return true;
 
         Forest& base = *state->forest[0];
         if(base.same(edge.first, edge.second)){
             base.add_non_tree(edge.first, edge.second);
         }else{
-            inserted->second.tree = true;
+            iterator->second.tree = true;
             base.link(edge.first, edge.second, true);
             --state->group_count;
         }

@@ -62,6 +62,28 @@ def first_mod_collision(random_source: random.Random) -> tuple[str, str]:
     return "".join(text), "".join(pattern)
 
 
+def ranked_collision_block() -> tuple[str, str, str]:
+    alphabet = "".join(chr(code) for code in range(33, 127) if code != ord("*"))
+    rank = len(alphabet)
+
+    def half_score(value: int) -> int:
+        return value * (rank - value) ** 2 // 2
+
+    modulus = 998_244_353
+    bulk = half_score(31)
+    count_bulk = modulus // bulk - 1
+    remaining = modulus - count_bulk * bulk
+    small = half_score(92)
+    other = half_score(90)
+    count_other = remaining * pow(other, -1, small) % small
+    count_small = (remaining - count_other * other) // small
+    assert count_small >= 0
+    assert count_bulk * bulk + count_other * other + count_small * small == modulus
+
+    block = alphabet[30] * count_bulk + alphabet[89] * count_other + alphabet[91] * count_small + "*"
+    return block, alphabet[-1] * len(block), alphabet
+
+
 def write_case(
     out_dir: Path,
     index: int,
@@ -118,6 +140,15 @@ def main() -> None:
 
     collision_text, collision_pattern = first_mod_collision(random_source)
     write_case(args.out_dir, index, collision_text, collision_pattern, "0")
+    index += 1
+
+    block, pattern, suffix = ranked_collision_block()
+    for repeats in (1, 2):
+        # The ranked mismatch score is a nonzero multiple of the first prime.
+        # Repeating the block creates enough candidates to take the second transform.
+        text = block * repeats + suffix
+        write_case(args.out_dir, index, text, pattern, "0" * (len(text) - len(pattern) + 1))
+        index += 1
 
 
 if __name__ == "__main__":

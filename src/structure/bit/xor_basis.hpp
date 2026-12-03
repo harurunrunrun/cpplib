@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_BIT_XOR_BASIS_HPP_INCLUDED
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -18,8 +19,9 @@ struct XorBasis{
     static_assert(BITS <= std::numeric_limits<UInt>::digits);
 
 private:
+    using Mask = std::make_unsigned_t<std::conditional_t<std::is_same_v<UInt, bool>, unsigned char, UInt>>;
     std::array<UInt, static_cast<std::size_t>(BITS)> basis{};
-    int _rank = 0;
+    Mask pivots = 0;
 
     static void check_value(UInt value, const char* message){
         if constexpr(BITS < std::numeric_limits<UInt>::digits){
@@ -29,102 +31,91 @@ private:
         }
     }
 
+    UInt reduce(UInt value) const{
+        // The reduced rows have no other pivot bits, so these indices stay valid.
+        for(Mask pending = value & pivots; pending != 0; pending &= pending - 1){
+            value ^= basis[std::countr_zero(pending)];
+        }
+        return value;
+    }
+
 public:
     XorBasis() = default;
 
     void clear(){
         basis.fill(UInt(0));
-        _rank = 0;
+        pivots = 0;
     }
 
     int rank() const{
-        return _rank;
+        return std::popcount(pivots);
     }
 
     bool empty() const{
-        return _rank == 0;
+        return pivots == 0;
     }
 
     bool insert(UInt value){
         check_value(value, "library assertion fault: range violation (XorBasis::insert).");
-        for(int bit = BITS - 1; bit >= 0; bit--){
-            if(((value >> bit) & UInt(1)) != 0 && basis[static_cast<std::size_t>(bit)] != 0){
-                value ^= basis[static_cast<std::size_t>(bit)];
-            }
-        }
+        value = reduce(value);
         if(value == 0) return false;
 
-        int pivot = BITS - 1;
-        while(((value >> pivot) & UInt(1)) == 0) pivot--;
-        for(int bit = 0; bit < BITS; bit++){
-            if(bit != pivot && ((basis[static_cast<std::size_t>(bit)] >> pivot) & UInt(1)) != 0){
-                basis[static_cast<std::size_t>(bit)] ^= value;
+        const int pivot = std::bit_width(static_cast<Mask>(value)) - 1;
+        const Mask pivot_bit = Mask(1) << pivot;
+        for(Mask higher = pivots & ~(pivot_bit - 1); higher != 0; higher &= higher - 1){
+            auto& row = basis[std::countr_zero(higher)];
+            if((row & pivot_bit) != 0){
+                row ^= value;
             }
         }
         basis[static_cast<std::size_t>(pivot)] = value;
-        _rank++;
+        pivots |= pivot_bit;
         return true;
     }
 
     bool contains(UInt value) const{
         check_value(value, "library assertion fault: range violation (XorBasis::contains).");
-        for(int bit = BITS - 1; bit >= 0; bit--){
-            if(((value >> bit) & UInt(1)) != 0 && basis[static_cast<std::size_t>(bit)] != 0){
-                value ^= basis[static_cast<std::size_t>(bit)];
-            }
-        }
-        return value == 0;
+        return reduce(value) == 0;
     }
 
     UInt maximize(UInt value = 0) const{
         check_value(value, "library assertion fault: range violation (XorBasis::maximize).");
-        for(int bit = BITS - 1; bit >= 0; bit--){
-            const UInt candidate = value ^ basis[static_cast<std::size_t>(bit)];
-            if(value < candidate) value = candidate;
+        for(Mask pending = pivots & ~static_cast<Mask>(value); pending != 0; pending &= pending - 1){
+            value ^= basis[std::countr_zero(pending)];
         }
         return value;
     }
 
     UInt minimize(UInt value) const{
         check_value(value, "library assertion fault: range violation (XorBasis::minimize).");
-        for(int bit = BITS - 1; bit >= 0; bit--){
-            const UInt candidate = value ^ basis[static_cast<std::size_t>(bit)];
-            if(candidate < value) value = candidate;
-        }
-        return value;
+        return reduce(value);
     }
 
     UInt kth_smallest(unsigned long long k) const{
-        if(_rank < std::numeric_limits<unsigned long long>::digits &&
-            k >= (1ULL << _rank))[[unlikely]]{
+        const auto dimension = rank();
+        if(dimension < std::numeric_limits<unsigned long long>::digits &&
+            k >= (1ULL << dimension))[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (XorBasis::kth_smallest).");
         }
         UInt result = 0;
-        int coefficient = 0;
-        for(int bit = 0; bit < BITS; bit++){
-            if(basis[static_cast<std::size_t>(bit)] == 0) continue;
-            if(((k >> coefficient) & 1ULL) != 0){
-                result ^= basis[static_cast<std::size_t>(bit)];
-            }
-            coefficient++;
+        for(Mask remaining = pivots; k != 0; remaining &= remaining - 1, k >>= 1){
+            if(k & 1ULL) result ^= basis[std::countr_zero(remaining)];
         }
         return result;
     }
 
     std::vector<UInt> vectors() const{
         std::vector<UInt> result;
-        result.reserve(static_cast<std::size_t>(_rank));
-        for(int bit = 0; bit < BITS; bit++){
-            if(basis[static_cast<std::size_t>(bit)] != 0){
-                result.push_back(basis[static_cast<std::size_t>(bit)]);
-            }
+        result.reserve(static_cast<std::size_t>(rank()));
+        for(Mask remaining = pivots; remaining != 0; remaining &= remaining - 1){
+            result.push_back(basis[std::countr_zero(remaining)]);
         }
         return result;
     }
 
     void merge(const XorBasis& other){
-        for(UInt value: other.basis){
-            if(value != 0) insert(value);
+        for(Mask remaining = other.pivots; remaining != 0; remaining &= remaining - 1){
+            insert(other.basis[std::countr_zero(remaining)]);
         }
     }
 };

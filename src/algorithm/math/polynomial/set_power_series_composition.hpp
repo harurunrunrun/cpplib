@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -13,31 +14,34 @@
 namespace set_power_series_composition_detail{
 
 template<class T>
-void subset_zeta_transform(std::vector<T>& values){
-    for(std::size_t block_size = 1;
-        block_size < values.size();
-        block_size <<= 1){
-        for(std::size_t block = 0; block < values.size();
-            block += block_size << 1){
-            for(std::size_t offset = 0; offset < block_size; ++offset){
-                values[block + block_size + offset] +=
-                    values[block + offset];
-            }
+void add_rank_convolution(T* target, const T* left, const T* right,
+                          std::size_t left_rank, std::size_t right_rank){
+    for(std::size_t i = 0; i <= left_rank; ++i){
+        for(std::size_t j = 0; i + j <= right_rank; ++j){
+            target[i + j + 1] += left[i] * right[j];
         }
     }
 }
 
-template<class T>
-void subset_mobius_transform(std::vector<T>& values){
-    for(std::size_t block_size = 1;
-        block_size < values.size();
-        block_size <<= 1){
-        for(std::size_t block = 0; block < values.size();
-            block += block_size << 1){
-            for(std::size_t offset = 0; offset < block_size; ++offset){
-                values[block + block_size + offset] -=
-                    values[block + offset];
+template<int MOD>
+void add_rank_convolution(Modint<MOD>* target, const Modint<MOD>* left,
+                          const Modint<MOD>* right,
+                          std::size_t left_rank, std::size_t right_rank){
+    if constexpr(MOD > 1){
+        constexpr std::uint64_t maximum = MOD - 1;
+        constexpr std::uint64_t block =
+            (std::numeric_limits<std::uint64_t>::max() - maximum) / (maximum * maximum);
+        for(std::size_t rank = 0; rank <= right_rank; ++rank){
+            std::uint64_t value = target[rank + 1].val();
+            const auto length = std::min(rank, left_rank) + 1;
+            for(std::size_t i = 0; i < length;){
+                const auto end = i + std::min<std::uint64_t>(length - i, block);
+                for(; i < end; ++i){
+                    value += static_cast<std::uint64_t>(left[i].val()) * right[rank - i].val();
+                }
+                value %= MOD;
             }
+            target[rank + 1] = Modint<MOD>::raw(static_cast<int>(value));
         }
     }
 }
@@ -107,79 +111,80 @@ std::vector<T> compose_exponential_generating_function_set_power_series(
         throw std::length_error("set power series bit count is too large");
     }
 
-    std::vector<std::vector<std::vector<T>>> levels(bit_count + 1);
-    for(std::size_t level = 0; level <= bit_count; ++level){
-        const std::size_t subset_count = std::size_t{1} << level;
-        levels[level].assign(
-            level + 1,
-            std::vector<T>(subset_count)
-        );
-        levels[level][0][0] =
-            exponential_coefficients[bit_count - level];
-    }
-
-    for(std::size_t dimension = 0;
-        dimension < bit_count;
-        ++dimension){
-        const std::size_t half_size = std::size_t{1} << dimension;
-        std::vector<std::vector<T>> transformed_slice(
-            dimension + 1,
-            std::vector<T>(half_size)
-        );
-        for(std::size_t subset = 0; subset < half_size; ++subset){
-            transformed_slice[std::popcount(subset)][subset] =
-                series[half_size + subset];
-        }
-        for(auto& rank_values: transformed_slice){
-            subset_zeta_transform(rank_values);
-        }
-
-        for(std::size_t level = dimension + 1;
-            level <= bit_count;
-            ++level){
-            for(auto& rank_values: levels[level]){
-                std::copy_n(
-                    rank_values.begin(),
-                    static_cast<std::ptrdiff_t>(half_size),
-                    rank_values.begin()
-                        + static_cast<std::ptrdiff_t>(half_size)
-                );
+    std::size_t degree = bit_count;
+    while(degree != 0 && exponential_coefficients[degree] == T{}) --degree;
+    if(degree <= 1){
+        std::vector<T> result(series.size());
+        result[0] = exponential_coefficients[0];
+        if(degree == 1){
+            for(std::size_t subset = 1; subset < series.size(); ++subset){
+                result[subset] = series[subset] * exponential_coefficients[1];
             }
         }
+        return result;
+    }
+    const std::size_t first_level = bit_count - degree;
+    std::vector<unsigned char> ranks(series.size());
+    for(std::size_t subset = 1; subset < series.size(); ++subset){
+        ranks[subset] = static_cast<unsigned char>(ranks[subset >> 1] + (subset & 1));
+    }
+    std::vector<std::vector<T>> levels(bit_count + 1);
+    for(std::size_t level = first_level; level <= bit_count; ++level){
+        const std::size_t subset_count = std::size_t{1} << level;
+        if(subset_count > levels[level].max_size() / (level + 1)){
+            throw std::length_error("set power series workspace is too large");
+        }
+        levels[level].resize(subset_count * (level + 1));
+        levels[level][0] = exponential_coefficients[bit_count - level];
+    }
 
-        for(std::size_t level = dimension;
-            level < bit_count;
-            ++level){
-            for(std::size_t slice_rank = 0;
-                slice_rank <= dimension;
-                ++slice_rank){
-                for(std::size_t previous_rank = 0;
-                    slice_rank + previous_rank <= level;
-                    ++previous_rank){
-                    const auto& left = transformed_slice[slice_rank];
-                    const auto& right = levels[level][previous_rank];
-                    auto& destination =
-                        levels[level + 1][
-                            slice_rank + previous_rank + 1
-                        ];
-                    for(std::size_t subset = 0;
-                        subset < half_size;
-                        ++subset){
-                        destination[half_size + subset] +=
-                            left[subset] * right[subset];
-                    }
+    std::vector<T> slice;
+    for(std::size_t dimension = 0; dimension < bit_count; ++dimension){
+        const std::size_t half = std::size_t{1} << dimension;
+        const std::size_t width = dimension + 1;
+        slice.assign(half * width, T{});
+        for(std::size_t subset = 0; subset < half; ++subset){
+            slice[subset * width + ranks[subset]] = series[half + subset];
+        }
+        for(std::size_t flag = 1; flag < half; flag <<= 1){
+            for(std::size_t block = 0; block < half; block += flag << 1){
+                for(std::size_t subset = block; subset < block + flag; ++subset){
+                    const auto* from = slice.data() + subset * width;
+                    auto* to = slice.data() + (subset + flag) * width;
+                    for(std::size_t rank = 0; rank <= ranks[subset]; ++rank) to[rank] += from[rank];
                 }
             }
         }
+        for(std::size_t level = std::max(first_level, dimension + 1); level <= bit_count; ++level){
+            const auto count = half * (level + 1);
+            std::copy_n(levels[level].begin(), count, levels[level].begin() + count);
+        }
+        for(std::size_t level = std::max(first_level, dimension); level < bit_count; ++level){
+            for(std::size_t subset = 0; subset < half; ++subset){
+                add_rank_convolution(
+                    levels[level + 1].data() + (half + subset) * (level + 2),
+                    slice.data() + subset * width,
+                    levels[level].data() + subset * (level + 1),
+                    ranks[subset], level
+                );
+            }
+        }
     }
 
-    for(auto& rank_values: levels[bit_count]){
-        subset_mobius_transform(rank_values);
+    const std::size_t width = bit_count + 1;
+    auto& composed = levels[bit_count];
+    for(std::size_t flag = 1; flag < series.size(); flag <<= 1){
+        for(std::size_t block = 0; block < series.size(); block += flag << 1){
+            for(std::size_t subset = block; subset < block + flag; ++subset){
+                const auto* from = composed.data() + subset * width;
+                auto* to = composed.data() + (subset + flag) * width;
+                for(std::size_t rank = ranks[subset] + 1; rank < width; ++rank) to[rank] -= from[rank];
+            }
+        }
     }
     std::vector<T> result(series.size());
     for(std::size_t subset = 0; subset < series.size(); ++subset){
-        result[subset] =
-            levels[bit_count][std::popcount(subset)][subset];
+        result[subset] = composed[subset * width + ranks[subset]];
     }
     return result;
 }
@@ -193,20 +198,25 @@ std::vector<T> polynomial_composite_set_power_series(
     const std::size_t bit_count = validate_series_size(series.size());
     const T constant = series[0];
     std::vector<T> shifted_coefficients(bit_count + 1);
-    for(auto iterator = polynomial.rbegin();
-        iterator != polynomial.rend();
-        ++iterator){
-        for(std::size_t degree = bit_count; degree > 0; --degree){
-            shifted_coefficients[degree] =
-                shifted_coefficients[degree] * constant
-                + shifted_coefficients[degree - 1];
+    const bool need_shift = !(constant == T{});
+    if(need_shift){
+        for(auto iterator = polynomial.rbegin(); iterator != polynomial.rend(); ++iterator){
+            for(std::size_t degree = bit_count; degree > 0; --degree){
+                shifted_coefficients[degree] = shifted_coefficients[degree] * constant
+                    + shifted_coefficients[degree - 1];
+            }
+            shifted_coefficients[0] = shifted_coefficients[0] * constant + *iterator;
         }
-        shifted_coefficients[0] =
-            shifted_coefficients[0] * constant + *iterator;
+    }else{
+        std::copy_n(polynomial.begin(), std::min(polynomial.size(), shifted_coefficients.size()),
+            shifted_coefficients.begin());
     }
     const std::vector<T> factorial = factorials<T>(bit_count);
     for(std::size_t degree = 0; degree <= bit_count; ++degree){
         shifted_coefficients[degree] *= factorial[degree];
+    }
+    if(!need_shift){
+        return compose_exponential_generating_function_set_power_series(shifted_coefficients, series);
     }
     std::vector<T> zero_constant_series = series;
     zero_constant_series[0] = T{};
@@ -230,15 +240,15 @@ std::vector<T> set_power_series_power_projection(
         );
     }
     if(output_count == 0) return {};
+    if(output_count == 1) return {weights[0]};
 
     const T constant = series[0];
-    std::vector<T> zero_constant_series = series;
-    zero_constant_series[0] = T{};
+    const auto projection_degree = std::min(bit_count, output_count - 1);
     std::vector<T> current_weights = weights;
-    std::vector<T> exponential_projection(bit_count + 1);
+    std::vector<T> exponential_projection(projection_degree + 1);
     exponential_projection[0] = current_weights[0];
 
-    for(std::size_t step = 0; step < bit_count; ++step){
+    for(std::size_t step = 0; step < projection_degree; ++step){
         const std::size_t current_bit_count = bit_count - step;
         const std::size_t next_size =
             std::size_t{1} << (current_bit_count - 1);
@@ -248,9 +258,9 @@ std::vector<T> set_power_series_power_projection(
             ++dimension){
             const std::size_t block_size = std::size_t{1} << dimension;
             std::vector<T> multiplier(
-                zero_constant_series.begin()
+                series.begin()
                     + static_cast<std::ptrdiff_t>(block_size),
-                zero_constant_series.begin()
+                series.begin()
                     + static_cast<std::ptrdiff_t>(block_size << 1)
             );
             std::vector<T> block_weights(
@@ -274,8 +284,18 @@ std::vector<T> set_power_series_power_projection(
         exponential_projection[step + 1] = current_weights[0];
     }
 
-    const std::size_t factorial_limit =
-        std::max(bit_count, output_count - 1);
+    if constexpr(requires { static_cast<bool>(constant == T{}); }){
+        if(constant == T{}){
+            std::vector<T> result(output_count);
+            T factorial{1};
+            for(std::size_t degree = 0; degree <= projection_degree; ++degree){
+                result[degree] = exponential_projection[degree] * factorial;
+                factorial *= T{static_cast<long long>(degree + 1)};
+            }
+            return result;
+        }
+    }
+    const std::size_t factorial_limit = output_count - 1;
     const std::vector<T> factorial = factorials<T>(factorial_limit);
     const std::vector<T> inverse_factorial =
         inverse_factorials(factorial);
@@ -291,7 +311,7 @@ std::vector<T> set_power_series_power_projection(
     for(std::size_t degree = 0; degree < output_count; ++degree){
         T value{};
         const std::size_t last =
-            std::min(bit_count, degree);
+            std::min(projection_degree, degree);
         for(std::size_t used = 0; used <= last; ++used){
             value += exponential_projection[used]
                 * constant_kernel[degree - used];

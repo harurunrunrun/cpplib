@@ -114,40 +114,68 @@ Modint<MOD> bostan_mori_native(
     std::uint64_t index
 ){
     using Residue = montgomery_ntt_internal::Residue<MOD>;
-    const std::size_t length = std::bit_ceil(2 * denominator.size() - 1);
-    const std::size_t half = length / 2;
+    if(index == 0) return numerator[0];
+    const std::size_t degree = denominator.size() - 1;
+    const std::size_t half = std::bit_ceil(degree);
+    const std::size_t length = 2 * half;
     std::vector<Residue> p(length), q(length);
     for(std::size_t i = 0; i < numerator.size(); ++i) p[i] = Residue(numerator[i].val());
     for(std::size_t i = 0; i < denominator.size(); ++i) q[i] = Residue(denominator[i].val());
+    Residue tail = degree == half ? q[half] : Residue{};
     static const Residue inverse_two = Residue(2).inv();
     const Residue inverse_root = convolution_internal::transform_roots<MOD, Residue, true>()[
         std::countr_zero(length)
     ];
-    while(index != 0){
-        montgomery_ntt_internal::transform<MOD>(p);
-        montgomery_ntt_internal::transform<MOD>(q);
+    std::vector<Residue> twist(half), inverse_twist(half), scratch(half);
+    const Residue root = convolution_internal::transform_roots<MOD, Residue, false>()[
+        std::countr_zero(length)
+    ];
+    twist[0] = Residue(1);
+    inverse_twist[0] = inverse_two;
+    for(std::size_t i = 1; i < half; ++i){
+        twist[i] = twist[i - 1] * root;
+        inverse_twist[i] = inverse_twist[i - 1] * inverse_root;
+    }
+    const auto extend_spectrum = [&](std::vector<Residue>& spectrum, Residue highest){
+        // The first half already holds the evaluations at even powers of the root.
+        std::copy_n(spectrum.begin(), half, scratch.begin());
+        montgomery_ntt_internal::transform<MOD>(scratch, true);
+        // The highest coefficient aliases into the constant term at even roots.
+        // It contributes with the opposite sign at odd roots.
+        scratch[0] -= highest + highest;
+        for(std::size_t i = 0; i < half; ++i) scratch[i] *= twist[i];
+        montgomery_ntt_internal::transform<MOD>(scratch);
+        for(std::size_t i = half; i-- > 0;){
+            spectrum[2 * i] = spectrum[i];
+            spectrum[2 * i + 1] = scratch[i];
+        }
+    };
+
+    montgomery_ntt_internal::transform<MOD>(p);
+    montgomery_ntt_internal::transform<MOD>(q);
+    while(index > 1){
         const bool odd = (index & 1U) != 0;
-        Residue factor = inverse_two;
         for(std::size_t i = 0; i < half; ++i){
             // Q(-x) の評価値は Q(x) のスペクトルの前半・後半を交換したもの。
             const Residue positive = p[i] * q[i + half];
             const Residue negative = p[i + half] * q[i];
-            p[i] = (odd ? positive - negative : positive + negative) * factor;
+            p[i] = odd ? (positive - negative) * inverse_twist[i]
+                       : (positive + negative) * inverse_two;
             q[i] *= q[i + half];
-            if(odd) factor *= inverse_root;
         }
-        // 偶数・奇数係数を抽出した多項式は半分の長さで逆変換できる。
-        p.resize(half);
-        q.resize(half);
-        montgomery_ntt_internal::transform<MOD>(p, true);
-        montgomery_ntt_internal::transform<MOD>(q, true);
         index >>= 1;
-        if(index != 0){
-            p.resize(length);
-            q.resize(length);
-        }
+        tail *= tail;
+        if(half == 1) tail = Residue{} - tail;
+        extend_spectrum(p, Residue{});
+        extend_spectrum(q, tail);
     }
-    return Modint<MOD>::raw(p[0].value());
+    // The last index bit is one. Averaging the extracted spectrum gives its constant term.
+    Residue constant{};
+    for(std::size_t i = 0; i < half; ++i){
+        constant += (p[i] * q[i + half] - p[i + half] * q[i]) * inverse_twist[i];
+    }
+    constant *= Residue(half).inv();
+    return Modint<MOD>::raw(constant.value());
 }
 
 } // namespace linear_recurrence_internal

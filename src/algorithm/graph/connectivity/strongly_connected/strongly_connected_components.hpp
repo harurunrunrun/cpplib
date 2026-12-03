@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <numeric>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 struct StronglyConnectedComponentsResult{
@@ -29,17 +31,75 @@ struct StronglyConnectedComponentsResult{
 
 namespace strongly_connected_components_detail{
 
+struct Frame{
+    int vertex;
+    std::size_t next_edge;
+};
+
+template<class ValidateEdge>
+std::pair<std::vector<int>, bool> finishing_order(
+    const std::vector<std::vector<int>>& graph, ValidateEdge validate_edge
+){
+    std::vector<unsigned char> state(graph.size());
+    std::vector<int> order;
+    order.reserve(graph.size());
+    std::vector<Frame> stack;
+    stack.reserve(graph.size());
+    bool has_cycle = false;
+    const auto enter = [&](int v){
+        state[v] = 1;
+        stack.push_back({v, 0});
+    };
+    for(int start = 0; start < static_cast<int>(graph.size()); ++start){
+        if(state[start] != 0) continue;
+        enter(start);
+        while(!stack.empty()){
+            auto& frame = stack.back();
+            const int v = frame.vertex;
+            std::size_t next_edge = frame.next_edge;
+            const auto& row = graph[v];
+            while(next_edge < row.size()){
+                const int to = row[next_edge];
+                validate_edge(to);
+                const auto status = state[to];
+                if(status == 0) break;
+                if(!has_cycle && status == 1 && to != v) has_cycle = true;
+                ++next_edge;
+            }
+            if(next_edge == row.size()){
+                state[v] = 2;
+                order.push_back(v);
+                stack.pop_back();
+            }else{
+                frame.next_edge = next_edge + 1;
+                enter(row[next_edge]);
+            }
+        }
+    }
+    return {std::move(order), has_cycle};
+}
+
+inline StronglyConnectedComponentsResult singleton_components(const std::vector<int>& order){
+    const int n = static_cast<int>(order.size());
+    StronglyConnectedComponentsResult result{n, std::vector<int>(n), {}};
+    result.groups.reserve(n);
+    for(int id = 0; id < n; ++id){
+        const int vertex = order[n - 1 - id];
+        result.id[vertex] = id;
+        result.groups.push_back({vertex});
+    }
+    return result;
+}
+
 class ReverseAdjacency{
     std::vector<std::size_t> offsets_;
     std::vector<int> sources_;
 
 public:
-    template<class ValidateEdge>
-    ReverseAdjacency(const std::vector<std::vector<int>>& graph, ValidateEdge validate_edge)
+    explicit ReverseAdjacency(const std::vector<std::vector<int>>& graph)
         : offsets_(graph.size() + 1){
         for(const auto& edges: graph){
             for(int to: edges){
-                validate_edge(to);
                 ++offsets_[static_cast<std::size_t>(to) + 1];
             }
         }
@@ -64,43 +124,44 @@ public:
 }  // namespace strongly_connected_components_detail
 
 inline StronglyConnectedComponentsResult strongly_connected_components(const std::vector<std::vector<int>>& graph){
+    using namespace strongly_connected_components_detail;
+    if(graph.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+        throw std::length_error("SCC graph is too large");
+    }
     const int n = static_cast<int>(graph.size());
-    const strongly_connected_components_detail::ReverseAdjacency reverse_graph(graph, [n](int to){
+    const auto [order, has_cycle] = finishing_order(graph, [n](int to){
         if(to < 0 || n <= to)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (strongly_connected_components).");
         }
     });
-
-    std::vector<char> seen(static_cast<std::size_t>(n), 0);
-    std::vector<int> order;
-    order.reserve(static_cast<std::size_t>(n));
-    auto dfs1 = [&](auto&& self, int v) -> void {
-        seen[static_cast<std::size_t>(v)] = 1;
-        for(int to: graph[static_cast<std::size_t>(v)]){
-            if(!seen[static_cast<std::size_t>(to)]) self(self, to);
-        }
-        order.push_back(v);
-    };
-    for(int v = 0; v < n; v++){
-        if(!seen[static_cast<std::size_t>(v)]) dfs1(dfs1, v);
-    }
-
+    if(!has_cycle) return singleton_components(order);
+    const ReverseAdjacency reverse_graph(graph);
     StronglyConnectedComponentsResult result;
-    result.id.assign(static_cast<std::size_t>(n), -1);
-    auto dfs2 = [&](auto&& self, int v, int id) -> void {
-        result.id[static_cast<std::size_t>(v)] = id;
-        result.groups[static_cast<std::size_t>(id)].push_back(v);
-        for(int to: reverse_graph[static_cast<std::size_t>(v)]){
-            if(result.id[static_cast<std::size_t>(to)] == -1) self(self, to, id);
+    result.id.assign(n, -1);
+    std::vector<Frame> stack;
+    stack.reserve(n);
+    for(auto iterator = order.rbegin(); iterator != order.rend(); ++iterator){
+        const int start = *iterator;
+        if(result.id[start] != -1) continue;
+        const int id = static_cast<int>(result.groups.size());
+        auto& group = result.groups.emplace_back();
+        const auto enter = [&](int v){
+            result.id[v] = id;
+            group.push_back(v);
+            stack.push_back({v, 0});
+        };
+        enter(start);
+        while(!stack.empty()){
+            auto& frame = stack.back();
+            std::size_t next_edge = frame.next_edge;
+            const auto row = reverse_graph[frame.vertex];
+            while(next_edge < row.size() && result.id[row[next_edge]] != -1) ++next_edge;
+            if(next_edge == row.size()) stack.pop_back();
+            else{
+                frame.next_edge = next_edge + 1;
+                enter(row[next_edge]);
+            }
         }
-    };
-
-    std::reverse(order.begin(), order.end());
-    for(int v: order){
-        if(result.id[static_cast<std::size_t>(v)] != -1) continue;
-        int id = static_cast<int>(result.groups.size());
-        result.groups.push_back({});
-        dfs2(dfs2, v, id);
     }
     result.count = static_cast<int>(result.groups.size());
     return result;

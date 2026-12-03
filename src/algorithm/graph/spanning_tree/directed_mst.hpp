@@ -9,7 +9,10 @@
 // generic costs, infeasibility handling, parent/edge certificates, iterative heaps, allowed-root optimization.
 
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -167,21 +170,122 @@ struct DirectedMstRootChoiceResult{
     DirectedMstResult<T> tree;
 };
 
+namespace directed_mst_internal{
+
+template<class T>
+struct RootChoiceWeight{
+    T value{};
+    std::int64_t root_edges = 0;
+    std::int64_t root_order = 0;
+
+    RootChoiceWeight& operator+=(const RootChoiceWeight& other){
+        root_edges += other.root_edges;
+        value += other.value;
+        root_order += other.root_order;
+        return *this;
+    }
+    RootChoiceWeight& operator-=(const RootChoiceWeight& other){
+        root_edges -= other.root_edges;
+        value -= other.value;
+        root_order -= other.root_order;
+        return *this;
+    }
+    friend RootChoiceWeight operator+(RootChoiceWeight left, const RootChoiceWeight& right){
+        return left += right;
+    }
+    friend RootChoiceWeight operator-(const RootChoiceWeight& weight){
+        return {-weight.value, -weight.root_edges, -weight.root_order};
+    }
+    friend bool operator>(const RootChoiceWeight& left, const RootChoiceWeight& right){
+        if(left.root_edges != right.root_edges) return left.root_edges > right.root_edges;
+        if(left.value < right.value) return false;
+        if(right.value < left.value) return true;
+        return left.root_order > right.root_order;
+    }
+};
+
+} // namespace directed_mst_internal
+
 template<class T>
 DirectedMstRootChoiceResult<T> directed_mst_with_root_choices(
     int n,
     const std::vector<int>& allowed_roots,
     const std::vector<DirectedMstEdge<T>>& edges
 ){
-    DirectedMstRootChoiceResult<T> result{-1, {T{}, false, {}, {}}};
-    for(int root: allowed_roots){
-        auto candidate = directed_mst(n, root, edges);
-        if(candidate.exists && (!result.tree.exists || candidate.cost < result.tree.cost)){
-            result.root = root;
-            result.tree = std::move(candidate);
+    DirectedMstRootChoiceResult<T> missing{-1, {T{}, false, {}, {}}};
+    if(allowed_roots.empty()) return missing;
+    if(allowed_roots.size() == 1){
+        auto tree = directed_mst(n, allowed_roots[0], edges);
+        if(!tree.exists) return missing;
+        return {allowed_roots[0], std::move(tree)};
+    }
+
+    const auto edge_limit = static_cast<std::size_t>(std::numeric_limits<int>::max());
+    if(n <= 0)[[unlikely]]{
+        throw std::runtime_error("library assertion fault: range violation (directed_mst).");
+    }
+    if(n >= std::numeric_limits<int>::max() / 2 || edges.size() > edge_limit)[[unlikely]]{
+        throw std::length_error("directed MST with root choices exceeds the index range");
+    }
+    std::vector<int> roots;
+    roots.reserve(std::min(allowed_roots.size(), static_cast<std::size_t>(n)));
+    {
+        std::vector<bool> seen(n);
+        for(int root: allowed_roots){
+            if(root < 0 || n <= root)[[unlikely]]{
+                throw std::runtime_error("library assertion fault: range violation (directed_mst).");
+            }
+            if(seen[root]) continue;
+            seen[root] = true;
+            roots.push_back(root);
         }
     }
-    return result;
+
+    // Fixing the root can stop contraction sooner, especially in dense graphs.
+    const auto direct_limit = std::clamp<std::size_t>(edges.size() / n, 8, 32);
+    if(roots.size() <= direct_limit){
+        auto best = std::move(missing);
+        for(int root: roots){
+            auto tree = directed_mst(n, root, edges);
+            if(tree.exists && (best.root == -1 || tree.cost < best.tree.cost)){
+                best = {root, std::move(tree)};
+            }
+        }
+        return best;
+    }
+    if(roots.size() > edge_limit - edges.size())[[unlikely]]{
+        throw std::length_error("directed MST with root choices exceeds the index range");
+    }
+
+    // A tree using exactly one artificial edge is rooted at an allowed vertex.
+    constexpr bool widen = std::is_integral_v<T> && sizeof(T) <= sizeof(std::uint64_t);
+    using Value = std::conditional_t<widen, __int128_t, T>;
+    using Cost = directed_mst_internal::RootChoiceWeight<Value>;
+    std::vector<DirectedMstEdge<Cost>> augmented;
+    augmented.reserve(edges.size() + roots.size());
+    for(const auto& edge: edges){
+        augmented.push_back({edge.from, edge.to, {static_cast<Value>(edge.cost), 0, 0}});
+    }
+    for(std::size_t i = 0; i < roots.size(); ++i){
+        augmented.push_back({n, roots[i], {Value{}, 1, static_cast<std::int64_t>(i)}});
+    }
+    auto tree = directed_mst(n + 1, n, augmented);
+    if(!tree.exists || tree.cost.root_edges != 1) return missing;
+    if constexpr(widen){
+        if(tree.cost.value < static_cast<Value>(std::numeric_limits<T>::lowest())
+           || tree.cost.value > static_cast<Value>(std::numeric_limits<T>::max()))[[unlikely]]{
+            throw std::overflow_error("directed MST cost exceeds the result type");
+        }
+    }
+    const int root = roots[tree.cost.root_order];
+    tree.parent.pop_back();
+    tree.parent_edge.pop_back();
+    tree.parent[root] = root;
+    tree.parent_edge[root] = -1;
+    return {root, {
+        static_cast<T>(std::move(tree.cost.value)), true,
+        std::move(tree.parent), std::move(tree.parent_edge)
+    }};
 }
 
 

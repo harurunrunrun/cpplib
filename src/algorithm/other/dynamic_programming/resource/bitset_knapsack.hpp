@@ -12,6 +12,14 @@ struct BitsetKnapsack{
     int capacity;
     std::vector<std::uint64_t> bits;
 
+private:
+    int last_nonempty_word() const{
+        auto current = bits.rbegin();
+        while(current != bits.rend() && *current == 0) ++current;
+        return static_cast<int>(bits.rend() - current) - 1;
+    }
+
+public:
     explicit BitsetKnapsack(int capacity_)
         : capacity(capacity_ < 0
             ? throw std::runtime_error(
@@ -33,19 +41,22 @@ struct BitsetKnapsack{
         if(weight == 0 || weight > capacity) return;
         const int word_shift = weight / 64;
         const int bit_shift = weight % 64;
-        for(int destination = static_cast<int>(bits.size()) - 1;
-            destination >= word_shift;
-            --destination){
-            std::uint64_t shifted =
-                bits[static_cast<std::size_t>(
-                    destination - word_shift
-                )] << bit_shift;
-            if(bit_shift != 0 && destination > word_shift){
-                shifted |= bits[static_cast<std::size_t>(
-                    destination - word_shift - 1
-                )] >> (64 - bit_shift);
+        const int active = last_nonempty_word();
+        if(active < 0) return;
+        const int last = static_cast<int>(bits.size()) - 1;
+        if(bit_shift == 0){
+            for(int source = std::min(active, last - word_shift); source >= 0; --source){
+                bits[source + word_shift] |= bits[source];
             }
-            bits[static_cast<std::size_t>(destination)] |= shifted;
+        }else if(word_shift <= last){
+            int source = std::min(active + 1, last - word_shift);
+            auto high = bits[source];
+            for(; source > 0; --source){
+                const auto low = bits[source - 1];
+                bits[source + word_shift] |= (high << bit_shift) | (low >> (64 - bit_shift));
+                high = low;
+            }
+            bits[word_shift] |= high << bit_shift;
         }
         const int valid_bits = capacity % 64 + 1;
         if(valid_bits != 64){
@@ -62,16 +73,8 @@ struct BitsetKnapsack{
     }
 
     int maximum_reachable() const{
-        for(int word = static_cast<int>(bits.size()) - 1;
-            word >= 0;
-            --word){
-            const std::uint64_t value =
-                bits[static_cast<std::size_t>(word)];
-            if(value == 0) continue;
-            return word * 64
-                + 63 - static_cast<int>(std::countl_zero(value));
-        }
-        return 0;
+        const int word = last_nonempty_word();
+        return word < 0 ? 0 : word * 64 + 63 - std::countl_zero(bits[word]);
     }
 };
 

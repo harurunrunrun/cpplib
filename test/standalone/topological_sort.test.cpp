@@ -5,6 +5,7 @@
 #include <random>
 #include <vector>
 #include "../../src/algorithm/graph/traversal/topological_sort.hpp"
+#include "../../src/structure/bit/packed_index_set.hpp"
 
 bool valid_order(const std::vector<std::vector<int>>& graph, const TopologicalSortResult& result){
     const int n = static_cast<int>(graph.size());
@@ -21,6 +22,24 @@ bool valid_order(const std::vector<std::vector<int>>& graph, const TopologicalSo
 }
 
 void self_test(){
+    {
+        cpplib_detail::PackedIndexSet set(4100);
+        set.set(63, true);
+        set.set(64, true);
+        set.set(4096, true);
+        assert(set.next(0) == 63 && set.next(64) == 64 && set.next(65) == 4096);
+        set.set(64, false);
+        assert(set.next(64) == 4096 && set.next(4097) == 4100);
+        set.set(4096, false);
+        assert(set.next(64) == 4100);
+
+        std::vector<std::vector<int>> graph(4100);
+        graph[4096].push_back(0);
+        const auto result = lexicographical_topological_sort(graph);
+        assert(result.is_dag && result.order.size() == graph.size());
+        for(int i = 0; i < 4096; ++i) assert(result.order[i] == i + 1);
+        assert(result.order[4096] == 0 && result.order[4097] == 4097);
+    }
     {
         std::vector<std::vector<int>> graph(4);
         graph[0] = {1, 2};

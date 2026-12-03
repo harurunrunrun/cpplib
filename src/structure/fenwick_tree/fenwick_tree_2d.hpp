@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_FENWICK_TREE_FENWICK_TREE_2D_HPP_INCLUDED
 
 #include <array>
+#include <bit>
 #include <type_traits>
 #include "../array/static_or_vector.hpp"
 #include <cstddef>
@@ -92,7 +93,34 @@ struct FenwickTree2D{
         if(y1 < 0 || y1 > y2 || _h < y2 || x1 < 0 || x1 > x2 || _w < x2) [[unlikely]] {
             throw std::runtime_error("library assertion fault: range violation (sum).");
         }
-        return prefix_sum(y2, x2) - prefix_sum(y1, x2) - prefix_sum(y2, x1) + prefix_sum(y1, x1);
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            if(y1 == y2 || x1 == x2) return T{};
+            // The common ancestors in the two prefix walks cancel.
+            const auto common_ancestor = [](unsigned lower, unsigned upper){
+                if(lower == 0) return 0;
+                return static_cast<int>(lower & (~0U << std::bit_width(lower ^ upper)));
+            };
+            const int common_y = common_ancestor(y1, y2);
+            const int common_x = common_ancestor(x1, x2);
+            using Unsigned = std::make_unsigned_t<T>;
+            const auto sum_row = [&](int y){
+                const auto* row = data.data() + index(y, 0);
+                Unsigned value{};
+                for(int x = x2; x > common_x; x -= x & -x){
+                    value += static_cast<Unsigned>(row[x]);
+                }
+                for(int x = x1; x > common_x; x -= x & -x){
+                    value -= static_cast<Unsigned>(row[x]);
+                }
+                return value;
+            };
+            Unsigned value{};
+            for(int y = y2; y > common_y; y -= y & -y) value += sum_row(y);
+            for(int y = y1; y > common_y; y -= y & -y) value -= sum_row(y);
+            return static_cast<T>(value);
+        }else{
+            return prefix_sum(y2, x2) - prefix_sum(y1, x2) - prefix_sum(y2, x1) + prefix_sum(y1, x1);
+        }
     }
 
     T get(int y, int x)const{

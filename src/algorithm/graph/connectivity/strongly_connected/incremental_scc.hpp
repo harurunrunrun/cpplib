@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <limits>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -17,107 +19,65 @@ struct Edge{
 
 inline std::vector<int> strongly_connected_components(
     int vertex_count,
-    const std::vector<Edge>& edges,
+    std::span<const Edge> edges,
     int prefix_length
 ){
-    std::vector<int> offset(static_cast<std::size_t>(vertex_count + 1));
-    std::vector<int> reverse_offset(
-        static_cast<std::size_t>(vertex_count + 1)
-    );
-    int edge_count = 0;
+    std::vector<int> offset(static_cast<std::size_t>(vertex_count) + 1);
     for(const Edge& edge: edges){
-        if(edge.index >= prefix_length) continue;
-        ++offset[static_cast<std::size_t>(edge.from + 1)];
-        ++reverse_offset[static_cast<std::size_t>(edge.to + 1)];
-        ++edge_count;
+        if(edge.index < prefix_length) ++offset[edge.from + 1];
     }
-    for(int vertex = 0; vertex < vertex_count; ++vertex){
-        offset[static_cast<std::size_t>(vertex + 1)] +=
-            offset[static_cast<std::size_t>(vertex)];
-        reverse_offset[static_cast<std::size_t>(vertex + 1)] +=
-            reverse_offset[static_cast<std::size_t>(vertex)];
-    }
-
-    std::vector<int> graph(static_cast<std::size_t>(edge_count));
-    std::vector<int> reverse_graph(static_cast<std::size_t>(edge_count));
-    std::vector<int> cursor = offset;
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> graph(offset.back());
     for(const Edge& edge: edges){
-        if(edge.index >= prefix_length) continue;
-        graph[static_cast<std::size_t>(
-            cursor[static_cast<std::size_t>(edge.from)]++
-        )] = edge.to;
+        if(edge.index < prefix_length) graph[offset[edge.from]++] = edge.to;
     }
-    cursor = reverse_offset;
-    for(const Edge& edge: edges){
-        if(edge.index >= prefix_length) continue;
-        reverse_graph[static_cast<std::size_t>(
-            cursor[static_cast<std::size_t>(edge.to)]++
-        )] = edge.from;
-    }
-    std::vector<int>().swap(cursor);
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
 
     struct Frame{
         int vertex;
         int next_edge;
     };
-    std::vector<unsigned char> visited(
-        static_cast<std::size_t>(vertex_count)
-    );
-    std::vector<int> finish_order;
-    finish_order.reserve(static_cast<std::size_t>(vertex_count));
-    std::vector<Frame> dfs_stack;
+    // A vertex is unseen at -1, active at its discovery index, or assigned at -2 - id.
+    std::vector<int> state(vertex_count, -1), low(vertex_count), active;
+    std::vector<Frame> stack;
+    int discovery_count = 0;
+    int component_count = 0;
+    const auto enter = [&](int vertex){
+        state[vertex] = low[vertex] = discovery_count++;
+        active.push_back(vertex);
+        stack.push_back({vertex, offset[vertex]});
+    };
     for(int start = 0; start < vertex_count; ++start){
-        if(visited[static_cast<std::size_t>(start)]) continue;
-        visited[static_cast<std::size_t>(start)] = 1;
-        dfs_stack.push_back({
-            start, offset[static_cast<std::size_t>(start)]
-        });
-        while(!dfs_stack.empty()){
-            Frame& frame = dfs_stack.back();
-            const int end = offset[
-                static_cast<std::size_t>(frame.vertex + 1)
-            ];
-            if(frame.next_edge == end){
-                finish_order.push_back(frame.vertex);
-                dfs_stack.pop_back();
+        if(state[start] != -1) continue;
+        enter(start);
+        while(!stack.empty()){
+            auto& frame = stack.back();
+            const int vertex = frame.vertex;
+            if(frame.next_edge != offset[vertex + 1]){
+                const int to = graph[frame.next_edge++];
+                if(state[to] == -1) enter(to);
+                else if(state[to] >= 0) low[vertex] = std::min(low[vertex], state[to]);
                 continue;
             }
-            const int to = graph[static_cast<std::size_t>(frame.next_edge++)];
-            if(visited[static_cast<std::size_t>(to)]) continue;
-            visited[static_cast<std::size_t>(to)] = 1;
-            dfs_stack.push_back({
-                to, offset[static_cast<std::size_t>(to)]
-            });
-        }
-    }
-
-    std::vector<int> component(
-        static_cast<std::size_t>(vertex_count), -1
-    );
-    std::vector<int> stack;
-    int component_count = 0;
-    for(auto iterator = finish_order.rbegin();
-        iterator != finish_order.rend(); ++iterator){
-        const int start = *iterator;
-        if(component[static_cast<std::size_t>(start)] != -1) continue;
-        component[static_cast<std::size_t>(start)] = component_count;
-        stack.push_back(start);
-        while(!stack.empty()){
-            const int vertex = stack.back();
+            if(low[vertex] == state[vertex]){
+                const int component = -2 - component_count++;
+                int member;
+                do{
+                    member = active.back();
+                    active.pop_back();
+                    state[member] = component;
+                }while(member != vertex);
+            }
             stack.pop_back();
-            for(int position = reverse_offset[static_cast<std::size_t>(vertex)];
-                position < reverse_offset[
-                    static_cast<std::size_t>(vertex + 1)
-                ]; ++position){
-                const int to = reverse_graph[static_cast<std::size_t>(position)];
-                if(component[static_cast<std::size_t>(to)] != -1) continue;
-                component[static_cast<std::size_t>(to)] = component_count;
-                stack.push_back(to);
+            if(!stack.empty()){
+                const int parent = stack.back().vertex;
+                low[parent] = std::min(low[parent], low[vertex]);
             }
         }
-        ++component_count;
     }
-    return component;
+    for(int& vertex: state) vertex = -2 - vertex;
+    return state;
 }
 
 } // namespace incremental_scc_internal
@@ -136,99 +96,70 @@ inline std::vector<int> incremental_scc(
        static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
         throw std::length_error("incremental_scc has too many edges");
     }
-    std::vector<incremental_scc_internal::Edge> records;
+    using incremental_scc_internal::Edge;
     const int edge_count = static_cast<int>(added_edges.size());
+    std::vector<int> merge_time(edge_count, edge_count + 1);
+    std::vector<Edge> records;
     records.reserve(added_edges.size());
     for(int index = 0; index < edge_count; ++index){
-        const auto [from, to] = added_edges[static_cast<std::size_t>(index)];
+        const auto [from, to] = added_edges[index];
         if(from < 0 || vertex_count <= from ||
            to < 0 || vertex_count <= to)[[unlikely]]{
             throw std::runtime_error(message);
         }
-        records.push_back({index, from, to});
+        if(from == to) merge_time[index] = index + 1;
+        else records.push_back({index, from, to});
     }
+    if(records.size() >= 4096 && records.size() >= static_cast<std::size_t>(vertex_count) / 2){
+        // Edges between final SCCs can never be internal at an earlier time.
+        const auto final_component = incremental_scc_internal::strongly_connected_components(
+            vertex_count, records, edge_count);
+        std::erase_if(records, [&](const Edge& edge){
+            return final_component[edge.from] != final_component[edge.to];
+        });
+    }
+    if(records.empty()) return merge_time;
 
-    std::vector<int> merge_time(
-        static_cast<std::size_t>(edge_count), edge_count + 1
-    );
-    std::vector<int> new_index(static_cast<std::size_t>(vertex_count), -1);
-    const auto divide = [&](auto&& self,
-        std::vector<incremental_scc_internal::Edge> data,
-        int left_time,
-        int right_time
-    ) -> void{
-        if(data.empty() || right_time == left_time + 1) return;
-        const int middle_time = (left_time + right_time) / 2;
-
-        int local_vertex_count = 0;
-        std::vector<int> touched;
-        touched.reserve(std::min(
-            static_cast<std::size_t>(vertex_count), 2 * data.size()
-        ));
-        for(auto& edge: data){
-            const int old_from = edge.from;
-            const int old_to = edge.to;
-            if(new_index[static_cast<std::size_t>(old_from)] == -1){
-                new_index[static_cast<std::size_t>(old_from)] =
-                    local_vertex_count++;
-                touched.push_back(old_from);
-            }
-            if(new_index[static_cast<std::size_t>(old_to)] == -1){
-                new_index[static_cast<std::size_t>(old_to)] =
-                    local_vertex_count++;
-                touched.push_back(old_to);
-            }
-            edge.from = new_index[static_cast<std::size_t>(old_from)];
-            edge.to = new_index[static_cast<std::size_t>(old_to)];
-        }
-        for(int vertex: touched){
-            new_index[static_cast<std::size_t>(vertex)] = -1;
-        }
-        std::vector<int>().swap(touched);
-
-        std::vector<int> component =
-            incremental_scc_internal::strongly_connected_components(
-                local_vertex_count, data, middle_time
-            );
-        std::size_t left_size = 0;
-        for(const auto& edge: data){
-            if(edge.index < middle_time &&
-               component[static_cast<std::size_t>(edge.from)] ==
-               component[static_cast<std::size_t>(edge.to)]){
-                ++left_size;
-            }
-        }
-        std::vector<incremental_scc_internal::Edge> left;
-        std::vector<incremental_scc_internal::Edge> right;
-        left.reserve(left_size);
-        right.reserve(data.size() - left_size);
-        for(const auto& edge: data){
-            const int from_component = component[
-                static_cast<std::size_t>(edge.from)
-            ];
-            const int to_component = component[
-                static_cast<std::size_t>(edge.to)
-            ];
-            if(edge.index < middle_time &&
-               from_component == to_component){
-                merge_time[static_cast<std::size_t>(edge.index)] =
-                    std::min(
-                        merge_time[static_cast<std::size_t>(edge.index)],
-                        middle_time
-                    );
-                left.push_back(edge);
-            }else{
-                right.push_back({
-                    edge.index, from_component, to_component
-                });
-            }
-        }
-        std::vector<int>().swap(component);
-        std::vector<incremental_scc_internal::Edge>().swap(data);
-        self(self, std::move(left), left_time, middle_time);
-        self(self, std::move(right), middle_time, right_time);
+    struct LocalIndex{
+        int epoch = 0;
+        int index = 0;
     };
-    divide(divide, std::move(records), 0, edge_count + 1);
+    std::vector<LocalIndex> new_index(vertex_count);
+    int epoch = 0;
+    const auto divide = [&](auto&& self, std::span<Edge> data,
+                            int left_time, int right_time) -> void{
+        if(data.empty() || right_time == left_time + 1) return;
+        const int middle_time = left_time + (right_time - left_time) / 2;
+        ++epoch;
+        int local_vertex_count = 0;
+        const auto index_of = [&](int vertex){
+            auto& entry = new_index[vertex];
+            if(entry.epoch != epoch) entry = {epoch, local_vertex_count++};
+            return entry.index;
+        };
+        for(Edge& edge: data){
+            edge.from = index_of(edge.from);
+            edge.to = index_of(edge.to);
+        }
+
+        std::size_t left_size;
+        {
+            const auto component = incremental_scc_internal::strongly_connected_components(
+                local_vertex_count, data, middle_time);
+            const auto split = std::partition(data.begin(), data.end(), [&](const Edge& edge){
+                return edge.index < middle_time && component[edge.from] == component[edge.to];
+            });
+            left_size = static_cast<std::size_t>(split - data.begin());
+            for(const Edge& edge: data.first(left_size)) merge_time[edge.index] = middle_time;
+            for(Edge& edge: data.subspan(left_size)){
+                edge.from = component[edge.from];
+                edge.to = component[edge.to];
+            }
+        }
+        self(self, data.first(left_size), left_time, middle_time);
+        self(self, data.subspan(left_size), middle_time, right_time);
+    };
+    divide(divide, records, 0, edge_count + 1);
     return merge_time;
 }
 

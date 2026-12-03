@@ -3,7 +3,7 @@ title: Offline Rectangle Add Point Get (オフライン長方形加算一点取�
 documentation_of: ../../../../../src/algorithm/other/offline_query/point_rectangle/offline_rectangle_add_point_get.hpp
 ---
 
-長方形加算と一点取得からなる操作列を登録し、まとめて評価する。更新長方形の全頂点の収集、座標圧縮、データ構造の構築、時系列順の再生は `solve()` が行う。
+長方形加算と一点取得からなる操作列を登録し、まとめて評価する。整数の座標と更新値の大きな入力では、`solve()` が操作列を時刻で分割し、長方形の左右の境界を走査して一次元 Fenwick 木に加算する。
 
 ## 初期長方形の登録
 
@@ -59,9 +59,10 @@ $R$ を初期更新と通常更新の総数、$Q$ を取得数とする。
 | `add_rectangle(...)` | 償却 $O(1)$ |
 | `get_point(x,y)` | 償却 $O(1)$ |
 | `query_count()` | $O(1)$ |
-| `solve()` | $O((R+Q)\log^2(R+1))$ |
+| `solve()`（時刻の分割と走査） | $O((R+Q)\log(R+Q+1)\log(Q+1))$ |
+| `solve()`（二次元 Fenwick 木） | $O((R+Q)\log^2(R+1))$ |
 
-保持領域は $O(R+Q)$、`solve()` の追加領域は $O(R\log(R+1)+Q)$。
+保持領域は $O(R+Q)$。`solve()` の追加領域は走査で $O(R+Q)$、二次元 Fenwick 木で $O(R\log(R+1)+Q)$。
 
 ## 注意点
 

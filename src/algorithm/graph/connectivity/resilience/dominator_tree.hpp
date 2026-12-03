@@ -37,101 +37,122 @@ inline DominatorTreeResult dominator_tree(
     std::vector<int> dfs_index(static_cast<std::size_t>(n), -1);
     std::vector<int> order;
     order.reserve(static_cast<std::size_t>(n));
-    std::vector<int> parent(static_cast<std::size_t>(n), -1);
-    std::vector<int> next_edge(static_cast<std::size_t>(n), 0);
-    std::vector<int> stack = {source};
+    std::vector<int> parent = {-1};
+    parent.reserve(static_cast<std::size_t>(n));
     dfs_index[static_cast<std::size_t>(source)] = 0;
     order.push_back(source);
-    while(!stack.empty()){
-        const int vertex = stack.back();
-        int& edge_index = next_edge[static_cast<std::size_t>(vertex)];
-        if(edge_index == static_cast<int>(graph[static_cast<std::size_t>(vertex)].size())){
-            stack.pop_back();
-            continue;
+    {
+        struct Frame{
+            int vertex;
+            std::size_t next_edge;
+        };
+        std::vector<Frame> stack = {{source, 0}};
+        stack.reserve(static_cast<std::size_t>(n));
+        while(!stack.empty()){
+            auto& frame = stack.back();
+            const auto& row = graph[frame.vertex];
+            std::size_t edge = frame.next_edge;
+            while(edge < row.size() && dfs_index[row[edge]] != -1) ++edge;
+            if(edge == row.size()){
+                stack.pop_back();
+                continue;
+            }
+            const int to = row[edge];
+            frame.next_edge = edge + 1;
+            dfs_index[to] = static_cast<int>(order.size());
+            parent.push_back(dfs_index[frame.vertex]);
+            order.push_back(to);
+            stack.push_back({to, 0});
         }
-        const int to = graph[static_cast<std::size_t>(vertex)]
-            [static_cast<std::size_t>(edge_index++)];
-        if(dfs_index[static_cast<std::size_t>(to)] != -1) continue;
-        const int index = static_cast<int>(order.size());
-        dfs_index[static_cast<std::size_t>(to)] = index;
-        parent[static_cast<std::size_t>(index)] =
-            dfs_index[static_cast<std::size_t>(vertex)];
-        order.push_back(to);
-        stack.push_back(to);
     }
 
     const int reachable = static_cast<int>(order.size());
-    // Every endpoint of an edge from a reachable vertex was visited by DFS.
+    const auto make_result = [&](const std::vector<int>& immediate){
+        DominatorTreeResult result;
+        result.immediate_dominator.assign(n, -1);
+        result.tree.resize(n);
+        for(int index = 0; index < reachable; ++index){
+            const int vertex = order[index];
+            const int dominator = order[immediate[index]];
+            result.immediate_dominator[vertex] = dominator;
+            if(vertex != source) result.tree[dominator].push_back(vertex);
+        }
+        result.dfs_order = std::move(order);
+        return result;
+    };
+    std::vector<int> semi(static_cast<std::size_t>(reachable));
+    std::iota(semi.begin(), semi.end(), 0);
     std::vector<std::size_t> offset(static_cast<std::size_t>(reachable) + 1);
-    for(int from: order){
-        for(int to: graph[from]) ++offset[static_cast<std::size_t>(dfs_index[to]) + 1];
+    for(int from = 0; from < reachable; ++from){
+        for(int to: graph[order[from]]){
+            const int target = dfs_index[to];
+            // Earlier predecessors have not been linked when the target is processed.
+            if(from < target) semi[target] = std::min(semi[target], from);
+            else if(target != 0 && from > target) ++offset[static_cast<std::size_t>(target) + 1];
+        }
     }
     std::partial_sum(offset.begin(), offset.end(), offset.begin());
-    std::vector<int> predecessor(offset.back());
-    for(int from_index = 0; from_index < reachable; ++from_index){
-        for(int to: graph[order[from_index]]) predecessor[offset[dfs_index[to]]++] = from_index;
+    if(offset.back() == 0 && std::equal(semi.begin() + 1, semi.end(), parent.begin() + 1)){
+        // Every bucket resolves to its DFS parent before that parent is linked.
+        parent[0] = 0;
+        return make_result(parent);
     }
-    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
-    offset.front() = 0;
+    std::vector<int> predecessor(offset.back());
+    if(!predecessor.empty()){
+        for(int from = 0; from < reachable; ++from){
+            for(int to: graph[order[from]]){
+                const int target = dfs_index[to];
+                if(target != 0 && from > target) predecessor[offset[target]++] = from;
+            }
+        }
+        std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+        offset.front() = 0;
+    }
 
-    std::vector<int> semi(static_cast<std::size_t>(reachable));
-    std::vector<int> label(static_cast<std::size_t>(reachable));
-    std::vector<int> ancestor(static_cast<std::size_t>(reachable), -1);
+    struct Link{
+        int ancestor = -1;
+        int label = -1;
+        int minimum = -1;
+    };
+    std::vector<Link> link(static_cast<std::size_t>(reachable));
     std::vector<int> immediate(static_cast<std::size_t>(reachable), -1);
     std::vector<int> bucket(static_cast<std::size_t>(reachable), -1);
     std::vector<int> next_candidate(static_cast<std::size_t>(reachable));
-    for(int index = 0; index < reachable; ++index){
-        semi[static_cast<std::size_t>(index)] = index;
-        label[static_cast<std::size_t>(index)] = index;
-    }
-
     std::vector<int> path;
     path.reserve(static_cast<std::size_t>(reachable));
-    const auto eval = [&](int vertex) -> int {
-        if(ancestor[static_cast<std::size_t>(vertex)] == -1){
-            return label[static_cast<std::size_t>(vertex)];
-        }
+    const auto eval = [&](int vertex) -> const Link& {
         path.clear();
         int current = vertex;
-        while(ancestor[static_cast<std::size_t>(current)] != -1){
-            const int parent_vertex = ancestor[static_cast<std::size_t>(current)];
-            if(ancestor[static_cast<std::size_t>(parent_vertex)] == -1) break;
+        while(link[current].ancestor != -1){
+            const int parent_vertex = link[current].ancestor;
+            if(link[parent_vertex].ancestor == -1) break;
             path.push_back(current);
             current = parent_vertex;
         }
         for(auto iterator = path.rbegin(); iterator != path.rend(); ++iterator){
-            const int node = *iterator;
-            const int parent_node = ancestor[static_cast<std::size_t>(node)];
-            if(semi[static_cast<std::size_t>(label[static_cast<std::size_t>(parent_node)])] <
-               semi[static_cast<std::size_t>(label[static_cast<std::size_t>(node)])]){
-                label[static_cast<std::size_t>(node)] =
-                    label[static_cast<std::size_t>(parent_node)];
+            auto& node = link[*iterator];
+            const auto& parent_node = link[node.ancestor];
+            if(parent_node.minimum < node.minimum){
+                node.label = parent_node.label;
+                node.minimum = parent_node.minimum;
             }
-            ancestor[static_cast<std::size_t>(node)] =
-                ancestor[static_cast<std::size_t>(parent_node)];
+            node.ancestor = parent_node.ancestor;
         }
-        return label[static_cast<std::size_t>(vertex)];
+        return link[vertex];
     };
 
     for(int vertex = reachable - 1; vertex >= 1; --vertex){
         for(std::size_t i = offset[vertex]; i < offset[vertex + 1]; ++i){
-            const int representative = eval(predecessor[i]);
-            semi[static_cast<std::size_t>(vertex)] = std::min(
-                semi[static_cast<std::size_t>(vertex)],
-                semi[static_cast<std::size_t>(representative)]
-            );
+            semi[vertex] = std::min(semi[vertex], eval(predecessor[i]).minimum);
         }
         int& head = bucket[semi[vertex]];
         next_candidate[vertex] = std::exchange(head, vertex);
-        const int parent_vertex = parent[static_cast<std::size_t>(vertex)];
-        ancestor[static_cast<std::size_t>(vertex)] = parent_vertex;
+        const int parent_vertex = parent[vertex];
+        link[vertex] = {parent_vertex, vertex, semi[vertex]};
         for(int candidate = std::exchange(bucket[parent_vertex], -1); candidate != -1; candidate = next_candidate[candidate]){
-            const int representative = eval(candidate);
-            immediate[static_cast<std::size_t>(candidate)] =
-                semi[static_cast<std::size_t>(representative)] <
-                        semi[static_cast<std::size_t>(candidate)]
-                    ? representative
-                    : parent_vertex;
+            const auto& representative = eval(candidate);
+            immediate[candidate] = representative.minimum < semi[candidate]
+                ? representative.label : parent_vertex;
         }
     }
 
@@ -145,21 +166,7 @@ inline DominatorTreeResult dominator_tree(
         }
     }
 
-    DominatorTreeResult result;
-    result.immediate_dominator.assign(static_cast<std::size_t>(n), -1);
-    result.tree.resize(static_cast<std::size_t>(n));
-    for(int index = 0; index < reachable; ++index){
-        const int vertex = order[static_cast<std::size_t>(index)];
-        const int dominator = order[static_cast<std::size_t>(
-            immediate[static_cast<std::size_t>(index)]
-        )];
-        result.immediate_dominator[static_cast<std::size_t>(vertex)] = dominator;
-        if(vertex != source){
-            result.tree[static_cast<std::size_t>(dominator)].push_back(vertex);
-        }
-    }
-    result.dfs_order = std::move(order);
-    return result;
+    return make_result(immediate);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_RESILIENCE_DOMINATOR_TREE_HPP_INCLUDED

@@ -28,13 +28,13 @@ std::vector<T> incremental_scc_pair_product_sums(
         vertex_count, added_edges
     );
 
-    std::vector<std::vector<int>> events(
-        static_cast<std::size_t>(edge_count + 1)
-    );
-    for(int edge = 0; edge < edge_count; ++edge){
-        const int time = merge_time[static_cast<std::size_t>(edge)];
+    std::vector<int> first_edge(static_cast<std::size_t>(edge_count) + 1, -1);
+    std::vector<int> next_edge(edge_count);
+    for(int edge = edge_count - 1; edge >= 0; --edge){
+        const int time = merge_time[edge];
         if(time <= edge_count){
-            events[static_cast<std::size_t>(time)].push_back(edge);
+            next_edge[edge] = first_edge[time];
+            first_edge[time] = edge;
         }
     }
 
@@ -52,7 +52,7 @@ std::vector<T> incremental_scc_pair_product_sums(
     T answer{};
 
     for(int time = 1; time <= edge_count; ++time){
-        for(int edge: events[static_cast<std::size_t>(time)]){
+        for(int edge = first_edge[time]; edge != -1; edge = next_edge[edge]){
             int left = leader(
                 leader, added_edges[static_cast<std::size_t>(edge)].first
             );

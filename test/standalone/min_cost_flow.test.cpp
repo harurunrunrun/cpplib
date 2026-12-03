@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <tuple>
@@ -90,6 +91,44 @@ void self_test(){
         auto result = graph.min_cost_flow(0, 1, 1);
         assert(result.flow == 1);
         assert(result.cost == large_cost);
+    }
+    {
+        constexpr auto low = std::numeric_limits<long long>::min();
+        constexpr auto high = std::numeric_limits<long long>::max();
+        MinCostFlow<long long> graph(6);
+        graph.add_edge(0, 1, 1, 0);
+        graph.add_edge(0, 2, 1, 0);
+        graph.add_edge(3, 5, 1, 0);
+        graph.add_edge(4, 5, 1, 0);
+        const int first = graph.add_edge(1, 3, 1, low);
+        graph.add_edge(1, 4, 1, high);
+        graph.add_edge(2, 3, 1, low + 1);
+        const auto result = graph.min_cost_flow(0, 5, 2);
+        assert(result.flow == 2 && result.cost == 0);
+        assert(graph.edges[first].flow == 0);
+    }
+    {
+        constexpr auto cost = std::numeric_limits<long long>::max() / 4 + 1;
+        MinCostFlow<long long> graph(8);
+        for(int vertex = 1; vertex < 7; ++vertex){
+            graph.add_edge(0, vertex, 1, 0);
+            graph.add_edge(vertex, 7, 1, cost);
+        }
+        bool threw = false;
+        try{
+            (void)graph.min_cost_flow(0, 7, 6);
+        }catch(const std::overflow_error&){
+            threw = true;
+        }
+        assert(threw);
+        long long sent = 0;
+        for(int edge = 0; edge < 12; edge += 2){
+            assert(graph.edges[edge].flow == graph.edges[edge + 1].flow);
+            sent += graph.edges[edge].flow;
+        }
+        assert(sent == 3);
+        const auto rest = graph.min_cost_flow(0, 7, 6);
+        assert(rest.flow == 3 && rest.cost == 3 * cost);
     }
     {
         MinCostFlow<long long> graph(1);

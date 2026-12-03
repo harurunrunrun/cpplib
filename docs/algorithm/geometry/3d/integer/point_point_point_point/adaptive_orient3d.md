@@ -9,7 +9,7 @@ documentation_of: ../../../../../../src/algorithm/geometry/3d/integer/point_poin
 int adaptive_orient3d(first, second, third, fourth)
 ```
 
-`orient3d` と同じ向きの正確な符号を `-1`, `0`, `1` で返す。まず正規化した `long double` の行列式と誤差上界を評価し、符号が確定できない場合だけ、展開（expansion）演算と、入力の `long double` を正確な 2 進有理数（dyadic）に変換したライブラリ内の `ExactInteger` による演算へ進む。最終的な符号は正確な演算の結果で決まる。
+`orient3d` と同じ向きの正確な符号を `-1`, `0`, `1` で返す。まず正規化した `long double` の行列式と誤差上界を評価し、符号が確定できない場合だけ、入力の `long double` を正確な 2 進有理数（dyadic）に変換して `ExactInteger` で演算する。仮数は最大64ビットずつ取り出す。最終的な符号は正確な演算の結果で決まる。
 
 ## API別の時間計算量・空間計算量
 

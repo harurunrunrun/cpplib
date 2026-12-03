@@ -73,6 +73,32 @@ class EulerTourForest{
         if(a != -1) nodes[a].parent = v;
         pull(v); return {v, b};
     }
+    void push_to(int v){
+        if(nodes[v].parent != -1) push_to(nodes[v].parent);
+        push(v);
+    }
+    struct Split{
+        int before, after, original_root;
+    };
+    Split extract(int v){
+        push_to(v);
+        int before = nodes[v].left;
+        int after = nodes[v].right;
+        // The side containing the cut changes at each ancestor and keeps its priority.
+        int child = v;
+        for(int parent = nodes[child].parent; parent != -1; parent = nodes[child].parent){
+            const bool on_left = nodes[parent].left == child;
+            int& side = on_left ? after : before;
+            (on_left ? nodes[parent].left : nodes[parent].right) = side;
+            if(side != -1) nodes[side].parent = parent;
+            side = parent;
+            pull(parent);
+            child = parent;
+        }
+        if(before != -1) nodes[before].parent = -1;
+        if(after != -1) nodes[after].parent = -1;
+        return {before, after, child};
+    }
     int root(int v) const{ while(nodes[v].parent != -1) v = nodes[v].parent; return v; }
     std::pair<int, int> locate(int v) const{
         int p = size_of(nodes[v].left);
@@ -163,14 +189,11 @@ public:
     bool cut(int u, int v){
         check(u); check(v); auto it = edges.find(key(u, v)); if(it == edges.end()) return false;
         auto [x, y] = it->second; edges.erase(it);
-        auto [tree, px] = locate(x);
-        int py = locate(y).second;
-        if(px > py){ std::swap(px, py); std::swap(x, y); }
-        auto [a, b] = split(tree, px);
-        auto [discard_x, c] = split(b, 1); (void)discard_x;
-        auto [middle, d] = split(c, py - px - 1); (void)middle;
-        auto [discard_y, tail] = split(d, 1); (void)discard_y;
-        merge(tail, a); release(x); release(y); return true;
+        const auto first = extract(x);
+        const auto second = extract(y);
+        if(second.original_root == first.before) merge(first.after, second.before);
+        else merge(second.after, first.before);
+        release(x); release(y); return true;
     }
     void vertex_add(int v, const T& x){
         check(v);

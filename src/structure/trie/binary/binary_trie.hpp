@@ -14,6 +14,7 @@ struct BinaryTrie{
     static_assert(BIT > 0);
     static_assert(MAX_NODES == -1 || MAX_NODES > 0);
     using U = std::make_unsigned_t<T>;
+    static_assert(BIT <= std::numeric_limits<U>::digits);
 
 private:
     struct Node{
@@ -24,17 +25,27 @@ private:
     int used = 1;
     cpplib_detail::StaticOrVector<Node, MAX_NODES> nodes{};
 
-    int new_node(){
-        if constexpr(MAX_NODES < 0) nodes.ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(used) + 1));
-        if(used == MAX_NODES)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: capacity exceeded (insert).");
-        }
-        int v = used++;
-        nodes[v] = Node();
-        return v;
-    }
     int count_or_zero(int v) const{
         return v == 0 ? 0 : nodes[v].count;
+    }
+
+    template<bool Maximum>
+    std::optional<T> extreme(T xor_value) const{
+        if(empty()) return std::nullopt;
+        const U x = static_cast<U>(xor_value);
+        U value = 0;
+        int v = 0;
+        for(int bit = BIT - 1; bit >= 0; --bit){
+            int branch = static_cast<int>((x >> bit) & 1U) ^ static_cast<int>(Maximum);
+            int next = nodes[v].next[branch];
+            if(count_or_zero(next) == 0){
+                branch ^= 1;
+                next = nodes[v].next[branch];
+            }
+            value |= static_cast<U>(branch) << bit;
+            v = next;
+        }
+        return static_cast<T>(value);
     }
 
 public:
@@ -48,14 +59,42 @@ public:
     bool empty() const{ return size() == 0; }
 
     void insert(T value){
-        U x = static_cast<U>(value);
+        const U x = static_cast<U>(value);
+        if(size() == std::numeric_limits<int>::max())[[unlikely]]{
+            throw std::overflow_error("BinaryTrie size exceeds int range");
+        }
         int v = 0;
-        nodes[v].count++;
-        for(int b = BIT - 1; b >= 0; b--){
-            int bit = static_cast<int>((x >> b) & 1U);
-            if(nodes[v].next[bit] == 0) nodes[v].next[bit] = new_node();
-            v = nodes[v].next[bit];
-            nodes[v].count++;
+        ++nodes[v].count;
+        int bit = BIT - 1;
+        for(; bit >= 0; --bit){
+            const int next = nodes[v].next[(x >> bit) & 1U];
+            if(next == 0) break;
+            v = next;
+            ++nodes[v].count;
+        }
+        if(bit < 0) return;
+        const auto required = static_cast<std::size_t>(used) + bit + 1;
+        try{
+            if constexpr(MAX_NODES < 0){
+                nodes.ensure(cpplib_detail::checked_int_size(required));
+            }else if(required > nodes.capacity())[[unlikely]]{
+                throw std::runtime_error("library assertion fault: capacity exceeded (insert).");
+            }
+        }catch(...){
+            // No new node has been linked. Restore the counts on the existing prefix.
+            int current = 0;
+            for(int offset = BIT - 1;; --offset){
+                --nodes[current].count;
+                if(offset == bit) break;
+                current = nodes[current].next[(x >> offset) & 1U];
+            }
+            throw;
+        }
+        for(; bit >= 0; --bit){
+            const int next = used++;
+            nodes[v].next[(x >> bit) & 1U] = next;
+            nodes[next].count = 1;
+            v = next;
         }
     }
     int count(T value) const{
@@ -72,15 +111,17 @@ public:
         return count(value) > 0;
     }
     bool erase(T value){
-        if(count(value) == 0) return false;
-        U x = static_cast<U>(value);
+        const U x = static_cast<U>(value);
+        std::array<int, BIT + 1> path;
+        path[0] = 0;
         int v = 0;
-        nodes[v].count--;
-        for(int b = BIT - 1; b >= 0; b--){
-            int bit = static_cast<int>((x >> b) & 1U);
-            v = nodes[v].next[bit];
-            nodes[v].count--;
+        for(int bit = BIT - 1; bit >= 0; --bit){
+            v = nodes[v].next[(x >> bit) & 1U];
+            if(v == 0) return false;
+            path[BIT - bit] = v;
         }
+        if(nodes[v].count == 0) return false;
+        for(int node: path) --nodes[node].count;
         return true;
     }
 
@@ -107,10 +148,10 @@ public:
         return static_cast<T>(result);
     }
     std::optional<T> min_element(T xor_value = 0) const{
-        return kth(0, xor_value);
+        return extreme<false>(xor_value);
     }
     std::optional<T> max_element(T xor_value = 0) const{
-        return kth(size() - 1, xor_value);
+        return extreme<true>(xor_value);
     }
     int count_less(T value, T xor_value = 0) const{
         U x = static_cast<U>(value);

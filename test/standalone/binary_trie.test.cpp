@@ -5,6 +5,7 @@
 #include <iostream>
 #include <optional>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "../../src/structure/trie/binary/binary_trie.hpp"
@@ -28,6 +29,20 @@ int count_naive(const std::vector<int>& values, int x){
 }
 
 int main(){
+    BinaryTrie<int, 3, 6> fixed;
+    fixed.insert(0);
+    fixed.insert(1);
+    bool rejected = false;
+    try{
+        fixed.insert(7);
+    }catch(const std::runtime_error&){
+        rejected = true;
+    }
+    assert(rejected && fixed.size() == 2 && fixed.node_count() == 5);
+    assert(!fixed.contains(7) && fixed.count(0) == 1 && fixed.count(1) == 1);
+    fixed.insert(1);
+    assert(fixed.size() == 3 && fixed.count(1) == 2);
+
     int q;
     if(std::cin >> q){
         BinaryTrie<int, 20> trie;

@@ -54,19 +54,27 @@ public:
         graph[static_cast<std::size_t>(left)].push_back(right);
     }
 
-    bool bfs(){
+private:
+    template<bool SkipIsolated>
+    void seed_layers(){
         queue.clear();
         queue.reserve(static_cast<std::size_t>(left_size));
-        bool found = false;
         for(int v = 0; v < left_size; v++){
             if(left_match[v] == -1){
                 dist[v] = 0;
+                if constexpr(SkipIsolated){
+                    if(graph[v].empty()) continue;
+                }
                 queue.push_back(v);
             }else{
                 dist[v] = -1;
             }
         }
         free_left_count = queue.size();
+    }
+
+    bool build_layers(){
+        bool found = false;
         for(std::size_t head = 0; head < queue.size(); ++head){
             const int v = queue[head];
             for(int to: graph[v]){
@@ -80,6 +88,39 @@ public:
             }
         }
         return found;
+    }
+
+    bool augment_one(){
+        if(queue.empty()) return false;
+        std::vector<int> predecessor;
+        predecessor.reserve(static_cast<std::size_t>(left_size));
+        predecessor.resize(free_left_count, -1);
+        for(int head = 0; head < static_cast<int>(queue.size()); ++head){
+            const int left = queue[head];
+            for(int right: graph[left]){
+                const int next = right_match[right];
+                if(next == -1){
+                    for(int at = head; at != -1; at = predecessor[at]){
+                        const int from = queue[at];
+                        right_match[right] = from;
+                        std::swap(left_match[from], right);
+                    }
+                    return true;
+                }
+                if(dist[next] == -1){
+                    dist[next] = dist[left] + 1;
+                    queue.push_back(next);
+                    predecessor.push_back(head);
+                }
+            }
+        }
+        return false;
+    }
+
+public:
+    bool bfs(){
+        seed_layers<false>();
+        return build_layers();
     }
 
     bool dfs(int v){
@@ -125,7 +166,8 @@ public:
 
     BipartiteMatchingResult solve(){
         int result = 0;
-        for(int left = 0; left < left_size; ++left){
+        const int limit = std::min(left_size, right_size);
+        for(int left = 0; left < left_size && result < limit; ++left){
             if(left_match[left] != -1){
                 ++result;
                 continue;
@@ -139,8 +181,14 @@ public:
                 break;
             }
         }
-        const int limit = std::min(left_size, right_size);
-        while(result < limit && bfs()){
+        while(result < limit){
+            seed_layers<true>();
+            if(free_left_count == 1 || limit - result == 1){
+                // 増加路が 1 本あれば十分な場合は、幅優先探索中に確定する。
+                if(augment_one()) ++result;
+                break;
+            }
+            if(!build_layers()) break;
             for(std::size_t i = 0; i < free_left_count; ++i){
                 if(dfs(queue[i])){
                     result++;
