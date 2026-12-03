@@ -10,10 +10,14 @@
 #include <vector>
 
 class RangeLinearAddMin{
-    struct HullVertex{ int index, points_from_previous; };
+    struct HullVertex{
+        int index, points_from_previous;
+        std::int64_t minimum_slope = 0;
+    };
     struct Block{
         int l, r;
         int hull_size = 0;
+        int first_minimum = -1;
         std::int64_t slope = 0, offset = 0;
     };
     std::vector<std::int64_t> values;
@@ -37,9 +41,34 @@ class RangeLinearAddMin{
                 else points = 1;
                 --used;
             }
-            hull[used++] = {i, points};
+            hull[used].index = i;
+            hull[used++].points_from_previous = points;
         }
         block.hull_size = used;
+        block.first_minimum = -1;
+    }
+
+    void build_thresholds(Block& block){
+        auto* hull = hull_vertices.data() + block.l;
+        block.first_minimum = 0;
+        constexpr auto maximum = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+        for(int vertex = 0; vertex + 1 < block.hull_size; ++vertex){
+            const int a = hull[vertex].index, b = hull[vertex + 1].index;
+            const auto distance = static_cast<std::uint64_t>(b - a);
+            const auto left = static_cast<std::uint64_t>(values[a]);
+            const auto right = static_cast<std::uint64_t>(values[b]);
+            // The left vertex wins once slope >= ceil((values[a] - values[b]) / distance).
+            if(values[a] < values[b]){
+                const auto magnitude = (right - left) / distance;
+                hull[vertex].minimum_slope = magnitude > maximum
+                    ? std::numeric_limits<std::int64_t>::min() : -static_cast<std::int64_t>(magnitude);
+            }else{
+                const auto difference = left - right;
+                const auto threshold = difference / distance + (difference % distance != 0);
+                if(threshold > maximum) block.first_minimum = vertex + 1;
+                else hull[vertex].minimum_slope = static_cast<std::int64_t>(threshold);
+            }
+        }
     }
 
     static std::int64_t shifted(std::int64_t value, int index, std::int64_t slope, std::int64_t offset){
@@ -77,16 +106,24 @@ class RangeLinearAddMin{
     }
 
     int hull_minimum(const Block& block, const HullVertex* hull) const{
-        int lo = 0, hi = block.hull_size - 1;
-        while(lo < hi){
-            const int mid = lo + (hi - lo) / 2;
-            const int a = hull[mid].index, b = hull[mid + 1].index;
-            const __int128 difference = static_cast<__int128>(values[b]) - values[a]
-                + static_cast<__int128>(block.slope) * (b - a);
-            if(difference >= 0) hi = mid;
-            else lo = mid + 1;
+        const auto search = [&](int lo, const auto& left_wins){
+            int hi = block.hull_size - 1;
+            while(lo < hi){
+                const int mid = lo + (hi - lo) / 2;
+                if(left_wins(mid)) hi = mid;
+                else lo = mid + 1;
+            }
+            return lo;
+        };
+        if(block.first_minimum >= 0){
+            return search(block.first_minimum,
+                [&](int mid){ return block.slope >= hull[mid].minimum_slope; });
         }
-        return lo;
+        return search(0, [&](int mid){
+            const int a = hull[mid].index, b = hull[mid + 1].index;
+            return static_cast<__int128>(values[b]) - values[a]
+                + static_cast<__int128>(block.slope) * (b - a) >= 0;
+        });
     }
 
     template<bool Count>
@@ -138,6 +175,7 @@ public:
         check(l, r);
         if(l == r) return;
         visit_blocks(blocks, width, l, r, [&](Block& block){
+            if(slope != 0 && block.first_minimum == -1) build_thresholds(block);
             block.slope += slope;
             block.offset += offset;
         }, [&](Block& block, int begin, int end){

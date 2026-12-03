@@ -25,6 +25,8 @@ pair<int64_t, int> minimum_with_count(int l, int r) const
 
 ## 時間計算量
 
+ブロック全体に傾きの更新が初めて入った時点で、下側凸包の各辺について最小値が切り替わる傾きを求める。次の部分更新までは、ブロック全体の最小値をこの傾きの列から二分探索で求める。
+
 - 構築: $O(N)$
 - `add`: $O(\sqrt N)$（`l == r` のときは $O(1)$ で何もしない）
 - `minimum`, `minimum_with_count`: $O(\sqrt N\log(N+1))$
