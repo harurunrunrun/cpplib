@@ -11,6 +11,10 @@
 #include "../../array/static_or_vector.hpp"
 #include "../../types/monoid/common_monoids.hpp"
 
+namespace dynamic_forest_vertex_add_path_sum_internal{
+template<class Backend, class Value, int Capacity> class Structure;
+}
+
 template<auto MonoidActLen, int MAX_SIZE = -1>
 struct LazyLinkCutTree{
     static_assert(MAX_SIZE == -1 || MAX_SIZE > 0);
@@ -18,6 +22,9 @@ struct LazyLinkCutTree{
     using T = typename std::remove_cvref_t<decltype(MonoidActLen)>::T;
 
 private:
+    template<class Backend, class Value, int Capacity>
+    friend class dynamic_forest_vertex_add_path_sum_internal::Structure;
+
     static constexpr unsigned char REVERSED = 1;
     static constexpr unsigned char PENDING_ACTION = 2;
     static constexpr bool stores_reverse = []{
@@ -200,6 +207,12 @@ private:
         access(v);
         // u は根にした直後は親を持たない。連結なら v の補助木に移る。
         return u == v || state->parent[u] != -1;
+    }
+    S path_prod_checked(int u, int v, const char* range_error, const char* disconnected_error){
+        check_vertex(u, range_error);
+        check_vertex(v, range_error);
+        if(!expose_path_unchecked(u, v))[[unlikely]] throw std::runtime_error(disconnected_error);
+        return state->aggregate[v];
     }
     int kth_in_auxiliary_tree(int v, int k){
         while(true){

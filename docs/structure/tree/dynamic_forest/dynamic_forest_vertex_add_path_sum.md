@@ -90,6 +90,7 @@ T path_sum(int left, int right)
 ```
 
 端点を含む単純パス `left-right` 上の頂点値の総和を返す。
+Link-Cut Tree ではパスの露出と合わせて連結性を判定し、Top Tree ではパス積の取得時に連結性を一度判定する。
 
 ## 時間計算量
 

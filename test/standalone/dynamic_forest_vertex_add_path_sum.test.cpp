@@ -3,6 +3,7 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -35,8 +36,16 @@ void self_test_one(){
     bool thrown = false;
     try{
         static_cast<void>(tree.path_sum(1, 2));
-    }catch(const std::runtime_error&){
-        thrown = true;
+    }catch(const std::runtime_error& error){
+        thrown = std::string_view(error.what()) == "library assertion fault: disconnected path (path_sum).";
+    }
+    assert(thrown);
+
+    thrown = false;
+    try{
+        static_cast<void>(tree.path_sum(-1, 2));
+    }catch(const std::runtime_error& error){
+        thrown = std::string_view(error.what()) == "library assertion fault: range violation (connected).";
     }
     assert(thrown);
 }

@@ -11,6 +11,10 @@
 #include "../../array/static_or_vector.hpp"
 #include "../../types/monoid/common_monoids.hpp"
 
+namespace dynamic_forest_vertex_add_path_sum_internal{
+template<class Backend, class Value, int Capacity> class Structure;
+}
+
 namespace link_cut_tree_internal{
 
 template<class Monoid>
@@ -43,6 +47,9 @@ struct LinkCutTree{
     using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
 
 private:
+    template<class Backend, class Value, int Capacity>
+    friend class dynamic_forest_vertex_add_path_sum_internal::Structure;
+
     template<class Weight, int MAX_VERTICES, int MAX_EDGES>
     friend class IncrementalMinimumSpanningForest;
 
@@ -209,6 +216,12 @@ private:
         access(v);
         // u は根にした直後は親を持たない。連結なら v の補助木に移る。
         return u == v || state->parent[u] != -1;
+    }
+    S path_prod_checked(int u, int v, const char* range_error, const char* disconnected_error){
+        check_vertex(u, range_error);
+        check_vertex(v, range_error);
+        if(!expose_path_unchecked(u, v))[[unlikely]] throw std::runtime_error(disconnected_error);
+        return state->aggregate[v];
     }
     void link_through_isolated_vertex(int first, int middle, int second, const S& value){
         make_root_unchecked(first);
