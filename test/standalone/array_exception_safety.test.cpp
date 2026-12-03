@@ -88,6 +88,28 @@ int main(){
     assert(persistent.versions() == 1);
     assert(persistent.get(0, 0).value == 1);
 
+    {
+        ThrowingCopy::copies_before_throw = -1;
+        PersistentArray<ThrowingCopy> dynamic(7, ThrowingCopy(41));
+        ThrowingCopy::copies_before_throw = 1;
+        bool dynamic_thrown = false;
+        try{
+            dynamic.set(0, 6, dynamic.get(0, 0));
+        }catch(const std::runtime_error&){
+            dynamic_thrown = true;
+        }
+        assert(dynamic_thrown && dynamic.versions() == 1);
+        assert(dynamic.get(0, 6).value == 41);
+
+        ThrowingCopy::copies_before_throw = -1;
+        const int first = dynamic.set(0, 6, ThrowingCopy(99));
+        const int second = dynamic.set(first, 0, dynamic.get(first, 6));
+        assert(first == 1 && second == 2);
+        assert(dynamic.get(0, 6).value == 41);
+        assert(dynamic.get(first, 0).value == 41);
+        assert(dynamic.get(second, 0).value == 99);
+    }
+
     ThrowingCopy::copies_before_throw = -1;
     RollbackArray<ThrowingCopy, 1, 2> rollback(1, ThrowingCopy(1));
 

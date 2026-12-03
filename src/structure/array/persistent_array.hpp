@@ -2,12 +2,14 @@
 #define CPPLIB_SRC_STRUCTURE_ARRAY_PERSISTENT_ARRAY_HPP_INCLUDED
 
 #include <array>
-#include "static_or_vector.hpp"
+#include <bit>
 #include <cstddef>
 #include <limits>
 #include <optional>
 #include <stdexcept>
 #include <vector>
+
+#include "static_or_vector.hpp"
 
 template<class T, int MAX_SIZE = -1, int MAX_VERSION = -1>
 struct PersistentArray{
@@ -75,37 +77,51 @@ private:
         }
     }
 
-    int new_node(int source){
-        if(node_count == std::numeric_limits<int>::max() || (MAX_SIZE >= 0 && MAX_VERSION >= 0 && static_cast<std::size_t>(node_count) >= node_capacity))[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: node capacity exceeded (set)."
-            );
+    void prepare_path(int width, int position){
+        // Fixed storage includes one maximum-depth path for every available update.
+        if constexpr(MAX_SIZE < 0 || MAX_VERSION < 0){
+            const auto available = static_cast<std::size_t>(std::numeric_limits<int>::max() - node_count);
+            std::size_t length = std::bit_width(static_cast<unsigned>(width - 1)) + 1;
+            if(length > available)[[unlikely]]{
+                // For a non-power-of-two length, some leaves are one level shallower.
+                length = 1;
+                int left = 0, right = width;
+                while(right - left > 1){
+                    const int middle = left + (right - left) / 2;
+                    if(position < middle) right = middle;
+                    else left = middle;
+                    ++length;
+                }
+                if(length > available){
+                    throw std::runtime_error(
+                        "library assertion fault: node capacity exceeded (set)."
+                    );
+                }
+            }
+            nodes.ensure(static_cast<std::size_t>(node_count) + length);
         }
-
-        const Node copy = source == -1 ? Node{-1, -1} : nodes[source];
-        nodes.ensure(static_cast<std::size_t>(node_count) + 1);
-        int res = node_count++;
-        nodes[res] = copy;
-        return res;
     }
 
-    int set_impl(int source, int l, int r, int k, int value_index){
-        int current = new_node(source);
-
-        if(r - l == 1){
-            nodes[current].left = value_index;
-            return current;
+    int copy_path(int source, int width, int position, int value_index){
+        const int new_root = node_count;
+        int left = 0, right = width, current = new_root;
+        while(right - left > 1){
+            Node copy = source == -1 ? Node{-1, -1} : nodes[source];
+            const int middle = left + (right - left) / 2;
+            if(position < middle){
+                source = copy.left;
+                copy.left = current + 1;
+                right = middle;
+            }else{
+                source = copy.right;
+                copy.right = current + 1;
+                left = middle;
+            }
+            nodes[current++] = copy;
         }
-
-        int mid = l + (r - l) / 2;
-        if(k < mid){
-            int child = source == -1 ? -1 : nodes[source].left;
-            nodes[current].left = set_impl(child, l, mid, k, value_index);
-        }else{
-            int child = source == -1 ? -1 : nodes[source].right;
-            nodes[current].right = set_impl(child, mid, r, k, value_index);
-        }
-        return current;
+        nodes[current] = {value_index, -1};
+        node_count = current + 1;
+        return new_root;
     }
 
 public:
@@ -221,24 +237,14 @@ public:
         int new_value_index = value_count;
         std::optional<T> copied;
         if constexpr(MAX_VERSION < 0) copied.emplace(x);
+        root.ensure(static_cast<std::size_t>(version_count) + 1);
+        const int width = MAX_SIZE < 0 ? _n : MAX_SIZE;
+        prepare_path(width, k);
         updated_values.ensure(static_cast<std::size_t>(new_value_index) + 1);
         updated_values[new_value_index].emplace(copied ? *copied : x);
         value_count++;
 
-        int node_snapshot = node_count;
-        int new_root;
-        try{
-            new_root = set_impl(
-                root[version], 0, (MAX_SIZE < 0 ? _n : MAX_SIZE), k, new_value_index
-            );
-        }catch(...){
-            node_count = node_snapshot;
-            value_count--;
-            updated_values[value_count].reset();
-            throw;
-        }
-
-        root.ensure(static_cast<std::size_t>(version_count) + 1);
+        const int new_root = copy_path(root[version], width, k, new_value_index);
         int new_version = version_count++;
         root[new_version] = new_root;
         return new_version;
