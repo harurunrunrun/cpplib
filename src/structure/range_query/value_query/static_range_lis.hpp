@@ -10,7 +10,8 @@
 // https://github.com/yosupo06/library-checker-problems/blob/04c8de378bab67be926325de2871f0babb8e6451/data_structure/static_range_lis_query/sol/correct.cpp
 // SPDX-License-Identifier: Apache-2.0; full license text appears below.
 // Changes: reuse the library wavelet matrix, accept repeated arbitrary keys,
-// provide both strict and weak increasing subsequences, and validate intervals.
+// provide both strict and weak increasing subsequences, validate intervals,
+// and construct rows directly for ordered inputs and permutation subproblems.
 
 #include <algorithm>
 #include <bit>
@@ -197,6 +198,14 @@ inline vi seaweed_doubling(const vi &p) {
   if (n == 1) {
     return vi({none});
   }
+  if (p.front() == 0 && p.back() == n - 1 && std::is_sorted(p.begin(), p.end())) {
+    return vi(n, none);
+  }
+  if (p.front() == n - 1 && p.back() == 0 && std::is_sorted(p.rbegin(), p.rend())) {
+    vi row(n, none);
+    std::iota(row.begin(), row.end() - 1, 1);
+    return row;
+  }
   const int mid = n / 2;
   vi lo, hi;
   vi lo_map, hi_map;
@@ -242,6 +251,28 @@ class StaticRangeLIS{
     static std::vector<unsigned> prepare(const std::vector<T>& a, bool nondecreasing){
         if(MAX_SIZE >= 0 && a.size() > static_cast<std::size_t>(MAX_SIZE)) throw std::out_of_range("static range LIS capacity");
         const int n = cpplib_detail::checked_int_size(a.size());
+        bool ascending = true, descending = true, tied = false;
+        for(int i = 1; i < n && (ascending || descending); ++i){
+            if(a[i] < a[i - 1]) ascending = false;
+            else if(a[i - 1] < a[i]) descending = false;
+            else tied = true;
+        }
+        if(ascending){
+            std::vector<unsigned> result(n, static_cast<unsigned>(n));
+            if(!nondecreasing && tied){
+                // Each adjacent tie reduces the strict subsequence length by one.
+                for(int i = 1; i < n; ++i){
+                    if(a[i - 1] < a[i]) continue;
+                    result[i - 1] = static_cast<unsigned>(i);
+                }
+            }
+            return result;
+        }
+        if(descending && (!nondecreasing || !tied)){
+            std::vector<unsigned> result(n);
+            std::iota(result.begin(), result.end(), 1U);
+            return result;
+        }
         std::vector<int> order(n), permutation(n);
         std::iota(order.begin(), order.end(), 0);
         std::sort(order.begin(), order.end(), [&](int x, int y){

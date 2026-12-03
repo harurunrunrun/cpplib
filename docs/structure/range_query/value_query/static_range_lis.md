@@ -22,6 +22,7 @@ int query(int l, int r) const
 - `MAX_SIZE` は列の長さの上限であり、省略時（`-1`）は上限を設けない。
 
 seaweed doubling と unit Monge 積で索引を構築し、wavelet matrix でクエリに答える。
+非減少列と狭義減少列では索引の行を直接作る。狭義の増加部分列を求める場合は、重複を含む非増加列にも適用する。seaweed doubling 中に現れる単調な部分順列の行も直接作る。
 
 ## 時間計算量
 

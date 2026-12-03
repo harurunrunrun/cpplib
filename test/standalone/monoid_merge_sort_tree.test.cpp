@@ -237,6 +237,35 @@ int main(){
         assert(lis.query(0, 5) == 3 && lis.query(1, 4) == 2);
         StaticRangeLIS<int> nondecreasing({3, 1, 2, 2, 4}, true); assert(nondecreasing.query(0, 5) == 4);
     }
+    {
+        const std::vector<int> ascending{-3, -3, 1, 1, 1, 9};
+        StaticRangeLIS<int, 8> strict_ascending(ascending);
+        StaticRangeLIS<int, 8> weak_ascending(ascending, true);
+        assert(strict_ascending.query(0, 6) == 3 && strict_ascending.query(1, 5) == 2);
+        assert(strict_ascending.query(2, 5) == 1 && strict_ascending.query(3, 3) == 0);
+        assert(weak_ascending.query(1, 5) == 4);
+
+        const std::vector<int> descending{9, 1, 1, 1, -3, -3};
+        StaticRangeLIS<int> strict_descending(descending);
+        StaticRangeLIS<int> weak_descending(descending, true);
+        assert(strict_descending.query(0, 6) == 1 && strict_descending.query(1, 4) == 1);
+        assert(weak_descending.query(0, 6) == 3 && weak_descending.query(3, 6) == 2);
+        StaticRangeLIS<int> weak_decreasing({9, 7, 0, -1}, true);
+        assert(weak_decreasing.query(1, 4) == 1);
+
+        struct Comparison{
+            bool less;
+            explicit operator bool() const{ return less; }
+            bool operator!() const = delete;
+        };
+        struct Key{
+            int value;
+            Comparison operator<(const Key& other) const{ return {value < other.value}; }
+        };
+        const std::vector<Key> keys{{-2}, {-2}, {3}, {6}};
+        StaticRangeLIS<Key> proxy_order(keys);
+        assert(proxy_order.query(0, 4) == 3 && proxy_order.query(0, 2) == 1);
+    }
     // Dynamic storage: verify growth and retained values.
     {
         std::vector<int> keys(129); std::vector<long long> weights(129, 1);
