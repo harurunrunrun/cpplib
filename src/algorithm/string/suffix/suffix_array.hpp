@@ -2,9 +2,9 @@
 #define CPPLIB_SRC_ALGORITHM_STRING_SUFFIX_SUFFIX_ARRAY_HPP_INCLUDED
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -161,7 +161,8 @@ inline std::vector<int> build_from_ranks(
     return sa;
 }
 
-inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper);
+template<class Sequence>
+std::vector<int> sa_is(const Sequence& sequence, int upper);
 
 // Uses prefix doubling (cheaper for large alphabets) when a random sequence over
 // the same number of symbols would leave at most n / 64 tied suffixes within a
@@ -236,7 +237,8 @@ inline std::vector<int> build_general(std::vector<int> rank, int classes){
     return sa;
 }
 
-inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper){
+template<class Sequence>
+std::vector<int> sa_is(const Sequence& sequence, int upper){
     const int size = static_cast<int>(sequence.size());
     if(size == 0) return {};
     if(size == 1) return {0};
@@ -264,7 +266,7 @@ inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper){
     }
 
     std::vector<int> suffixes(static_cast<std::size_t>(size), -1);
-    std::vector<bool> is_s(static_cast<std::size_t>(size));
+    std::vector<unsigned char> is_s(static_cast<std::size_t>(size));
     for(int index = size - 2; index >= 0; --index){
         is_s[static_cast<std::size_t>(index)] =
             sequence[static_cast<std::size_t>(index)] ==
@@ -405,13 +407,16 @@ inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper){
                 )]
             )] = reduced_upper;
         }
-        const std::vector<int> reduced_suffixes =
-            sa_is(reduced, reduced_upper);
-        for(int index = 0; index < lms_count; ++index){
-            sorted_lms[static_cast<std::size_t>(index)] =
-                lms[static_cast<std::size_t>(
-                    reduced_suffixes[static_cast<std::size_t>(index)]
-                )];
+        // Distinct LMS names already give the order of their suffixes.
+        if(reduced_upper + 1 < lms_count){
+            const std::vector<int> reduced_suffixes =
+                sa_is(reduced, reduced_upper);
+            for(int index = 0; index < lms_count; ++index){
+                sorted_lms[static_cast<std::size_t>(index)] =
+                    lms[static_cast<std::size_t>(
+                        reduced_suffixes[static_cast<std::size_t>(index)]
+                    )];
+            }
         }
         induce(sorted_lms);
     }
@@ -426,23 +431,14 @@ inline std::vector<int> suffix_array(const std::string& s){
         return {};
     }
 
-    std::array<int, 256> id;
-    id.fill(-1);
-    for(unsigned char c: s){
-        id[c] = 0;
-    }
-    int classes = 0;
-    for(int c = 0; c < 256; c++){
-        if(id[c] == 0){
-            id[c] = classes++;
-        }
+    if(std::all_of(s.begin() + 1, s.end(), [first = s.front()](char c){ return c == first; })){
+        std::vector<int> suffixes(n);
+        std::iota(suffixes.rbegin(), suffixes.rend(), 0);
+        return suffixes;
     }
 
-    std::vector<int> rank(n);
-    for(int i = 0; i < n; i++){
-        rank[i] = id[(unsigned char)s[i]];
-    }
-    return suffix_array_internal::sa_is(rank, classes - 1);
+    const auto* bytes = reinterpret_cast<const unsigned char*>(s.data());
+    return suffix_array_internal::sa_is(std::span(bytes, s.size()), 255);
 }
 
 template<class T>
