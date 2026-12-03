@@ -32,10 +32,11 @@ private:
     };
     struct Node{
         coordinate_type xl = 0, xr = 0, yl = 0, yr = 0;
-        int left = -1, right = -1, parent = -1;
-        int first = 0, last = 0, count = 0;
+        // Child indices for internal nodes, or the half-open point interval for leaves.
+        std::array<int, 2> links{-1, -1};
+        int parent = -1, count = 0;
         T sum{}, multiplier{}, addend{};
-        bool has_action = false;
+        bool has_action = false, leaf = false;
     };
     struct Aggregate{
         T sum{};
@@ -57,8 +58,8 @@ private:
         nodes[v].parent = parent;
         if(r - l <= leaf_capacity){
             auto& node = nodes[v];
-            node.first = l;
-            node.last = r;
+            node.links = {l, r};
+            node.leaf = true;
             node.xl = node.xr = coordinates[ids[l]].first;
             node.yl = node.yr = coordinates[ids[l]].second;
             for(int i = l; i < r; ++i){
@@ -85,8 +86,7 @@ private:
         const int left = build(coordinates, ids, l, mid, !split_by_y, v);
         const int right = build(coordinates, ids, mid, r, !split_by_y, v);
         auto& node = nodes[v];
-        node.left = left;
-        node.right = right;
+        node.links = {left, right};
         node.xl = std::min(nodes[left].xl, nodes[right].xl);
         node.xr = std::max(nodes[left].xr, nodes[right].xr);
         node.yl = std::min(nodes[left].yl, nodes[right].yl);
@@ -96,13 +96,14 @@ private:
 
     void pull(int v){
         auto& node = nodes[v];
-        if(node.left != -1){
-            node.count = nodes[node.left].count + nodes[node.right].count;
-            node.sum = nodes[node.left].sum + nodes[node.right].sum;
+        const auto [left, right] = node.links;
+        if(!node.leaf){
+            node.count = nodes[left].count + nodes[right].count;
+            node.sum = nodes[left].sum + nodes[right].sum;
         }else{
             node.count = 0;
             node.sum = T{};
-            for(int i = node.first; i < node.last; ++i){
+            for(int i = left; i < right; ++i){
                 if(points[i].active){
                     ++node.count;
                     node.sum += points[i].value;
@@ -141,11 +142,12 @@ private:
     void push(int v){
         auto& node = nodes[v];
         if(!node.has_action) return;
-        if(node.left != -1){
-            apply(node.left, node.multiplier, node.addend);
-            apply(node.right, node.multiplier, node.addend);
+        const auto [left, right] = node.links;
+        if(!node.leaf){
+            apply(left, node.multiplier, node.addend);
+            apply(right, node.multiplier, node.addend);
         }else{
-            for(int i = node.first; i < node.last; ++i){
+            for(int i = left; i < right; ++i){
                 auto& point = points[i];
                 if(point.active) point.value = map_point(node.multiplier, node.addend, point.value);
             }
@@ -171,11 +173,12 @@ private:
             return;
         }
         push(v);
-        if(node.left != -1){
-            affine(node.left, l, d, r, u, a, b);
-            affine(node.right, l, d, r, u, a, b);
+        const auto [left, right] = node.links;
+        if(!node.leaf){
+            affine(left, l, d, r, u, a, b);
+            affine(right, l, d, r, u, a, b);
         }else{
-            for(int i = node.first; i < node.last; ++i){
+            for(int i = left; i < right; ++i){
                 auto& point = points[i];
                 if(point.active && inside(point, l, d, r, u)) point.value = map_point(a, b, point.value);
             }
@@ -189,13 +192,14 @@ private:
         if(inside(node, l, d, r, u)) return {node.sum, node.count};
 
         Aggregate result;
-        if(node.left != -1){
-            result = sum(node.left, l, d, r, u);
-            const auto right = sum(node.right, l, d, r, u);
-            result.sum += right.sum;
-            result.count += right.count;
+        const auto [left, right] = node.links;
+        if(!node.leaf){
+            result = sum(left, l, d, r, u);
+            const auto other = sum(right, l, d, r, u);
+            result.sum += other.sum;
+            result.count += other.count;
         }else{
-            for(int i = node.first; i < node.last; ++i){
+            for(int i = left; i < right; ++i){
                 const auto& point = points[i];
                 if(point.active && inside(point, l, d, r, u)){
                     result.sum += point.value;
