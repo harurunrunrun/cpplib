@@ -4,10 +4,62 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
+
+namespace segtree_beats_detail{
+
+template<bool TopDown, class Visit>
+void visit_partial_ancestors(int size, int left, int right, Visit visit){
+    const int left_aligned = std::countr_zero(static_cast<unsigned>(left));
+    const int right_aligned = std::countr_zero(static_cast<unsigned>(right));
+    const int first = std::min(left_aligned, right_aligned) + 1;
+    const int last = std::countr_zero(static_cast<unsigned>(size));
+    for(int level = first; level <= last; ++level){
+        const int height = TopDown ? last - (level - first) : level;
+        const int l = left >> height, r = (right - 1) >> height;
+        if(height > left_aligned) visit(l);
+        if(height > right_aligned && (height <= left_aligned || l != r)) visit(r);
+    }
+}
+
+template<bool Minimum, class Nodes, class Push>
+auto range_extreme(const Nodes& data, int size, int left, int right, Push push){
+    using T = decltype(data[0].min_value);
+    left += size;
+    right += size;
+    visit_partial_ancestors<true>(size, left, right, push);
+
+    T result = Minimum ? std::numeric_limits<T>::max() : std::numeric_limits<T>::lowest();
+    const auto include = [&](int k){
+        if constexpr(Minimum) result = std::min(result, data[k].min_value);
+        else result = std::max(result, data[k].max_value);
+    };
+    for(; left < right; left >>= 1, right >>= 1){
+        if(left & 1) include(left++);
+        if(right & 1) include(--right);
+    }
+    return result;
+}
+
+template<class Apply, class Push, class Pull>
+void range_add(int size, int left, int right, Apply apply, Push push, Pull pull){
+    left += size;
+    right += size;
+    visit_partial_ancestors<true>(size, left, right, push);
+    for(int l = left, r = right; l < r; l >>= 1, r >>= 1){
+        if(l & 1) apply(l++);
+        if(r & 1) apply(--r);
+    }
+    visit_partial_ancestors<false>(size, left, right, pull);
+}
+
+} // namespace segtree_beats_detail
 
 template<class T, int MAX_SIZE = -1>
 struct SegmentTreeBeats{
@@ -456,7 +508,14 @@ public:
         if(l == r){
             return;
         }
-        range_add_impl(l, r, x, 1, 0, sz);
+        if constexpr(std::is_integral_v<T>){
+            segtree_beats_detail::range_add(sz, l, r,
+                [this, &x](int k){ apply_add(k, x); },
+                [this](int k){ push(k); },
+                [this](int k){ update(k); });
+        }else{
+            range_add_impl(l, r, x, 1, 0, sz);
+        }
     }
 
     T range_sum(int l, int r){
@@ -480,7 +539,11 @@ public:
                 "library assertion fault: empty range (range_min)."
             );
         }
-        return range_min_impl(l, r, 1, 0, sz);
+        if constexpr(std::is_integral_v<T>){
+            return segtree_beats_detail::range_extreme<true>(data, sz, l, r, [this](int k){ push(k); });
+        }else{
+            return range_min_impl(l, r, 1, 0, sz);
+        }
     }
 
     T range_max(int l, int r){
@@ -493,7 +556,11 @@ public:
                 "library assertion fault: empty range (range_max)."
             );
         }
-        return range_max_impl(l, r, 1, 0, sz);
+        if constexpr(std::is_integral_v<T>){
+            return segtree_beats_detail::range_extreme<false>(data, sz, l, r, [this](int k){ push(k); });
+        }else{
+            return range_max_impl(l, r, 1, 0, sz);
+        }
     }
 
     void set(int k, const T& x){
@@ -987,7 +1054,14 @@ public:
         if(l == r){
             return;
         }
-        range_add_impl(l, r, x, 1, 0, sz);
+        if constexpr(std::is_integral_v<T>){
+            segtree_beats_detail::range_add(sz, l, r,
+                [this, &x](int k){ apply_add(k, x); },
+                [this](int k){ push(k); },
+                [this](int k){ update(k); });
+        }else{
+            range_add_impl(l, r, x, 1, 0, sz);
+        }
     }
 
     T range_sum(int l, int r){
@@ -1011,7 +1085,11 @@ public:
                 "library assertion fault: empty range (range_min)."
             );
         }
-        return range_min_impl(l, r, 1, 0, sz);
+        if constexpr(std::is_integral_v<T>){
+            return segtree_beats_detail::range_extreme<true>(data, sz, l, r, [this](int k){ push(k); });
+        }else{
+            return range_min_impl(l, r, 1, 0, sz);
+        }
     }
 
     T range_max(int l, int r){
@@ -1024,7 +1102,11 @@ public:
                 "library assertion fault: empty range (range_max)."
             );
         }
-        return range_max_impl(l, r, 1, 0, sz);
+        if constexpr(std::is_integral_v<T>){
+            return segtree_beats_detail::range_extreme<false>(data, sz, l, r, [this](int k){ push(k); });
+        }else{
+            return range_max_impl(l, r, 1, 0, sz);
+        }
     }
 
     void set(int k, const T& x){
