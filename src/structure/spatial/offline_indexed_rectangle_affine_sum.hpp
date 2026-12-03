@@ -101,12 +101,28 @@ private:
         if(n.active && l <= n.x && n.x < r && d <= n.y && n.y < u) n.value = a * n.value + b;
         affine(n.left, l, d, r, u, a, b); affine(n.right, l, d, r, u, a, b); pull(v);
     }
-    T sum(int v, coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u){
-        if(v == -1 || nodes[v].count == 0 || outside(nodes[v], l, d, r, u)) return T{};
-        if(inside(nodes[v], l, d, r, u)) return nodes[v].sum;
-        push(v); auto& n = nodes[v];
-        T answer = n.active && l <= n.x && n.x < r && d <= n.y && n.y < u ? n.value : T{};
-        return answer + sum(n.left, l, d, r, u) + sum(n.right, l, d, r, u);
+    struct Aggregate{
+        T sum{};
+        int count = 0;
+    };
+    Aggregate sum(int v, coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u) const{
+        if(v == -1) return {};
+        const auto& n = nodes[v];
+        if(n.count == 0 || outside(n, l, d, r, u)) return {};
+        if(inside(n, l, d, r, u)) return {n.sum, n.count};
+        auto result = sum(n.left, l, d, r, u);
+        const auto right = sum(n.right, l, d, r, u);
+        result.sum += right.sum;
+        result.count += right.count;
+        // This node's value already includes its pending action. Its children do not.
+        if(n.has_action && result.count != 0){
+            result.sum = n.multiplier * result.sum + n.addend * T(result.count);
+        }
+        if(n.active && l <= n.x && n.x < r && d <= n.y && n.y < u){
+            result.sum += n.value;
+            ++result.count;
+        }
+        return result;
     }
     void check_rectangle(coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u) const{
         if(l > r || d > u) throw std::invalid_argument("indexed rectangle bounds");
@@ -153,7 +169,7 @@ public:
     T rectangle_sum(coordinate_type l, coordinate_type d, coordinate_type r, coordinate_type u){
         check_rectangle(l, d, r, u);
         if(l == r || d == u) return T{};
-        return sum(root, l, d, r, u);
+        return sum(root, l, d, r, u).sum;
     }
 };
 

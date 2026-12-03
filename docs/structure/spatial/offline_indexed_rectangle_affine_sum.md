@@ -13,7 +13,7 @@ documentation_of: ../../../src/structure/spatial/offline_indexed_rectangle_affin
 - `point_set(id, value)`: 点 `id` を有効化するか、既に有効なら現在値を `value` に置き換える。
 - `point_erase(id)`: 点 `id` を無効化する。以前有効だった場合に `true` を返す。再び `point_set` すると有効化される。
 - `rectangle_affine(l, d, r, u, a, b)`: 半開長方形 `[l, r) × [d, u)` 内の現在有効な点の値 `value` を `a * value + b` に置き換える。
-- `rectangle_sum(l, d, r, u)`: 半開長方形 `[l, r) × [d, u)` 内の現在有効な点の値の総和を返す。遅延作用を伝播するため非 `const` である。
+- `rectangle_sum(l, d, r, u)` は半開長方形 `[l, r) × [d, u)` 内の現在有効な点の値の総和を返す。
 - `size()`: 登録した点数を返す。
 
 ## 時間計算量
@@ -21,7 +21,7 @@ documentation_of: ../../../src/structure/spatial/offline_indexed_rectangle_affin
 登録点数を $N$ とする。構築は `nth_element` の平均線形性のもとで $O(N\log N)$、
 点の更新は $O(\log N)$、長方形への作用・和の取得は $O(\sqrt N)$ である。空間計算量は $O(N)$ である。
 
-kd 木の各部分木を前順で連続配置し、登録順の点 ID から対応するノードを引く。点更新では根までの経路を固定長の配列に置く。
+kd 木の各部分木を前順で連続配置し、登録順の点 ID から対応するノードを引く。点更新では根までの経路を固定長の配列に置く。和の取得時は、対象に含まれる有効な点の個数と総和を使って、保留中の作用を部分木ごとに反映する。
 
 ## 注意点
 
