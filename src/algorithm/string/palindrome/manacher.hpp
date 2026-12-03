@@ -6,40 +6,41 @@
 #include <utility>
 #include <vector>
 
-inline std::vector<int> manacher_odd(const std::string& s){
-    const int n = (int)s.size();
-    std::vector<int> d(n);
-    int l = 0, r = -1;
-    for(int i = 0; i < n; i++){
-        int k = i > r ? 1 : std::min(d[l + r - i], r - i + 1);
-        while(0 <= i - k && i + k < n && s[i - k] == s[i + k]){
-            k++;
+namespace manacher_internal{
+
+template<bool Even, class RadiusAt>
+void fill_radii(const std::string& text, RadiusAt radius_at){
+    constexpr int shift = Even ? 1 : 0;
+    const int size = static_cast<int>(text.size());
+    int left = 0, right = -1;
+    // The gap before the first character has radius zero and needs no lookup.
+    for(int center = shift; center < size; ++center){
+        int radius = center > right ? 1 - shift
+            : std::min(radius_at(left + (right - center) + shift), right - center + 1);
+        const int limit = std::min(center + 1 - shift, size - center);
+        while(radius < limit && text[center - radius - shift] == text[center + radius]){
+            ++radius;
         }
-        d[i] = k;
-        if(r < i + k - 1){
-            l = i - k + 1;
-            r = i + k - 1;
+        radius_at(center) = radius;
+        if(right < center + radius - 1){
+            left = center - radius + 1 - shift;
+            right = center + radius - 1;
         }
     }
-    return d;
+}
+
+} // namespace manacher_internal
+
+inline std::vector<int> manacher_odd(const std::string& s){
+    std::vector<int> radii(static_cast<int>(s.size()));
+    manacher_internal::fill_radii<false>(s, [&](int center) -> int& { return radii[center]; });
+    return radii;
 }
 
 inline std::vector<int> manacher_even(const std::string& s){
-    const int n = (int)s.size();
-    std::vector<int> d(n);
-    int l = 0, r = -1;
-    for(int i = 0; i < n; i++){
-        int k = i > r ? 0 : std::min(d[l + r - i + 1], r - i + 1);
-        while(0 <= i - k - 1 && i + k < n && s[i - k - 1] == s[i + k]){
-            k++;
-        }
-        d[i] = k;
-        if(r < i + k - 1){
-            l = i - k;
-            r = i + k - 1;
-        }
-    }
-    return d;
+    std::vector<int> radii(static_cast<int>(s.size()));
+    manacher_internal::fill_radii<true>(s, [&](int center) -> int& { return radii[center]; });
+    return radii;
 }
 
 inline std::pair<int, int> longest_palindrome(const std::string& s){
