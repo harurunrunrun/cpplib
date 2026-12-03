@@ -61,11 +61,15 @@ Bivariate<MOD> negative_variable(Bivariate<MOD> value){
 }
 
 template<int MOD>
+using ProjectionSpectra = std::array<std::vector<montgomery_ntt_internal::Residue<MOD>>, 2>;
+
+template<int MOD>
 Bivariate<MOD> project_products(
     const Bivariate<MOD>& denominator,
     std::size_t columns,
     Bivariate<MOD>* numerator = nullptr,
-    bool odd = false
+    bool odd = false,
+    ProjectionSpectra<MOD>* retained = nullptr
 ){
     const std::size_t rows = (denominator.rows + 1) / 2;
     const std::size_t stride = 2 * denominator.columns - 1;
@@ -134,16 +138,21 @@ Bivariate<MOD> project_products(
     }
 
     // Q(x,y)Q(-x,y) の偶数行は Q_even(t,y)^2 - t Q_odd(t,y)^2。
+    std::vector<Residue> projected;
+    if(retained) projected.resize(length);
+    auto& output = retained ? projected : q_even;
     Residue phase(1);
     for(std::size_t i = 0; i < length; ++i){
-        q_even[i] = q_even[i] * q_even[i] - phase * q_odd[i] * q_odd[i];
+        output[i] = q_even[i] * q_even[i] - phase * q_odd[i] * q_odd[i];
         phase *= row_shift;
     }
-    return extract(q_even);
+    if(retained) *retained = {std::move(q_even), std::move(q_odd)};
+    return extract(output);
 }
 
 template<int MOD>
-Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivariate<MOD>& child){
+Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivariate<MOD>& child,
+    const ProjectionSpectra<MOD>& retained){
     using Residue = montgomery_ntt_internal::Residue<MOD>;
     const std::size_t rows = denominator.rows, width = denominator.columns, stride = child.columns;
     const std::size_t size = std::bit_ceil(rows * stride);
@@ -157,18 +166,26 @@ Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivar
     for(std::size_t parity = 0; parity < 2; ++parity){
         const std::size_t kernel_parity = selected_parity ^ parity;
         const std::size_t row_carry = parity & kernel_parity;
-        std::fill(kernel.begin(), kernel.end(), Residue{});
-        // Only the parity selected in the forward projection contributes.
-        // Reversing the kernel modulo size computes correlation in a cyclic convolution.
-        for(std::size_t i = kernel_parity; i < rows; i += 2){
-            for(std::size_t j = 0; j < width; ++j){
-                const auto coefficient = kernel_parity ? -denominator(i, j) : denominator(i, j);
-                const auto index = i / 2 * stride + j;
-                kernel[(size - index) & (size - 1)] = Residue(coefficient.val());
+        if(!retained[kernel_parity].empty()){
+            const auto& spectrum = retained[kernel_parity];
+            // Cyclic reversal in coefficient order reverses the spectrum as well.
+            for(std::size_t i = 0; i < size; ++i){
+                const Residue product = values[i] * spectrum[(size - i) & (size - 1)];
+                kernel[i] = kernel_parity ? Residue{} - product : product;
             }
+        }else{
+            std::fill(kernel.begin(), kernel.end(), Residue{});
+            // Reverse the selected parity kernel to compute cyclic correlation.
+            for(std::size_t i = kernel_parity; i < rows; i += 2){
+                for(std::size_t j = 0; j < width; ++j){
+                    const auto coefficient = kernel_parity ? -denominator(i, j) : denominator(i, j);
+                    const auto index = i / 2 * stride + j;
+                    kernel[(size - index) & (size - 1)] = Residue(coefficient.val());
+                }
+            }
+            montgomery_ntt_internal::transform<MOD>(kernel);
+            for(std::size_t i = 0; i < size; ++i) kernel[i] *= values[i];
         }
-        montgomery_ntt_internal::transform<MOD>(kernel);
-        for(std::size_t i = 0; i < size; ++i) kernel[i] *= values[i];
         montgomery_ntt_internal::transform<MOD>(kernel, true);
         for(std::size_t i = parity; i < rows; i += 2){
             for(std::size_t j = 0; j < width; ++j){
@@ -180,7 +197,8 @@ Bivariate<MOD> transpose_products(const Bivariate<MOD>& denominator, const Bivar
 }
 
 template<int MOD>
-Bivariate<MOD> transpose_projection(Bivariate<MOD> denominator,const Polynomial<MOD>& outer){
+Bivariate<MOD> transpose_projection(Bivariate<MOD> denominator, const Polynomial<MOD>& outer,
+    std::size_t budget = std::size_t{1} << 24){
     const std::size_t degree=denominator.rows-1;
     const std::size_t width=denominator.columns;
     if(degree==0){
@@ -189,9 +207,14 @@ Bivariate<MOD> transpose_projection(Bivariate<MOD> denominator,const Polynomial<
         return result;
     }
     const std::size_t stride=2*width-1;
-    auto compressed=project_products(denominator,stride);
-    auto child=transpose_projection<MOD>(std::move(compressed),outer);
-    return transpose_products(denominator,child);
+    // Bound the number of spectra retained across recursive levels.
+    const bool cache = denominator.rows <= budget / stride &&
+        std::bit_ceil(denominator.rows * stride) <= budget / 2;
+    ProjectionSpectra<MOD> spectra;
+    auto compressed = project_products<MOD>(denominator, stride, nullptr, false, cache ? &spectra : nullptr);
+    if(!spectra[0].empty()) std::vector<Modint<MOD>>().swap(denominator.coefficients);
+    auto child = transpose_projection<MOD>(std::move(compressed), outer, budget - 2 * spectra[0].size());
+    return transpose_products(denominator, child, spectra);
 }
 
 } // namespace polynomial_composition_fast_internal
