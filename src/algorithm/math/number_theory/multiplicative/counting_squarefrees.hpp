@@ -49,42 +49,45 @@ inline std::uint64_t integer_square_root(std::uint64_t value){
 }
 
 struct MobiusPrefix{
-    std::vector<std::int8_t> mobius;
+    std::vector<std::int8_t> odd_mobius;
     std::vector<std::int32_t> mertens;
 
     explicit MobiusPrefix(std::size_t limit):
-        mobius(limit + 1, 1),
+        odd_mobius((limit + 1) / 2, 1),
         mertens(limit + 1)
     {
-        mobius[0] = 0;
-        std::vector<bool> composite(limit + 1, false);
-        for(std::size_t prime = 2; prime <= limit; ++prime){
-            if(composite[prime]) continue;
-            if(prime <= limit / prime){
+        std::vector<bool> composite(odd_mobius.size(), false);
+        for(std::size_t prime = 3; prime <= limit; prime += 2){
+            if(composite[prime / 2]) continue;
+            const bool has_square = prime <= limit / prime;
+            if(has_square){
                 for(std::size_t multiple = prime * prime;
                     multiple <= limit;
-                    multiple += prime){
-                    composite[multiple] = true;
+                    multiple += 2 * prime){
+                    composite[multiple / 2] = true;
                 }
             }
             for(std::size_t multiple = prime;
                 multiple <= limit;
-                multiple += prime){
-                mobius[multiple] = static_cast<std::int8_t>(-mobius[multiple]);
+                multiple += 2 * prime){
+                auto& sign = odd_mobius[multiple / 2];
+                sign = static_cast<std::int8_t>(-sign);
             }
-            if(prime <= limit / prime){
+            if(has_square){
                 const std::size_t square = prime * prime;
                 for(std::size_t multiple = square;
                     multiple <= limit;
-                    multiple += square){
-                    mobius[multiple] = 0;
+                    multiple += 2 * square){
+                    odd_mobius[multiple / 2] = 0;
                 }
             }
         }
 
         std::int32_t sum = 0;
+        // For odd d, mu(2d) = -mu(d), and every multiple of four has mu = 0.
         for(std::size_t value = 1; value <= limit; ++value){
-            sum += mobius[value];
+            if(value & 1U) sum += odd_mobius[value / 2];
+            else if(value & 2U) sum -= odd_mobius[value / 4];
             mertens[value] = sum;
         }
     }
@@ -106,10 +109,12 @@ inline std::uint64_t count_squarefree_numbers(std::uint64_t n){
     MobiusPrefix prefix(static_cast<std::size_t>(sieve_limit));
 
     std::int64_t small_part = 0;
-    for(std::uint64_t divisor = 1; divisor <= sieve_limit; ++divisor){
-        const std::uint64_t square = divisor * divisor;
-        small_part += static_cast<std::int64_t>(prefix.mobius[divisor]) *
-            static_cast<std::int64_t>(n / square);
+    for(std::uint64_t divisor = 1; divisor <= sieve_limit; divisor += 2){
+        const auto sign = prefix.odd_mobius[divisor / 2];
+        if(sign == 0) continue;
+        const std::uint64_t quotient = n / (divisor * divisor);
+        const std::uint64_t twice_quotient = divisor <= sieve_limit / 2 ? quotient / 4 : 0;
+        small_part += sign * static_cast<std::int64_t>(quotient - twice_quotient);
     }
 
     std::vector<std::int64_t> large_mertens(
@@ -117,24 +122,27 @@ inline std::uint64_t count_squarefree_numbers(std::uint64_t n){
     );
     std::int64_t large_mertens_sum = 0;
     for(std::uint64_t index = split_count; index-- > 1;){
-        const std::uint64_t value = integer_square_root(n / index);
+        const auto value = static_cast<std::uint32_t>(integer_square_root(n / index));
+        const auto root = static_cast<std::uint32_t>(integer_square_root(value));
         std::int64_t mertens_value = 1;
-        for(std::uint64_t left = 2; left <= value;){
-            const std::uint64_t quotient = value / left;
-            const std::uint64_t right = value / quotient;
-            std::int64_t quotient_mertens;
+        for(std::uint32_t left = 2; left <= root; ++left){
+            const std::uint32_t quotient = value / left;
             if(quotient <= sieve_limit){
-                quotient_mertens = prefix.mertens[quotient];
+                mertens_value -= prefix.mertens[quotient];
             }else{
                 const std::uint64_t mapped_index = index * left * left;
                 if(mapped_index >= split_count)[[unlikely]]{
                     throw std::logic_error("invalid squarefree Mertens mapping");
                 }
-                quotient_mertens = large_mertens[mapped_index];
+                mertens_value -= large_mertens[mapped_index];
             }
-            mertens_value -= static_cast<std::int64_t>(right - left + 1) *
-                quotient_mertens;
-            left = right + 1;
+        }
+        // Larger divisors share quotients, all of which are within the sieve.
+        std::uint32_t previous = root;
+        for(std::uint32_t quotient = value / (root + 1); quotient != 0; --quotient){
+            const std::uint32_t right = value / quotient;
+            mertens_value -= static_cast<std::int64_t>(right - previous) * prefix.mertens[quotient];
+            previous = right;
         }
         large_mertens[index] = mertens_value;
         large_mertens_sum += mertens_value;
