@@ -13,8 +13,8 @@ int maximum_consecutive_repetitions(const std::string& text)
 
 2 種類の辞書順について各位置から始まる最長の Lyndon 語を調べ、run の根になりうる
 $O(N)$ 個の候補だけを列挙する。候補の左右への延長量は接尾辞配列と LCP 配列で
-求める。LCP の区間最小値は Cartesian tree の Euler tour と $\pm1$ RMQ で処理するため、
-前処理と全候補の検査を合わせても線形時間となる。
+求める。LCP の区間最小値は、幅が $O(\log N)$ のブロック内では単調スタックを表すビットマスクで、
+ブロック間ではブロックごとの最小値を格納した Sparse Table で処理する。
 
 ## 引数・戻り値
 
@@ -34,5 +34,4 @@ $N=\lvert \mathrm{text}\rvert$ とする。
 
 - `char` の符号に依存せず、0 から 255 までのバイト値を扱える。
 - 返すのは繰り返し回数だけで、ブロックの文字列や開始位置は返さない。
-- `text.size() > (INT_MAX + 3) / 2` の場合は、内部の Euler tour を
-  `int` で添字付けできないため `std::length_error` を送出する。
+- 文字列長が `(INT_MAX + 3) / 2` を超える場合は `std::length_error` を送出する。
