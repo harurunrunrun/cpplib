@@ -3,7 +3,7 @@ title: Integer Set (整数集合) [predecessor_problem]
 documentation_of: ../../../../src/structure/ordered_set/set/integer_set.hpp
 ---
 
-$[0, \texttt{MAX_SIZE})$ の整数を管理する集合である。各ノードを 16 分岐にした多分木で、ノード内に要素数の累積和を保持する。ノードは必要な部分だけ動的に作る。
+$[0, \texttt{MAX_SIZE})$ の整数を管理する集合である。16 分岐の多分木で、内部ノードは子ごとの要素数の累積和を保持する。葉はビットマスクを持ち、区間内の要素数をビットの個数から求める。ノードは必要な部分だけ動的に作る。
 
 ```cpp
 template<class L, L MAX_SIZE = static_cast<L>(std::numeric_limits<int>::max())>

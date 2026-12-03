@@ -40,29 +40,44 @@ struct Int_Set{
         static_assert(1 << shift_num == node_size);
 
         struct Node{
-            std::array<std::unique_ptr<Node>, node_size> nodes{};
             unsigned short exist = 0;
             unsigned short full = 0;
+            virtual ~Node() = default;
+        };
+
+        struct Branch final: Node{
+            std::array<std::unique_ptr<Node>, node_size> nodes{};
             std::array<int, node_size> sum{};
             std::array<int, node_size> lazy{};
             bool is_lazy = false;
-            Node() = default;
         };
 
         std::unique_ptr<Node> root;
 
-        void internal_copy(Node* mine, const Node* other){
-            mine->exist = other->exist;
-            mine->full = other->full;
-            mine->sum = other->sum;
-            mine->lazy = other->lazy;
-            mine->is_lazy = other->is_lazy;
-            for(unsigned short i = 0; i < node_size; i++){
-                if(other->nodes[i]){
-                    mine->nodes[i] = std::make_unique<Node>();
-                    internal_copy(mine->nodes[i].get(), other->nodes[i].get());
+        static std::unique_ptr<Node> make_node(L length){
+            if(length <= node_size) return std::make_unique<Node>();
+            return std::make_unique<Branch>();
+        }
+
+        static std::unique_ptr<Node> copy_node(const Node* original, L length){
+            auto copy = make_node(length);
+            if(!original) return copy;
+            copy->exist = original->exist;
+            copy->full = original->full;
+            if(length > node_size){
+                const auto* source = static_cast<const Branch*>(original);
+                auto* destination = static_cast<Branch*>(copy.get());
+                destination->sum = source->sum;
+                destination->lazy = source->lazy;
+                destination->is_lazy = source->is_lazy;
+                for(L i = 0; i < node_size; ++i){
+                    if(source->nodes[i]){
+                        const L width = child_r(0, length, i) - child_l(0, length, i);
+                        destination->nodes[i] = copy_node(source->nodes[i].get(), width);
+                    }
                 }
             }
+            return copy;
         }
 
         static inline unsigned short full_mask(int n){
@@ -104,31 +119,27 @@ struct Int_Set{
                 if(mask == 0) return nullptr;
                 auto node = std::make_unique<Node>();
                 node->exist = node->full = mask;
-                int prefix = 0;
-                for(int i = 0; i < node_size; ++i){
-                    prefix += (mask >> i) & 1;
-                    node->sum[i] = prefix;
-                }
                 return node;
             }
 
-            std::unique_ptr<Node> node;
+            std::unique_ptr<Branch> branch;
             int prefix = 0;
             for(L child = 0; child < node_size; ++child){
                 const L left = child_l(l, r, child);
                 const L right = child_r(l, r, child);
                 if(auto subtree = build_bits(bits, left, right)){
-                    if(!node) node = std::make_unique<Node>();
-                    const int count = subtree->sum.back();
+                    if(!branch) branch = std::make_unique<Branch>();
+                    const int count = right - left <= node_size ? std::popcount(subtree->exist)
+                        : static_cast<const Branch*>(subtree.get())->sum.back();
                     prefix += count;
                     const auto mask = static_cast<unsigned short>(1u << child);
-                    node->exist |= mask;
-                    if(static_cast<L>(count) == right - left) node->full |= mask;
-                    node->nodes[child] = std::move(subtree);
+                    branch->exist |= mask;
+                    if(static_cast<L>(count) == right - left) branch->full |= mask;
+                    branch->nodes[child] = std::move(subtree);
                 }
-                if(node) node->sum[child] = prefix;
+                if(branch) branch->sum[child] = prefix;
             }
-            return node;
+            return branch;
         }
 
         static inline void apply_diff_scalar(std::array<int, 16>& a, std::array<int, 16>& diff){
@@ -286,34 +297,38 @@ struct Int_Set{
             func(a, diff);
         }
 
+        static void apply_pending(Branch* branch){
+            if(branch->is_lazy){
+                apply_diff(branch->sum, branch->lazy);
+                branch->is_lazy = false;
+            }
+        }
+
         bool internal_insert(Node* node, L l, L r, const L& x){
             if(r - l <= node_size){
                 bool res=!((node->exist >> (x - l)) & 1);
-                if(res){
-                    node->is_lazy = true;
-                    node->lazy[x - l]++;
-                }
                 node->exist = static_cast<unsigned short>(node->exist | (1u << (x - l)));
                 node->full = static_cast<unsigned short>(node->full | (1u << (x - l)));
                 return res;
             }
+            auto* branch = static_cast<Branch*>(node);
             L child = child_index(l, r, x);
             if((node->full >> child) & 1){
                 return false;
             }
-            if(!node->nodes[child]){
-                node->nodes[child] = std::make_unique<Node>();
-            }
             L nl = child_l(l, r, child);
             L nr = child_r(l, r, child);
-            bool flag = internal_insert(node->nodes[child].get(), nl, nr, x);
+            if(!branch->nodes[child]){
+                branch->nodes[child] = make_node(nr - nl);
+            }
+            bool flag = internal_insert(branch->nodes[child].get(), nl, nr, x);
             node->exist = static_cast<unsigned short>(node->exist | (1u << child));
-            if(node->nodes[child]->full == full_mask(static_cast<int>(std::min<L>((L)node_size, nr - nl)))){
+            if(branch->nodes[child]->full == full_mask(static_cast<int>(std::min<L>((L)node_size, nr - nl)))){
                 node->full = static_cast<unsigned short>(node->full | (1u << child));
             }
             if(flag){
-                node->is_lazy = true;
-                node->lazy[child]++;
+                branch->is_lazy = true;
+                branch->lazy[child]++;
             }
             return flag;
         }
@@ -321,10 +336,6 @@ struct Int_Set{
         bool internal_erase(Node* node, L l, L r, const L& x){
             if(r - l <= node_size){
                 bool res = (node->exist >> (x - l)) & 1;
-                if(res){
-                    node->is_lazy = true;
-                    node->lazy[x - l]--;
-                }
                 node->exist = static_cast<unsigned short>(
                     node->exist & ~(1u << (x - l))
                 );
@@ -333,8 +344,9 @@ struct Int_Set{
                 );
                 return res;
             }
+            auto* branch = static_cast<Branch*>(node);
             L child = child_index(l, r, x);
-            if(!node->nodes[child]){
+            if(!branch->nodes[child]){
                 return false;
             }
             if(!((node->exist >> child) & 1)){
@@ -342,8 +354,8 @@ struct Int_Set{
             }
             L nl = child_l(l, r, child);
             L nr = child_r(l, r, child);
-            bool flag = internal_erase(node->nodes[child].get(), nl, nr, x);
-            if(node->nodes[child]->exist == 0){
+            bool flag = internal_erase(branch->nodes[child].get(), nl, nr, x);
+            if(branch->nodes[child]->exist == 0){
                 node->exist = static_cast<unsigned short>(
                     node->exist & ~(1u << child)
                 );
@@ -352,8 +364,8 @@ struct Int_Set{
                 node->full & ~(1u << child)
             );
             if(flag){
-                node->is_lazy = true;
-                node->lazy[child]--;
+                branch->is_lazy = true;
+                branch->lazy[child]--;
             }
             return flag;
         }
@@ -362,8 +374,9 @@ struct Int_Set{
             if(r - l <= node_size){
                 return (node->exist >> (x - l)) & 1;
             }
+            const auto* branch = static_cast<const Branch*>(node);
             L child = child_index(l, r, x);
-            if(!node->nodes[child]){
+            if(!branch->nodes[child]){
                 return false;
             }
             if(!((node->exist >> child) & 1)){
@@ -374,35 +387,23 @@ struct Int_Set{
             }
             L nl = child_l(l, r, child);
             L nr = child_r(l, r, child);
-            return internal_contain(node->nodes[child].get(), nl, nr, x);
+            return internal_contain(branch->nodes[child].get(), nl, nr, x);
         }
 
         L internal_range_sum(Node* node, L l, L r, const L& ql, const L& qr){
             if(!node || r <= ql || qr <= l){
                 return (L)0;
             }
-            if(node->is_lazy){
-                apply_diff(node->sum, node->lazy);
-                node->is_lazy = false;
-            }
-            if(ql <= l && r <= qr){
-                if(r - l <= node_size){
-                    return node->sum[r - l - 1];
-                }else{
-                    return node->sum[node_size - 1];
-                }
-            }
             if(r - l <= node_size){
-                L res;
-                if(qr <= r){
-                    res = node->sum[qr - 1 - l];
-                }else{
-                    res = node->sum[r - 1 - l];
-                }
-                if(ql > l){
-                    res -= node->sum[ql - l - 1];
-                }
-                return res;
+                const int first = static_cast<int>(std::max(ql, l) - l);
+                const int last = static_cast<int>(std::min(qr, r) - l);
+                const auto mask = static_cast<unsigned short>(full_mask(last) ^ full_mask(first));
+                return static_cast<L>(std::popcount(static_cast<unsigned short>(node->exist & mask)));
+            }
+            auto* branch = static_cast<Branch*>(node);
+            apply_pending(branch);
+            if(ql <= l && r <= qr){
+                return branch->sum.back();
             }
             L child_left = node_size;
             L child_right = node_size;
@@ -414,44 +415,44 @@ struct Int_Set{
             }
             if(child_left < node_size && child_right < node_size){
                 if(child_left == child_right){
-                    if(node->nodes[child_left]){
+                    if(branch->nodes[child_left]){
                         L nl = child_l(l, r, child_left);
                         L nr = child_r(l, r, child_left);
-                        return internal_range_sum(node->nodes[child_left].get(), nl, nr, ql, qr);
+                        return internal_range_sum(branch->nodes[child_left].get(), nl, nr, ql, qr);
                     }else{
                         return (L)0;
                     }
                 }else{
-                    L res = node->sum[child_right - 1] - node->sum[child_left];
-                    if(node->nodes[child_left]){
+                    L res = branch->sum[child_right - 1] - branch->sum[child_left];
+                    if(branch->nodes[child_left]){
                         L nl = child_l(l, r, child_left);
                         L nr = child_r(l, r, child_left);
-                        res += internal_range_sum(node->nodes[child_left].get(), nl, nr, ql, qr);
+                        res += internal_range_sum(branch->nodes[child_left].get(), nl, nr, ql, qr);
                     }
-                    if(node->nodes[child_right]){
+                    if(branch->nodes[child_right]){
                         L nl = child_l(l, r, child_right);
                         L nr = child_r(l, r, child_right);
-                        res += internal_range_sum(node->nodes[child_right].get(), nl, nr, ql, qr);
+                        res += internal_range_sum(branch->nodes[child_right].get(), nl, nr, ql, qr);
                     }
                     return res;
                 }
             }else if(child_left < node_size){
-                L res = node->sum[node_size - 1] - node->sum[child_left];
-                if(node->nodes[child_left]){
+                L res = branch->sum[node_size - 1] - branch->sum[child_left];
+                if(branch->nodes[child_left]){
                     L nl = child_l(l, r, child_left);
                     L nr = child_r(l, r, child_left);
-                    res += internal_range_sum(node->nodes[child_left].get(), nl, nr, ql, qr);
+                    res += internal_range_sum(branch->nodes[child_left].get(), nl, nr, ql, qr);
                 }
                 return res;
             }else if(child_right < node_size){
                 L res = 0;
                 if(child_right > 0){
-                    res = node->sum[child_right - 1];
+                    res = branch->sum[child_right - 1];
                 }
-                if(node->nodes[child_right]){
+                if(branch->nodes[child_right]){
                     L nl = child_l(l, r, child_right);
                     L nr = child_r(l, r, child_right);
-                    res += internal_range_sum(node->nodes[child_right].get(), nl, nr, ql, qr);
+                    res += internal_range_sum(branch->nodes[child_right].get(), nl, nr, ql, qr);
                 }
                 return res;
             }else{
@@ -475,14 +476,15 @@ struct Int_Set{
                     }
                 }
             }
+            const auto* branch = static_cast<const Branch*>(node);
             if(x <= l){
                 L child = std::countr_zero(node->exist);
                 L nl = child_l(l, r, child);
                 L nr = child_r(l, r, child);
-                return internal_least(node->nodes[child].get(), nl, nr, x);
+                return internal_least(branch->nodes[child].get(), nl, nr, x);
             }else{
                 L child_x = child_index(l, r, x);
-                if(!node->nodes[child_x] || node->nodes[child_x]->exist == 0){
+                if(!branch->nodes[child_x] || branch->nodes[child_x]->exist == 0){
                     unsigned short tmp = static_cast<unsigned short>(node->exist & (~0u << child_x));
                     if(tmp == 0){
                         return std::nullopt;
@@ -490,11 +492,11 @@ struct Int_Set{
                     L child = std::countr_zero(tmp);
                     L nl = child_l(l, r, child);
                     L nr = child_r(l, r, child);
-                    return internal_least(node->nodes[child].get(), nl, nr, x);
+                    return internal_least(branch->nodes[child].get(), nl, nr, x);
                 }else{
                     L nl_x = child_l(l, r, child_x);
                     L nr_x = child_r(l, r, child_x);
-                    auto res = internal_least(node->nodes[child_x].get(), nl_x, nr_x, x);
+                    auto res = internal_least(branch->nodes[child_x].get(), nl_x, nr_x, x);
                     if(res.has_value()){
                         return *res;
                     }else{
@@ -505,7 +507,7 @@ struct Int_Set{
                             L child = std::countr_zero(tmp);
                             L nl = child_l(l, r, child);
                             L nr = child_r(l, r, child);
-                            return internal_least(node->nodes[child].get(), nl, nr, x);
+                            return internal_least(branch->nodes[child].get(), nl, nr, x);
                         }
                     }
                 }
@@ -528,14 +530,15 @@ struct Int_Set{
                     }
                 }
             }
+            const auto* branch = static_cast<const Branch*>(node);
             if(r - 1 <= x){
                 L child = std::bit_width(node->exist) - 1;
                 L nl = child_l(l, r, child);
                 L nr = child_r(l, r, child);
-                return internal_most(node->nodes[child].get(), nl, nr, x);
+                return internal_most(branch->nodes[child].get(), nl, nr, x);
             }else{
                 L child_x = child_index(l, r, x);
-                if(!node->nodes[child_x] || node->nodes[child_x]->exist == 0){
+                if(!branch->nodes[child_x] || branch->nodes[child_x]->exist == 0){
                     unsigned short mask = static_cast<unsigned short>(node->exist & ((1u << child_x) - 1));
                     if(mask == 0){
                         return std::nullopt;
@@ -543,11 +546,11 @@ struct Int_Set{
                     L child = std::bit_width(mask) - 1;
                     L nl = child_l(l, r, child);
                     L nr = child_r(l, r, child);
-                    return internal_most(node->nodes[child].get(), nl, nr, x);
+                    return internal_most(branch->nodes[child].get(), nl, nr, x);
                 }else{
                     L nl_x = child_l(l, r, child_x);
                     L nr_x = child_r(l, r, child_x);
-                    auto res = internal_most(node->nodes[child_x].get(), nl_x, nr_x, x);
+                    auto res = internal_most(branch->nodes[child_x].get(), nl_x, nr_x, x);
                     if(res.has_value()){
                         return *res;
                     }else{
@@ -558,7 +561,7 @@ struct Int_Set{
                             L child = std::bit_width(mask) - 1;
                             L nl = child_l(l, r, child);
                             L nr = child_r(l, r, child);
-                            return internal_most(node->nodes[child].get(), nl, nr, x);
+                            return internal_most(branch->nodes[child].get(), nl, nr, x);
                         }
                     }
                 }
@@ -577,21 +580,22 @@ struct Int_Set{
                     bit &= bit - 1;
                 }
             }else{
+                const auto* branch = static_cast<const Branch*>(node);
                 unsigned short bit = node->exist;
                 while(bit > 0){
                     unsigned short pos = static_cast<unsigned short>(std::countr_zero(bit));
                     L nl = child_l(l, r, pos);
                     L nr = child_r(l, r, pos);
-                    internal_list(node->nodes[pos].get(), nl, nr, res);
+                    internal_list(branch->nodes[pos].get(), nl, nr, res);
                     bit &= bit - 1;
                 }
             }
         }
 
-        inline L child_count(Node* node, int child){
-            L res = (L)node->sum[child];
+        inline L child_count(const Branch* branch, int child){
+            L res = (L)branch->sum[child];
             if(child > 0){
-                res -= (L)node->sum[child - 1];
+                res -= (L)branch->sum[child - 1];
             }
             return res;
         }
@@ -600,11 +604,6 @@ struct Int_Set{
         std::optional<L> internal_kth_ge(Node* node, L l, L r, const L& x, L k){
             if(!node || node->exist == 0 || r <= x){
                 return std::nullopt;
-            }
-
-            if(node->is_lazy){
-                apply_diff(node->sum, node->lazy);
-                node->is_lazy = false;
             }
 
             if(r - l <= node_size){
@@ -626,18 +625,20 @@ struct Int_Set{
                 return l + (L)std::countr_zero(bit);
             }
 
+            auto* branch = static_cast<Branch*>(node);
+            apply_pending(branch);
             if(x <= l){
-                L total = (L)node->sum[node_size - 1];
+                L total = (L)branch->sum[node_size - 1];
                 if(k >= total){
                     return std::nullopt;
                 }
 
                 for(int child = 0; child < node_size; child++){
-                    L cnt = child_count(node, child);
+                    L cnt = child_count(branch, child);
                     if(k < cnt){
                         L nl = child_l(l, r, child);
                         L nr = child_r(l, r, child);
-                        return internal_kth_ge(node->nodes[child].get(), nl, nr, nl, k);
+                        return internal_kth_ge(branch->nodes[child].get(), nl, nr, nl, k);
                     }
                     k -= cnt;
                 }
@@ -647,25 +648,25 @@ struct Int_Set{
 
             L child_x = child_index(l, r, x);
 
-            if(node->nodes[child_x]){
+            if(branch->nodes[child_x]){
                 L nl = child_l(l, r, child_x);
                 L nr = child_r(l, r, child_x);
 
-                L cnt = internal_range_sum(node->nodes[child_x].get(), nl, nr, x, nr);
+                L cnt = internal_range_sum(branch->nodes[child_x].get(), nl, nr, x, nr);
 
                 if(k < cnt){
-                    return internal_kth_ge(node->nodes[child_x].get(), nl, nr, x, k);
+                    return internal_kth_ge(branch->nodes[child_x].get(), nl, nr, x, k);
                 }
 
                 k -= cnt;
             }
 
             for(int child = (int)child_x + 1; child < node_size; child++){
-                L cnt = child_count(node, child);
+                L cnt = child_count(branch, child);
                 if(k < cnt){
                     L nl = child_l(l, r, child);
                     L nr = child_r(l, r, child);
-                    return internal_kth_ge(node->nodes[child].get(), nl, nr, nl, k);
+                    return internal_kth_ge(branch->nodes[child].get(), nl, nr, nl, k);
                 }
                 k -= cnt;
             }
@@ -677,11 +678,6 @@ struct Int_Set{
         std::optional<L> internal_kth_le(Node* node, L l, L r, const L& x, L k){
             if(!node || node->exist == 0 || x < l){
                 return std::nullopt;
-            }
-
-            if(node->is_lazy){
-                apply_diff(node->sum, node->lazy);
-                node->is_lazy = false;
             }
 
             if(r - l <= node_size){
@@ -704,18 +700,20 @@ struct Int_Set{
                 return l + (L)(std::bit_width(bit) - 1);
             }
 
+            auto* branch = static_cast<Branch*>(node);
+            apply_pending(branch);
             if(r - 1 <= x){
-                L total = (L)node->sum[node_size - 1];
+                L total = (L)branch->sum[node_size - 1];
                 if(k >= total){
                     return std::nullopt;
                 }
 
                 for(int child = node_size - 1; child >= 0; child--){
-                    L cnt = child_count(node, child);
+                    L cnt = child_count(branch, child);
                     if(k < cnt){
                         L nl = child_l(l, r, child);
                         L nr = child_r(l, r, child);
-                        return internal_kth_le(node->nodes[child].get(), nl, nr, nr - 1, k);
+                        return internal_kth_le(branch->nodes[child].get(), nl, nr, nr - 1, k);
                     }
                     k -= cnt;
                 }
@@ -725,25 +723,25 @@ struct Int_Set{
 
             L child_x = child_index(l, r, x);
 
-            if(node->nodes[child_x]){
+            if(branch->nodes[child_x]){
                 L nl = child_l(l, r, child_x);
                 L nr = child_r(l, r, child_x);
 
-                L cnt = internal_range_sum(node->nodes[child_x].get(), nl, nr, nl, x + 1);
+                L cnt = internal_range_sum(branch->nodes[child_x].get(), nl, nr, nl, x + 1);
 
                 if(k < cnt){
-                    return internal_kth_le(node->nodes[child_x].get(), nl, nr, x, k);
+                    return internal_kth_le(branch->nodes[child_x].get(), nl, nr, x, k);
                 }
 
                 k -= cnt;
             }
 
             for(int child = (int)child_x - 1; child >= 0; child--){
-                L cnt = child_count(node, child);
+                L cnt = child_count(branch, child);
                 if(k < cnt){
                     L nl = child_l(l, r, child);
                     L nr = child_r(l, r, child);
-                    return internal_kth_le(node->nodes[child].get(), nl, nr, nr - 1, k);
+                    return internal_kth_le(branch->nodes[child].get(), nl, nr, nr - 1, k);
                 }
                 k -= cnt;
             }
@@ -751,9 +749,7 @@ struct Int_Set{
             return std::nullopt;
         }
     public:
-        explicit Int_Set(){
-            root = std::make_unique<Node>();
-        }
+        explicit Int_Set(): root(make_node(MAX_SIZE)){}
 
         explicit Int_Set(std::string_view bits){
             if(bits.size() > MAX_SIZE)[[unlikely]]{
@@ -771,7 +767,7 @@ struct Int_Set{
                 throw std::invalid_argument("integer set requires a binary string");
             }
             if(count <= bits.size() / node_size){
-                root = std::make_unique<Node>();
+                root = make_node(MAX_SIZE);
                 for(std::size_t i = bits.find('1'); i != std::string_view::npos; i = bits.find('1', i + 1)){
                     internal_insert(root.get(), static_cast<L>(0), MAX_SIZE, static_cast<L>(i));
                 }
@@ -780,31 +776,21 @@ struct Int_Set{
             }
         }
 
-        Int_Set(const Int_Set& other) : root(std::make_unique<Node>()){
-            if(other.root){
-                internal_copy(root.get(), other.root.get());
-            }
-        }
+        Int_Set(const Int_Set& other): root(copy_node(other.root.get(), MAX_SIZE)){}
 
         Int_Set& operator=(const Int_Set& other){
             if(this!= &other){
-                if(other.root){
-                    auto new_root = std::make_unique<Node>();
-                    internal_copy(new_root.get(), other.root.get());
-                    root = std::move(new_root);
-                }else{
-                    root = std::make_unique<Node>();
-                }
+                root = copy_node(other.root.get(), MAX_SIZE);
             }
             return *this;
         }
 
         Int_Set(Int_Set&& other)
-            : root(std::exchange(other.root, std::make_unique<Node>())){}
+            : root(std::exchange(other.root, make_node(MAX_SIZE))){}
 
         Int_Set& operator=(Int_Set&& other){
             if(this != &other){
-                auto empty_root = std::make_unique<Node>();
+                auto empty_root = make_node(MAX_SIZE);
                 root = std::exchange(other.root, std::move(empty_root));
             }
             return *this;
@@ -947,7 +933,7 @@ struct Int_Set{
         }
 
         void clear(){
-            root = std::make_unique<Node>();
+            root = make_node(MAX_SIZE);
         }
 
         std::vector<L> list(){
