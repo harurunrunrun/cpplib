@@ -64,4 +64,4 @@ std::vector<T> min_plus_convolution_arbitrary_concave(
 
 ## 注意点
 
-候補の和と凹性判定は数学的に正確な 2 ワード表現で比較し、符号付きオーバーフローを起こさない。最終結果が `T` の表現範囲外なら `std::overflow_error`、出力長を `std::ptrdiff_t` で表せなければ `std::length_error` を送出する。
+候補の和と凹性判定は、32 ビット以下の整数には 64 ビット、64 ビット以下の整数には 128 ビットを使って正確に比較する。それより広い型には符号と 2 ワードの絶対値を使う。最終結果が `T` の表現範囲外なら `std::overflow_error`、出力長を `std::ptrdiff_t` で表せなければ `std::length_error` を送出する。

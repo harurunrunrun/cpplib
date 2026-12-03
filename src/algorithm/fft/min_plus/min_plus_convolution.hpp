@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -81,6 +82,33 @@ struct ExactSum{
         if(low == negative_limit) return std::numeric_limits<T>::min();
         return -static_cast<T>(low);
     }
+};
+
+template<std::signed_integral T>
+    requires (sizeof(T) <= sizeof(std::int64_t))
+struct ExactSum<T>{
+    using Wide = std::conditional_t<(sizeof(T) <= sizeof(std::int32_t)), std::int64_t, __int128_t>;
+    Wide value;
+
+    ExactSum(T left, T right):value(static_cast<Wide>(left) + right){}
+
+    static ExactSum difference(T left, T right){
+        return ExactSum(static_cast<Wide>(left) - right);
+    }
+
+    friend bool operator<(const ExactSum& left, const ExactSum& right){
+        return left.value < right.value;
+    }
+
+    T checked_value() const{
+        if(value < std::numeric_limits<T>::min() || std::numeric_limits<T>::max() < value){
+            throw std::overflow_error("min-plus convolution result is outside the value type");
+        }
+        return static_cast<T>(value);
+    }
+
+private:
+    explicit ExactSum(Wide value_):value(value_){}
 };
 
 template<std::signed_integral T>
