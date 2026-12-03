@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../../array/static_or_vector.hpp"
+#include "../../types/monoid/common_monoids.hpp"
 
 template<auto MonoidActLen, int MAX_SIZE = -1>
 struct LazyReversibleSplayTree{
@@ -19,6 +20,17 @@ struct LazyReversibleSplayTree{
 private:
     static constexpr unsigned char REVERSED = 1;
     static constexpr unsigned char PENDING_ACTION = 2;
+    static constexpr bool stores_reverse = []{
+        if constexpr(std::is_integral_v<S> || common_monoid_internal::is_static_modint<S>){
+            using Action = std::remove_cvref_t<decltype(MonoidActLen)>;
+            return !std::is_same_v<Action, AddSumMonoidAct<S>>
+                && !std::is_same_v<Action, AffineSumMonoidAct<S>>;
+        }
+        return true;
+    }();
+    using ValueStorage = cpplib_detail::StaticOrVector<S,
+        (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
+    struct EmptyStorage{};
 
     struct NodeLinks{
         int left = -1;
@@ -31,9 +43,9 @@ private:
         cpplib_detail::StaticOrVector<NodeLinks, MAX_SIZE> nodes;
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> free_stack{};
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> flags{};
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> value;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> aggregate;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> rev_aggregate;
+        ValueStorage value;
+        ValueStorage aggregate;
+        [[no_unique_address]] std::conditional_t<stores_reverse, ValueStorage, EmptyStorage> rev_aggregate;
         cpplib_detail::StaticOrVector<T, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> lazy;
         void ensure(std::size_t n){
             nodes.ensure(n);
@@ -41,7 +53,7 @@ private:
             flags.ensure(n);
             value.ensure(n);
             aggregate.ensure(n);
-            rev_aggregate.ensure(n);
+            if constexpr(stores_reverse) rev_aggregate.ensure(n);
             lazy.ensure(n);
         }
     };
@@ -84,7 +96,7 @@ private:
         state->flags[v] = 0;
         state->value[v] = x;
         state->aggregate[v] = x;
-        state->rev_aggregate[v] = x;
+        if constexpr(stores_reverse) state->rev_aggregate[v] = x;
         state->lazy[v] = MonoidActLen.id();
         if(reuse) --free_count;
         else ++used;
@@ -98,22 +110,28 @@ private:
         S prefix = MonoidActLen.op(aggregate_or_e(l), ls, state->value[v], 1);
         state->aggregate[v] = MonoidActLen.op(prefix, ls + 1, aggregate_or_e(r), rs);
 
-        S rev_prefix = MonoidActLen.op(rev_aggregate_or_e(r), rs, state->value[v], 1);
-        state->rev_aggregate[v] = MonoidActLen.op(rev_prefix, rs + 1, rev_aggregate_or_e(l), ls);
+        if constexpr(stores_reverse){
+            S rev_prefix = MonoidActLen.op(rev_aggregate_or_e(r), rs, state->value[v], 1);
+            state->rev_aggregate[v] = MonoidActLen.op(rev_prefix, rs + 1, rev_aggregate_or_e(l), ls);
+        }
     }
     void all_apply(int v, const T& f){
         if(v == -1) return;
         state->value[v] = MonoidActLen.mapping(f, state->value[v], 1);
         state->aggregate[v] = MonoidActLen.mapping(f, state->aggregate[v], state->nodes[v].size);
-        state->rev_aggregate[v] = MonoidActLen.mapping(f, state->rev_aggregate[v], state->nodes[v].size);
+        if constexpr(stores_reverse){
+            state->rev_aggregate[v] = MonoidActLen.mapping(f, state->rev_aggregate[v], state->nodes[v].size);
+        }
         state->lazy[v] = MonoidActLen.composition(f, state->lazy[v]);
         state->flags[v] |= PENDING_ACTION;
     }
     void toggle(int v){
         if(v == -1) return;
         std::swap(state->nodes[v].left, state->nodes[v].right);
-        using std::swap;
-        swap(state->aggregate[v], state->rev_aggregate[v]);
+        if constexpr(stores_reverse){
+            using std::swap;
+            swap(state->aggregate[v], state->rev_aggregate[v]);
+        }
         state->flags[v] ^= REVERSED;
     }
     void push(int v){
