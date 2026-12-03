@@ -1,12 +1,26 @@
 // competitive-verifier: STANDALONE
 
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 
 #include "../../src/algorithm/math/number_theory/modular/tetration_mod.hpp"
 
+namespace{
+
+struct CheckTetrationAtShutdown{
+    ~CheckTetrationAtShutdown(){
+        if(tetration_mod(2, 3, 998244353) != 16) std::abort();
+    }
+};
+
+CheckTetrationAtShutdown check_tetration_at_shutdown;
+
+} // namespace
+
 int main(){
+    if(tetration_mod(2, 3, 998244353) != 16) return 1;
     try{
         (void)tetration_mod(2, 3, 0);
         return 1;
