@@ -67,6 +67,14 @@ void transform(std::vector<Residue<MOD>>& values,bool inverse=false){
     convolution_internal::radix_four_transform<MOD>(values, inverse);
 }
 
+template<int MOD>
+void convolve(std::vector<Residue<MOD>>& left, std::vector<Residue<MOD>>& right){
+    transform<MOD>(left);
+    if(&left != &right) transform<MOD>(right);
+    for(std::size_t i = 0; i < left.size(); ++i) left[i] *= right[i];
+    transform<MOD>(left, true);
+}
+
 } // namespace montgomery_ntt_internal
 
 template<int MOD>
@@ -81,13 +89,15 @@ std::vector<Modint<MOD>> fast_convolution_ntt(
     const auto size=std::bit_ceil(length);
     if((MOD-1)%size!=0) throw std::length_error("convolution exceeds NTT root order");
     using residue=montgomery_ntt_internal::Residue<MOD>;
-    std::vector<residue> left(size),right(size);
+    std::vector<residue> left(size);
     for(std::size_t i=0;i<a.size();++i) left[i]=residue(a[i].val());
-    for(std::size_t i=0;i<b.size();++i) right[i]=residue(b[i].val());
-    montgomery_ntt_internal::transform<MOD>(left);
-    montgomery_ntt_internal::transform<MOD>(right);
-    for(std::size_t i=0;i<size;++i) left[i]*=right[i];
-    montgomery_ntt_internal::transform<MOD>(left,true);
+    if(&a == &b){
+        montgomery_ntt_internal::convolve<MOD>(left, left);
+    }else{
+        std::vector<residue> right(size);
+        for(std::size_t i=0;i<b.size();++i) right[i]=residue(b[i].val());
+        montgomery_ntt_internal::convolve<MOD>(left, right);
+    }
     std::vector<Modint<MOD>> result(length);
     for(std::size_t i=0;i<length;++i) result[i]=Modint<MOD>::raw(left[i].value());
     return result;
