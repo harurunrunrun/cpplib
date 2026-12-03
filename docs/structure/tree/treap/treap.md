@@ -39,7 +39,7 @@ bool erase(const Key& x)
 bool contains(const Key& x)
 ```
 
-`insert` は追加できれば `true` を、既に存在する場合は `false` を返す。
+`insert` は追加できれば `true` を、既に存在する場合は `false` を返す。一度の探索で挿入位置を見つけ、戻りながら必要な回転を行う。
 
 `erase` は削除できれば `true` を、存在しない場合は `false` を返す。`contains` は存在するかを返す。
 
@@ -96,7 +96,7 @@ optional<Key> max_less(const Key& x)
 ## 注意点
 
 - `Compare` は狭義弱順序でなければならない。同値なキーは 1 個だけ保持する。
-- `insert` は既存のキーなら `false` を返し、固定長版で要素数が `MAX_SIZE` の状態で新しいキーを挿入すると `runtime_error` を送出する。
+- `insert` は既存のキーなら `false` を返し、固定長版で要素数が `MAX_SIZE` の状態で新しいキーを挿入すると、内容を保持して `runtime_error` を送出する。
 - `erase` は存在しなければ `false` を返す。`kth` と各境界探索は該当なしなら `nullopt` を返す。
 - `seed` は優先度の生成だけに使い、同じ `seed` と操作列なら同じ木を構築する。
 - `clear` は $O(1)$ でノード領域を再利用する。コピーは禁止、ムーブは可能である。
