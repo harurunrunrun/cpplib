@@ -5,8 +5,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
+
+template<int MOD>
+struct Modint;
 
 namespace math{
 namespace dirichlet_prefix_detail{
@@ -49,6 +53,38 @@ public:
     }
 };
 
+template<class T>
+struct CrossSum{
+    T value{};
+
+    void add(const T& a, const T& b, const T& c, const T& d){ value += a * b + c * d; }
+    T finish() const{ return value; }
+};
+
+template<int MOD>
+struct CrossSum<Modint<MOD>>{
+    std::uint64_t accumulator = 0;
+    unsigned terms = 0;
+
+    using Mint = Modint<MOD>;
+
+    void add(const Mint& a, const Mint& b, const Mint& c, const Mint& d){
+        if constexpr(MOD > 1){
+            constexpr std::uint64_t maximum = MOD - 1;
+            constexpr auto block = std::min<std::uint64_t>(256,
+                (std::numeric_limits<std::uint64_t>::max() - maximum) / (2 * maximum * maximum));
+            accumulator += static_cast<std::uint64_t>(a.val()) * b.val()
+                + static_cast<std::uint64_t>(c.val()) * d.val();
+            if(++terms == block){
+                accumulator %= MOD;
+                terms = 0;
+            }
+        }
+    }
+
+    Mint finish() const{ return Mint::raw(static_cast<int>(accumulator % MOD)); }
+};
+
 template<bool Reverse, class T, class Callback>
 void accumulate_cross_terms(
     std::uint64_t maximum,
@@ -84,19 +120,25 @@ void accumulate_cross_terms(
         if(order > root){
             const std::size_t denominator = count - order + 1;
             const std::uint64_t quotient = maximum / denominator;
-            T contribution{};
             if(quotient / 2 > std::max<std::size_t>(2, denominator)){
                 const std::uint64_t last_large = quotient / (static_cast<std::uint64_t>(root) + 1);
-                for(std::size_t x = 2; ; ++x){
-                    const std::size_t y_first = std::max(x, denominator) + 1;
-                    // A quotient above sqrt(N) is indexed by its unique divisor.
-                    const std::size_t y_last = x <= last_large ? count - x * denominator + 1
-                        : static_cast<std::size_t>(quotient / x);
-                    if(y_last < y_first) break;
-                    contribution += cross(small_terms[x], coefficients(y_first, y_last));
-                }
+                const auto sum_terms = [&](auto value){
+                    CrossSum<T> contribution;
+                    for(decltype(value) x = 2; ; ++x){
+                        const std::size_t y_first = std::max<std::size_t>(x, denominator) + 1;
+                        // A quotient above sqrt(N) is indexed by its unique divisor.
+                        const std::size_t y_last = x <= last_large ? count - x * denominator + 1
+                            : static_cast<std::size_t>(value / x);
+                        if(y_last < y_first) break;
+                        const auto& term = small_terms[x];
+                        const auto interval = coefficients(y_first, y_last);
+                        contribution.add(term.first, interval.second, interval.first, term.second);
+                    }
+                    return contribution.finish();
+                };
+                add_interval(order, order, quotient <= std::numeric_limits<std::uint32_t>::max()
+                    ? sum_terms(static_cast<std::uint32_t>(quotient)) : sum_terms(quotient));
             }
-            add_interval(order, order, contribution);
         }
 
         result[order] = finalize(order);
