@@ -4,6 +4,7 @@ documentation_of: ../../../../../../src/algorithm/geometry/2d/integer_set/mixed/
 ---
 
 点集合の凸包の境界上にある点をすべて取り除く操作を繰り返し、各入力点が何回目に取り除かれるかを求める。onion decomposition とも呼ばれる。
+上下の境界を点の順に併合し、同じ位置にある入力点には同じ層の番号を割り当てる。
 
 ## `convex_layers`
 

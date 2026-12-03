@@ -66,13 +66,12 @@ public:
         return remaining_ == 0;
     }
 
-    std::vector<int> hull_indices() const{
-        std::vector<int> result;
-        if(nodes_.empty()) return result;
+    void hull_indices(std::vector<int>& result) const{
+        result.clear();
+        if(nodes_.empty()) return;
         for(Link* link = nodes_[0].chain; link != nullptr; link = link->next){
             result.push_back(link->index);
         }
-        return result;
     }
 
     bool erase(int index){
@@ -251,31 +250,30 @@ std::vector<int> convex_layers(
 ){
     if(points.empty()) return {};
 
-    std::vector<std::size_t> order(points.size());
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right){
-        if(points[left].first != points[right].first){
-            return points[left].first < points[right].first;
-        }
-        if(points[left].second != points[right].second){
-            return points[left].second < points[right].second;
-        }
-        return left < right;
-    });
-
     std::vector<convex_layers_detail::Point> unique_points;
-    std::vector<std::vector<std::size_t>> original_indices;
-    for(std::size_t index: order){
-        if(unique_points.empty()
-            || unique_points.back().x != static_cast<__int128_t>(points[index].first)
-            || unique_points.back().y != static_cast<__int128_t>(points[index].second)){
-            unique_points.push_back({
+    std::vector<std::size_t> unique_index(points.size());
+    {
+        std::vector<std::size_t> order(points.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right){
+            if(points[left].first != points[right].first){
+                return points[left].first < points[right].first;
+            }
+            if(points[left].second != points[right].second){
+                return points[left].second < points[right].second;
+            }
+            return left < right;
+        });
+        for(std::size_t index: order){
+            const convex_layers_detail::Point point{
                 static_cast<__int128_t>(points[index].first),
                 static_cast<__int128_t>(points[index].second)
-            });
-            original_indices.emplace_back();
+            };
+            if(unique_points.empty() || unique_points.back().x != point.x || unique_points.back().y != point.y){
+                unique_points.push_back(point);
+            }
+            unique_index[index] = unique_points.size() - 1;
         }
-        original_indices.back().push_back(index);
     }
 
     convex_layers_detail::AmortizedDecrementalUpperHull upper_hull(unique_points);
@@ -287,30 +285,31 @@ std::vector<int> convex_layers(
     convex_layers_detail::AmortizedDecrementalUpperHull lower_hull(reflected);
 
     std::vector<int> unique_answer(unique_points.size(), 0);
+    const int point_count = static_cast<int>(unique_points.size());
+    std::vector<int> upper_boundary, reflected_boundary;
     std::size_t removed = 0;
     for(int layer = 1; removed < unique_points.size(); ++layer){
-        std::vector<int> boundary = upper_hull.hull_indices();
-        const std::vector<int> reflected_boundary = lower_hull.hull_indices();
-        boundary.reserve(boundary.size() + reflected_boundary.size());
-        for(int index: reflected_boundary){
-            boundary.push_back(static_cast<int>(unique_points.size()) - 1 - index);
-        }
-        std::sort(boundary.begin(), boundary.end());
-        boundary.erase(std::unique(boundary.begin(), boundary.end()), boundary.end());
-        assert(!boundary.empty());
-        for(int index: boundary){
+        upper_hull.hull_indices(upper_boundary);
+        lower_hull.hull_indices(reflected_boundary);
+        assert(!upper_boundary.empty() || !reflected_boundary.empty());
+        std::size_t upper = 0, lower = reflected_boundary.size();
+        // Both chains are ordered by point index after reversing the reflection.
+        while(upper < upper_boundary.size() || lower > 0){
+            const int next_upper = upper < upper_boundary.size() ? upper_boundary[upper] : point_count;
+            const int next_lower = lower > 0 ? point_count - 1 - reflected_boundary[lower - 1] : point_count;
+            const int index = std::min(next_upper, next_lower);
+            if(next_upper == index) ++upper;
+            if(next_lower == index) --lower;
             unique_answer[static_cast<std::size_t>(index)] = layer;
             upper_hull.erase(index);
-            lower_hull.erase(static_cast<int>(unique_points.size()) - 1 - index);
+            lower_hull.erase(point_count - 1 - index);
+            ++removed;
         }
-        removed += boundary.size();
     }
 
     std::vector<int> answer(points.size());
-    for(std::size_t index = 0; index < unique_points.size(); ++index){
-        for(std::size_t original: original_indices[index]){
-            answer[original] = unique_answer[index];
-        }
+    for(std::size_t index = 0; index < points.size(); ++index){
+        answer[index] = unique_answer[unique_index[index]];
     }
     return answer;
 }
