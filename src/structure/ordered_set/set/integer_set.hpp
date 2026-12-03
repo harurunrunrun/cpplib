@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <limits>
 #include <utility>
+#include <cstdint>
 
 #if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
 #include <immintrin.h>
@@ -68,7 +69,16 @@ struct Int_Set{
         }
 
         static inline L child_index(L l, L r, L x){
-            return (L)((static_cast<unsigned long long>(x - l + 1) * node_size - 1) / (r - l));
+            const auto length = r - l;
+            const auto scaled = static_cast<std::uint64_t>(x - l + 1) * node_size - 1;
+            if constexpr(std::has_single_bit(MAX_SIZE)){
+                return static_cast<L>(scaled >> std::countr_zero(length));
+            }
+            constexpr auto narrow_limit = (std::uint64_t{1} << 32) / node_size;
+            if(MAX_SIZE <= narrow_limit || length <= narrow_limit){
+                return static_cast<L>(static_cast<std::uint32_t>(scaled) / static_cast<std::uint32_t>(length));
+            }
+            return static_cast<L>(scaled / length);
         }
 
         static inline L child_l(L l, L r, L child){
