@@ -3,7 +3,7 @@ title: GF(2) Determinant (二元体上の行列式) [matrix_det_mod_2]
 documentation_of: ../../../../../src/algorithm/math/linear_algebra/gf2/gf2_determinant.hpp
 ---
 
-文字列で与えた 0/1 の正方行列の行列式を $\mathrm{GF}(2)$ 上で求める。
+文字列で与えた 0/1 の正方行列の行列式を $\mathrm{GF}(2)$ 上で求める。複数のピボット行をまとめて消去し、ピボットが存在しない時点で `0` を返す。
 
 ## `gf2_determinant`
 
