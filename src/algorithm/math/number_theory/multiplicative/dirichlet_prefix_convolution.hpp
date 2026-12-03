@@ -200,11 +200,32 @@ void accumulate_cross_terms(
             const std::uint64_t quotient = maximum / x;
             const std::size_t last = count - x + 1;
             const std::size_t last_y = std::min<std::uint64_t>(x - 1, quotient / x);
-            for(std::size_t y = 2; y <= last_y; ++y){
-                const std::uint64_t product = static_cast<std::uint64_t>(x) * y;
-                const std::size_t begin = product <= root
-                    ? static_cast<std::size_t>(product) : count - quotient / y + 1;
-                result[begin] += cross(current, small_terms[y]);
+            if constexpr(!Reverse && telescope_lower_bounds){
+                if(last_y >= 2){
+                    const std::size_t last_small_y = std::min(last_y, root / x);
+                    for(std::size_t y = 2; y <= last_small_y; ++y){
+                        result[x * y] += cross(current, small_terms[y]);
+                    }
+                    const auto scatter_large = [&](auto value){
+                        using Quotient = decltype(value);
+                        for(std::size_t y = std::max<std::size_t>(2, last_small_y + 1); y <= last_y; ++y){
+                            const std::size_t begin = count - value / static_cast<Quotient>(y) + 1;
+                            result[begin] += cross(current, small_terms[y]);
+                        }
+                    };
+                    if(quotient <= std::numeric_limits<std::uint32_t>::max()){
+                        scatter_large(static_cast<std::uint32_t>(quotient));
+                    }else{
+                        scatter_large(quotient);
+                    }
+                }
+            }else{
+                for(std::size_t y = 2; y <= last_y; ++y){
+                    const std::uint64_t product = static_cast<std::uint64_t>(x) * y;
+                    const std::size_t begin = product <= root
+                        ? static_cast<std::size_t>(product) : count - quotient / y + 1;
+                    result[begin] += cross(current, small_terms[y]);
+                }
             }
             if(last_y >= 2){
                 // All these intervals end at last, so their coefficients telescope.
