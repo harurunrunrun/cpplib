@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_POLYNOMIAL_NEWTON_BASIS_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_POLYNOMIAL_NEWTON_BASIS_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -49,8 +50,14 @@ Polynomial<MOD> polynomial_to_newton_basis(
     polynomial_internal::trim(polynomial);
     if(polynomial.size()>points.size()) throw std::invalid_argument("Newton basis is too short");
     Polynomial<MOD> result(points.size());
-    if(points.empty()) return result;
-    const polynomial_internal::ProductTree<MOD> tree(points);
+    if(polynomial.empty()) return result;
+    if(polynomial.size() == 1){
+        result[0] = polynomial[0];
+        return result;
+    }
+    const auto tree = polynomial.size() <= points.size() / 2
+        ? polynomial_internal::ProductTree<MOD>(Polynomial<MOD>(points.begin(), points.begin() + polynomial.size()))
+        : polynomial_internal::ProductTree<MOD>(points);
     polynomial_newton_internal::convert<MOD>(tree,1,0,tree.leaf_count(),std::move(polynomial),result);
     return result;
 }
@@ -60,9 +67,19 @@ Polynomial<MOD> polynomial_from_newton_basis(
     const Polynomial<MOD>& values,const Polynomial<MOD>& points
 ){
     if(values.size()!=points.size()) throw std::invalid_argument("Newton basis size mismatch");
-    if(values.empty()) return {};
-    const polynomial_internal::ProductTree<MOD> tree(points);
-    auto result=polynomial_newton_internal::restore<MOD>(tree,1,0,tree.leaf_count(),values);
+    const auto last = std::find_if(values.rbegin(), values.rend(),
+        [](Modint<MOD> value){ return value != Modint<MOD>{}; }).base();
+    const auto used = static_cast<std::size_t>(last - values.begin());
+    if(used <= 1) return values;
+    auto result = [&]{
+        if(used <= values.size() / 2){
+            const Polynomial<MOD> active(values.begin(), last);
+            const polynomial_internal::ProductTree<MOD> tree(Polynomial<MOD>(points.begin(), points.begin() + used));
+            return polynomial_newton_internal::restore<MOD>(tree, 1, 0, tree.leaf_count(), active);
+        }
+        const polynomial_internal::ProductTree<MOD> tree(points);
+        return polynomial_newton_internal::restore<MOD>(tree, 1, 0, tree.leaf_count(), values);
+    }();
     result.resize(values.size());
     return result;
 }
