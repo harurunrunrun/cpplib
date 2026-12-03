@@ -70,13 +70,21 @@ struct CrossSum<Modint<MOD>>{
 
     using Mint = Modint<MOD>;
 
+    static std::uint64_t sum_of_products(const Mint& a, const Mint& b, const Mint& c, const Mint& d){
+        return static_cast<std::uint64_t>(a.val()) * b.val()
+            + static_cast<std::uint64_t>(c.val()) * d.val();
+    }
+
+    static Mint reduce_products(const Mint& a, const Mint& b, const Mint& c, const Mint& d){
+        return Mint::raw(static_cast<int>(sum_of_products(a, b, c, d) % MOD));
+    }
+
     void add(const Mint& a, const Mint& b, const Mint& c, const Mint& d){
         if constexpr(MOD > 1){
             constexpr std::uint64_t maximum = MOD - 1;
             constexpr auto block = std::min<std::uint64_t>(256,
                 (std::numeric_limits<std::uint64_t>::max() - maximum) / (2 * maximum * maximum));
-            accumulator += static_cast<std::uint64_t>(a.val()) * b.val()
-                + static_cast<std::uint64_t>(c.val()) * d.val();
+            accumulator += sum_of_products(a, b, c, d);
             if(++terms == block){
                 accumulator %= MOD;
                 terms = 0;
@@ -114,7 +122,11 @@ void accumulate_cross_terms(
         };
     };
     const auto cross = [](const Coefficients& x, const Coefficients& y){
-        return x.first * y.second + y.first * x.second;
+        if constexpr(telescope_lower_bounds){
+            return CrossSum<T>::reduce_products(x.first, y.second, y.first, x.second);
+        }else{
+            return x.first * y.second + y.first * x.second;
+        }
     };
     const auto prefix = [&](std::size_t end){
         return Coefficients{first[end], Reverse ? T{} - second[end] : second[end]};
