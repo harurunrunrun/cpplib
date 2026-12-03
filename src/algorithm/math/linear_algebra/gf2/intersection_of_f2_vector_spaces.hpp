@@ -41,28 +41,35 @@ std::vector<UInt> intersection_of_f2_vector_spaces(
         }
 
         std::vector<UInt> reduced_vectors(){
-            for(Word pending = pivots; pending != 0;){
-                const int pivot = std::countr_zero(pending);
-                pending &= pending - 1;
-                const Word bit = static_cast<Word>(Word{1} << pivot);
-                for(Word higher = pending; higher != 0; higher &= higher - 1){
-                    auto& row = rows[std::countr_zero(higher)];
-                    if((row & bit) != 0) row ^= rows[pivot];
+            const bool coordinate_space = pivots == support;
+            if(!coordinate_space){
+                for(Word pending = pivots; pending != 0;){
+                    const int pivot = std::countr_zero(pending);
+                    pending &= pending - 1;
+                    const Word bit = static_cast<Word>(Word{1} << pivot);
+                    for(Word higher = pending; higher != 0; higher &= higher - 1){
+                        auto& row = rows[std::countr_zero(higher)];
+                        if((row & bit) != 0) row ^= rows[pivot];
+                    }
                 }
             }
             std::vector<UInt> result;
             result.reserve(std::popcount(pivots));
             for(Word pending = pivots; pending != 0;){
                 const int pivot = std::bit_width(pending) - 1;
-                result.push_back(static_cast<UInt>(rows[pivot]));
-                pending ^= static_cast<Word>(Word{1} << pivot);
+                const Word bit = static_cast<Word>(Word{1} << pivot);
+                result.push_back(static_cast<UInt>(coordinate_space ? bit : rows[pivot]));
+                pending ^= bit;
             }
             return result;
         }
     };
     const auto make_basis = [](const std::vector<UInt>& vectors){
         Basis basis;
-        for(UInt vector: vectors) basis.support |= static_cast<Word>(vector);
+        for(UInt vector: vectors){
+            basis.support |= static_cast<Word>(vector);
+            if(basis.support == static_cast<Word>(std::numeric_limits<UInt>::max())) break;
+        }
         for(UInt vector: vectors){
             if(basis.pivots == basis.support) break;
             basis.insert(static_cast<Word>(vector));
