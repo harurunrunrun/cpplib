@@ -13,6 +13,8 @@ documentation_of: ../../../../../src/algorithm/math/number_theory/prime/enumerat
 
 奇数のみを扱う区間エラトステネス篩を用いる。$N$ を `limit` として、時間 $O(N \log \log(N+2))$、出力を除く領域 $O(\sqrt N)$。各基底素数について次に消す倍数を保持し、ブロックごとの切り上げ除算を避ける。
 
+次に採用する素数の番号を保持する。8 ビットバイトのリトルエンディアン環境では、篩を 8 要素ずつ読み、採用する素数がある箇所だけ位置を取り出す。
+
 ## 注意点
 
 - $\mathrm{limit} \ge 0$、$\mathrm{stride} > 0$、$0 \le \mathrm{offset} < \mathrm{stride}$ が必要で、違反時は `std::invalid_argument` を送出する。
