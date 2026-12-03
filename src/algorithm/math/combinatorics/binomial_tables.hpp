@@ -6,6 +6,7 @@
 #include <limits>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include "generalized_lucas_theorem.hpp"
 
@@ -13,30 +14,61 @@ namespace math{
 
 class BinomialPrimeTable{
     std::uint32_t prime_;
+    std::uint64_t reciprocal_;
     std::vector<std::uint32_t> factorial_, inverse_factorial_;
+
+    std::pair<std::uint64_t, std::uint32_t> divide(std::uint64_t value) const{
+        auto quotient = static_cast<std::uint64_t>(
+            (static_cast<__uint128_t>(value) * reciprocal_) >> 64);
+        auto remainder = value - quotient * prime_;
+        // Rounding the reciprocal down underestimates the quotient by at most one.
+        if(remainder >= prime_){
+            remainder -= prime_;
+            ++quotient;
+        }
+        return {quotient, static_cast<std::uint32_t>(remainder)};
+    }
+
+    std::uint32_t multiply(std::uint32_t x, std::uint32_t y) const{
+        return divide(static_cast<std::uint64_t>(x) * y).second;
+    }
+
+    std::uint32_t digit_binomial(std::uint32_t n, std::uint32_t k) const{
+        if(n >= factorial_.size()) throw std::out_of_range("BinomialPrimeTable: digit exceeds table maximum");
+        return multiply(factorial_[n], multiply(inverse_factorial_[k], inverse_factorial_[n - k]));
+    }
+
 public:
     BinomialPrimeTable(std::uint32_t prime, std::uint32_t maximum_digit):prime_(prime){
         if(!is_prime_miller_rabin(prime))throw std::invalid_argument("BinomialPrimeTable: modulus is not prime");
+        reciprocal_ = std::numeric_limits<std::uint64_t>::max() / prime_;
         maximum_digit=std::min(maximum_digit,prime-1);
         factorial_.assign(std::size_t(maximum_digit)+1,1);
         inverse_factorial_.resize(factorial_.size());
         for(std::uint32_t i=1;i<=maximum_digit;++i)
-            factorial_[i]=std::uint64_t(factorial_[i-1])*i%prime;
+            factorial_[i] = multiply(factorial_[i - 1], i);
         inverse_factorial_.back()=generalized_lucas_internal::inverse_coprime(factorial_.back(),prime);
         for(std::uint32_t i=maximum_digit;i>0;--i)
-            inverse_factorial_[i-1]=std::uint64_t(inverse_factorial_[i])*i%prime;
+            inverse_factorial_[i - 1] = multiply(inverse_factorial_[i], i);
     }
     std::uint32_t binomial(std::uint64_t n,std::uint64_t k)const{
         if(k>n)return 0;
-        std::uint64_t result=1;
-        while(n || k){
-            const std::uint32_t a=n%prime_,b=k%prime_;
-            if(b>a)return 0;
-            if(a>=factorial_.size())throw std::out_of_range("BinomialPrimeTable: digit exceeds table maximum");
-            result=result*factorial_[a]%prime_*inverse_factorial_[b]%prime_*inverse_factorial_[a-b]%prime_;
-            n/=prime_;k/=prime_;
+        if(n == 0) return 1;
+        if(n < prime_){
+            if(n >= factorial_.size()) throw std::out_of_range("BinomialPrimeTable: digit exceeds table maximum");
+            return static_cast<std::uint64_t>(factorial_[n]) * inverse_factorial_[k] % prime_
+                * inverse_factorial_[n - k] % prime_;
         }
-        return static_cast<std::uint32_t>(result);
+        std::uint32_t result = 1;
+        while(n >= prime_){
+            const auto [next_n, a] = divide(n);
+            const auto [next_k, b] = divide(k);
+            if(b > a) return 0;
+            result = multiply(result, digit_binomial(a, b));
+            n = next_n;
+            k = next_k;
+        }
+        return multiply(result, digit_binomial(static_cast<std::uint32_t>(n), static_cast<std::uint32_t>(k)));
     }
 };
 
