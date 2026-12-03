@@ -101,8 +101,8 @@ std::size_t filter_matches(
             target[pattern.size() - 1 - i] = encode.template operator()<PatternPower>(pattern[i]);
         }
         std::fill(target.begin() + pattern.size(), target.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(source);
-        montgomery_ntt_internal::transform<MOD>(target);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(source);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(target);
         for(std::size_t i = 0; i < transform_size; ++i){
             const Residue product = source[i] * target[i];
             if constexpr(TextPower == 1) score[i] = product;
@@ -120,7 +120,7 @@ std::size_t filter_matches(
         add_term.template operator()<2, 2>();
         add_term.template operator()<3, 1>();
     }
-    montgomery_ntt_internal::transform<MOD>(score, true);
+    montgomery_ntt_internal::inverse_bit_reversed<MOD>(score);
 
     std::size_t candidates = 0;
     const std::size_t offset = pattern.size() - 1;
