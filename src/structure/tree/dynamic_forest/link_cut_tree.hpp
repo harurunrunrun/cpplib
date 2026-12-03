@@ -39,6 +39,23 @@ inline constexpr bool stores_path_size = true;
 template<class Monoid>
 inline constexpr bool stores_path_size<PathAggregateOnly<Monoid>> = false;
 
+template<class Monoid, class Value = typename Monoid::S>
+struct ReverseAggregate{
+    using ValueType = Value;
+    static constexpr bool shares_multiplier = false;
+};
+
+template<class Monoid, class Scalar>
+struct ReverseAggregate<Monoid, MonoidAffine<Scalar>>{
+    static constexpr bool shares_multiplier = []{
+        if constexpr(common_monoid_internal::is_static_modint<Scalar>){
+            return std::is_same_v<Monoid, AffineCompositionMonoid<Scalar>>;
+        }
+        return false;
+    }();
+    using ValueType = std::conditional_t<shares_multiplier, Scalar, MonoidAffine<Scalar>>;
+};
+
 } // namespace link_cut_tree_internal
 
 template<auto Monoid, int MAX_SIZE = -1>
@@ -54,8 +71,11 @@ private:
     friend class IncrementalMinimumSpanningForest;
 
     using MonoidType = std::remove_cvref_t<decltype(Monoid)>;
+    using ReverseAggregate = link_cut_tree_internal::ReverseAggregate<MonoidType>;
+    using ReverseValue = typename ReverseAggregate::ValueType;
     static constexpr bool stores_reverse = link_cut_tree_internal::stores_reverse_aggregate<MonoidType>;
     static constexpr bool stores_path_size = link_cut_tree_internal::stores_path_size<MonoidType>;
+    static constexpr bool shares_multiplier = ReverseAggregate::shares_multiplier;
     static constexpr bool skip_identity_aggregates = []{
         if constexpr(std::is_integral_v<S> || common_monoid_internal::is_static_modint<S>){
             return std::is_same_v<MonoidType, AddMonoid<S>>;
@@ -67,6 +87,8 @@ private:
         (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
     using ValueStorage = cpplib_detail::StaticOrVector<S,
         (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
+    using ReverseStorage = cpplib_detail::StaticOrVector<ReverseValue,
+        (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
 
     struct State{
         IndexStorage left{};
@@ -76,7 +98,7 @@ private:
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> reversed{};
         ValueStorage value;
         ValueStorage aggregate;
-        [[no_unique_address]] std::conditional_t<stores_reverse, ValueStorage, EmptyStorage> rev_aggregate;
+        [[no_unique_address]] std::conditional_t<stores_reverse, ReverseStorage, EmptyStorage> rev_aggregate;
         explicit State(int n){
             left.resize(static_cast<std::size_t>(n));
             right.resize(static_cast<std::size_t>(n));
@@ -103,8 +125,13 @@ private:
     S aggregate_or_e(int v) const{
         return v == -1 ? Monoid.e() : state->aggregate[v];
     }
-    S rev_aggregate_or_e(int v) const{
+    S rev_aggregate_or_e(int v) const requires(stores_reverse && !shares_multiplier){
         return v == -1 ? Monoid.e() : state->rev_aggregate[v];
+    }
+    template<class Value>
+    static decltype(auto) reversed_value(Value&& value){
+        if constexpr(shares_multiplier) return std::forward<Value>(value).addend;
+        else return std::forward<Value>(value);
     }
     bool is_splay_root(int v) const{
         int p = state->parent[v];
@@ -113,6 +140,29 @@ private:
     void track_value(const S& value){
         if constexpr(skip_identity_aggregates) has_nonidentity_value |= value != Monoid.e();
     }
+    void pull_affine(int v) requires(shares_multiplier){
+        const int left = state->left[v], right = state->right[v];
+        S forward = state->value[v];
+        ReverseValue reversed_addend = forward.addend;
+        const auto apply = [](const S& function, const ReverseValue& value){
+            return common_monoid_internal::affine_sum_mapping(function, value, 1);
+        };
+        // Both orders use the same product of multipliers.
+        if(left != -1){
+            const S& prefix = state->aggregate[left];
+            reversed_addend = apply({prefix.multiplier, state->rev_aggregate[left]}, reversed_addend);
+            forward.addend = apply(forward, prefix.addend);
+            forward.multiplier *= prefix.multiplier;
+        }
+        if(right != -1){
+            const S& suffix = state->aggregate[right];
+            reversed_addend = apply({forward.multiplier, reversed_addend}, state->rev_aggregate[right]);
+            forward.addend = apply(suffix, forward.addend);
+            forward.multiplier *= suffix.multiplier;
+        }
+        state->aggregate[v] = forward;
+        state->rev_aggregate[v] = reversed_addend;
+    }
     void pull(int v){
         if constexpr(stores_path_size){
             state->size[v] = size_or_zero(state->left[v]) + 1 + size_or_zero(state->right[v]);
@@ -120,15 +170,19 @@ private:
         if constexpr(skip_identity_aggregates){
             if(!has_nonidentity_value) return;
         }
-        state->aggregate[v] = Monoid.op(
-            aggregate_or_e(state->left[v]),
-            Monoid.op(state->value[v], aggregate_or_e(state->right[v]))
-        );
-        if constexpr(stores_reverse){
-            state->rev_aggregate[v] = Monoid.op(
-                rev_aggregate_or_e(state->right[v]),
-                Monoid.op(state->value[v], rev_aggregate_or_e(state->left[v]))
+        if constexpr(shares_multiplier){
+            pull_affine(v);
+        }else{
+            state->aggregate[v] = Monoid.op(
+                aggregate_or_e(state->left[v]),
+                Monoid.op(state->value[v], aggregate_or_e(state->right[v]))
             );
+            if constexpr(stores_reverse){
+                state->rev_aggregate[v] = Monoid.op(
+                    rev_aggregate_or_e(state->right[v]),
+                    Monoid.op(state->value[v], rev_aggregate_or_e(state->left[v]))
+                );
+            }
         }
     }
     void toggle(int v){
@@ -136,7 +190,8 @@ private:
         std::swap(state->left[v], state->right[v]);
         if constexpr(stores_reverse){
             using std::swap;
-            swap(state->aggregate[v], state->rev_aggregate[v]);
+            if constexpr(shares_multiplier) swap(state->aggregate[v].addend, state->rev_aggregate[v]);
+            else swap(state->aggregate[v], state->rev_aggregate[v]);
         }
         state->reversed[v] = !state->reversed[v];
     }
@@ -247,7 +302,7 @@ private:
         make_root_unchecked(first);
         state->value[middle] = state->aggregate[middle] = value;
         track_value(value);
-        if constexpr(stores_reverse) state->rev_aggregate[middle] = value;
+        if constexpr(stores_reverse) state->rev_aggregate[middle] = reversed_value(value);
         state->parent[first] = middle;
         state->parent[middle] = second;
     }
@@ -262,7 +317,7 @@ private:
         if constexpr(stores_path_size) state->size[middle] = 1;
         state->value[middle] = state->aggregate[middle] = value;
         track_value(value);
-        if constexpr(stores_reverse) state->rev_aggregate[middle] = value;
+        if constexpr(stores_reverse) state->rev_aggregate[middle] = reversed_value(value);
         return true;
     }
     int kth_in_auxiliary_tree(int v, int k) requires(stores_path_size){
@@ -293,7 +348,7 @@ public:
             state->reversed[k] = false;
             state->value[k] = Monoid.e();
             state->aggregate[k] = Monoid.e();
-            if constexpr(stores_reverse) state->rev_aggregate[k] = Monoid.e();
+            if constexpr(stores_reverse) state->rev_aggregate[k] = reversed_value(Monoid.e());
         }
     }
     explicit LinkCutTree(const std::vector<S>& values):
@@ -304,7 +359,7 @@ public:
         for(int k = 0; k < _n; k++){
             state->value[k] = values[static_cast<std::size_t>(k)];
             state->aggregate[k] = state->value[k];
-            if constexpr(stores_reverse) state->rev_aggregate[k] = state->value[k];
+            if constexpr(stores_reverse) state->rev_aggregate[k] = reversed_value(state->value[k]);
             track_value(state->value[k]);
         }
     }
@@ -331,7 +386,7 @@ public:
         state->reversed[vertex] = false;
         state->value[vertex] = state->aggregate[vertex] = initial;
         track_value(initial);
-        if constexpr(stores_reverse) state->rev_aggregate[vertex] = initial;
+        if constexpr(stores_reverse) state->rev_aggregate[vertex] = reversed_value(initial);
         _n = next_size;
         return vertex;
     }
