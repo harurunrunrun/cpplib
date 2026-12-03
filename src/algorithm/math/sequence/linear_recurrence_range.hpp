@@ -40,21 +40,20 @@ Polynomial<MOD> shift_numerator_ntt(
     transform_polynomial(divisor_spectrum, denominator);
     transform_polynomial(reciprocal_spectrum, reciprocal);
 
-    const auto multiply_with_spectrum = [length](auto& coefficients, const auto& spectrum){
-        montgomery_ntt_internal::transform<MOD>(coefficients);
-        for(std::size_t i = 0; i < length; ++i) coefficients[i] *= spectrum[i];
-        montgomery_ntt_internal::transform<MOD>(coefficients, true);
-    };
-    const auto reduce = [&]{
-        // 被除数を 2d 項にそろえ、上位 d 項から逆順の商を求める。
-        for(std::size_t i = 0; i < degree; ++i) workspace[i] = value[2 * degree - 1 - i];
+    const auto reduce_spectrum = [&]{
+        // Only the high coefficients are needed to construct the reversed quotient.
+        std::copy(value.begin(), value.end(), workspace.begin());
+        montgomery_ntt_internal::transform<MOD>(workspace, true);
+        std::reverse_copy(workspace.begin() + degree, workspace.begin() + 2 * degree, workspace.begin());
         std::fill(workspace.begin() + degree, workspace.end(), Residue{});
-        multiply_with_spectrum(workspace, reciprocal_spectrum);
+        montgomery_ntt_internal::transform<MOD>(workspace);
+        for(std::size_t i = 0; i < length; ++i) workspace[i] *= reciprocal_spectrum[i];
+        montgomery_ntt_internal::transform<MOD>(workspace, true);
         std::reverse(workspace.begin(), workspace.begin() + degree);
         std::fill(workspace.begin() + degree, workspace.end(), Residue{});
-        multiply_with_spectrum(workspace, divisor_spectrum);
-        for(std::size_t i = 0; i < degree; ++i) value[i] -= workspace[i];
-        std::fill(value.begin() + degree, value.end(), Residue{});
+        montgomery_ntt_internal::transform<MOD>(workspace);
+        // Leave the remainder transformed so it can be squared directly.
+        for(std::size_t i = 0; i < length; ++i) value[i] -= workspace[i] * divisor_spectrum[i];
     };
 
     std::array<bool, std::numeric_limits<std::uint64_t>::digits> multiply_by_x{};
@@ -62,21 +61,26 @@ Polynomial<MOD> shift_numerator_ntt(
     for(std::uint64_t exponent = start; exponent > 1; exponent = exponent / 2 + exponent % 2){
         multiply_by_x[steps++] = (exponent & 1U) != 0;
     }
+    std::vector<Residue> x_spectrum;
+    if(!std::has_single_bit(start)){
+        x_spectrum.resize(length);
+        x_spectrum[1] = Residue(1);
+        montgomery_ntt_internal::transform<MOD>(x_spectrum);
+    }
     for(std::size_t i = 0; i < degree; ++i) value[i] = Residue((-denominator[i + 1]).val());
+    montgomery_ntt_internal::transform<MOD>(value);
     while(steps > 0){
-        montgomery_ntt_internal::transform<MOD>(value);
         for(auto& coefficient: value) coefficient *= coefficient;
-        montgomery_ntt_internal::transform<MOD>(value, true);
         if(multiply_by_x[--steps]){
-            std::move_backward(value.begin(), value.begin() + 2 * degree - 1, value.begin() + 2 * degree);
-            value[0] = Residue{};
+            for(std::size_t i = 0; i < length; ++i) value[i] *= x_spectrum[i];
         }
-        reduce();
+        reduce_spectrum();
     }
 
     transform_polynomial(workspace, numerator);
-    multiply_with_spectrum(value, workspace);
-    reduce();
+    for(std::size_t i = 0; i < length; ++i) value[i] *= workspace[i];
+    reduce_spectrum();
+    montgomery_ntt_internal::transform<MOD>(value, true);
     Polynomial<MOD> result(degree);
     for(std::size_t i = 0; i < degree; ++i) result[i] = Modint<MOD>::raw(value[i].value());
     polynomial_internal::trim(result);
