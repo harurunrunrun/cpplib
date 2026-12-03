@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -22,6 +23,7 @@ class EulerTourForest{
     int first_free = -1;
     std::unordered_map<std::uint64_t, std::pair<int, int>> edges;
     std::uint64_t state = 0x6a09e667f3bcc909ULL;
+    bool used_lazy_updates = false;
     std::uint64_t random(){
         std::uint64_t z = (state += 0x9e3779b97f4a7c15ULL);
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -135,14 +137,41 @@ class EulerTourForest{
         if(mid + 1 < right) range_add(node.right, std::max(0, left - mid - 1), right - mid - 1, value);
         pull(v);
     }
-    template<class Operation>
-    void visit_subtree_ranges(int v, int parent, Operation operation){
+    template<class Unsigned>
+    int range_add_unpushed(int v, int left, int right, const T& value){
+        if(left == right) return 0;
+        auto& node = nodes[v];
+        if(left == 0 && right == node.size){
+            apply(v, value);
+            return node.count;
+        }
+        const int middle = size_of(node.left);
+        int count = 0;
+        if(left < middle) count += range_add_unpushed<Unsigned>(node.left, left, std::min(right, middle), value);
+        if(left <= middle && middle < right && v < n){
+            node.value += value;
+            ++count;
+        }
+        if(middle + 1 < right){
+            count += range_add_unpushed<Unsigned>(node.right, std::max(0, left - middle - 1),
+                right - middle - 1, value);
+        }
+        node.sum = static_cast<T>(static_cast<Unsigned>(node.sum)
+            + static_cast<Unsigned>(value) * static_cast<Unsigned>(count));
+        return count;
+    }
+    std::pair<int, int> subtree_edges(int v, int parent) const{
         check(v);
         check(parent);
         const auto it = edges.find(key(v, parent));
         if(it == edges.end()) throw std::invalid_argument("Euler tour subtree parent is not adjacent");
         auto [enter, exit] = it->second;
         if(parent > v) std::swap(enter, exit);
+        return {enter, exit};
+    }
+    template<class Operation>
+    void visit_subtree_ranges(int v, int parent, Operation operation){
+        const auto [enter, exit] = subtree_edges(v, parent);
         const auto [tree, first] = locate(enter);
         const int last = locate(exit).second;
         // 親から入る辺と親に戻る辺の間が、巡回順で見た部分木になる。
@@ -151,6 +180,45 @@ class EulerTourForest{
             operation(tree, first + 1, nodes[tree].size);
             operation(tree, 0, last);
         }
+    }
+    template<class U>
+    struct Prefix{
+        int root, position;
+        U sum;
+    };
+    template<bool Lazy, class U>
+    Prefix<U> prefix_before(int child) const{
+        const auto& token = nodes[child];
+        int position = size_of(token.left);
+        U sum = static_cast<U>(sum_of(token.left));
+        int count = 0;
+        if constexpr(Lazy){
+            count = count_of(token.left);
+            sum += static_cast<U>(token.lazy) * static_cast<U>(count);
+        }
+        for(int parent = token.parent; parent != -1; parent = nodes[parent].parent){
+            const auto& node = nodes[parent];
+            const bool from_right = node.right == child;
+            if(from_right){
+                position += 1 + size_of(node.left);
+                sum += static_cast<U>(sum_of(node.left)) + static_cast<U>(node.value);
+                if constexpr(Lazy) count += count_of(node.left);
+            }
+            if constexpr(Lazy){
+                sum += static_cast<U>(node.lazy) * static_cast<U>(count);
+                count += from_right && parent < n;
+            }
+            child = parent;
+        }
+        return {child, position, sum};
+    }
+    template<bool Lazy, class U>
+    T subtree_sum_from_prefixes(int enter, int exit) const{
+        const auto first = prefix_before<Lazy, U>(enter);
+        const auto last = prefix_before<Lazy, U>(exit);
+        U sum = last.sum - first.sum;
+        if(first.position > last.position) sum += static_cast<U>(nodes[first.root].sum);
+        return static_cast<T>(sum);
     }
     int edge_node(){
         int v;
@@ -202,8 +270,18 @@ public:
         for(; v != -1; v = nodes[v].parent) nodes[v].sum += x;
     }
     T component_sum(int v) const{ check(v); return nodes[root(v)].sum; }
-    void component_add(int v, const T& x){ check(v); apply(root(v), x); }
+    void component_add(int v, const T& x){
+        check(v);
+        used_lazy_updates = true;
+        apply(root(v), x);
+    }
     T subtree_sum(int v, int parent){
+        if constexpr(std::is_integral_v<T> && sizeof(T) >= sizeof(unsigned)){
+            using Unsigned = std::make_unsigned_t<T>;
+            const auto [enter, exit] = subtree_edges(v, parent);
+            if(used_lazy_updates) return subtree_sum_from_prefixes<true, Unsigned>(enter, exit);
+            return subtree_sum_from_prefixes<false, Unsigned>(enter, exit);
+        }
         T answer{};
         visit_subtree_ranges(v, parent, [&](int tree, int left, int right){
             answer += range_sum(tree, left, right);
@@ -212,7 +290,10 @@ public:
     }
     void subtree_add(int v, int parent, const T& x){
         visit_subtree_ranges(v, parent, [&](int tree, int left, int right){
-            range_add(tree, left, right, x);
+            used_lazy_updates = true;
+            if constexpr(std::is_integral_v<T> && sizeof(T) >= sizeof(unsigned)){
+                range_add_unpushed<std::make_unsigned_t<T>>(tree, left, right, x);
+            }else range_add(tree, left, right, x);
         });
     }
 };
