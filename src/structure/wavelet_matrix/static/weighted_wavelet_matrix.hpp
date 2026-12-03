@@ -161,10 +161,7 @@ public:
 
         for(int bit = bit_count - 1; bit >= 0; --bit){
             auto& level = state->levels[bit].emplace(_n);
-            for(int k = 0; k < _n; k++){
-                if(((*current)[k] >> bit) & 1) level.dictionary.set(k);
-            }
-            level.dictionary.build();
+            level.dictionary.build_from_bits([&](int k){ return ((*current)[k] >> bit) & U{1}; });
             level.middle = level.dictionary.rank(false, _n);
             int left = 0, right = level.middle;
             for(int k = 0; k < _n; k++){

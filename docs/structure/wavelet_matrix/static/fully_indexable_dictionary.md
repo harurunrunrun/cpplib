@@ -45,6 +45,7 @@ int rank(bool value, int l, int r) const
 ```
 
 区間 $[0, r)$ または $[l, r)$ にある `value` の個数を返す。
+rank は、語ごとの累積数と、境界を含む語に残るビットの個数から求める。x86-64 で POPCNT を指定せずにコンパイルした場合は、語内を整数演算でまとめて数える。
 
 ## select
 

@@ -12,11 +12,17 @@
 #include <stdexcept>
 #include <vector>
 
+template<class T, class W, int MAX_SIZE, int BIT_WIDTH>
+struct WeightedWaveletMatrix;
+
 template<int MAX_SIZE = -1>
 struct FullyIndexableDictionary{
     static_assert(MAX_SIZE == -1 || MAX_SIZE >= 0);
 
 private:
+    template<class, class, int, int>
+    friend struct WeightedWaveletMatrix;
+
     static constexpr int fixed_word_count = MAX_SIZE < 0 ? 0 : MAX_SIZE / 64 + (MAX_SIZE % 64 != 0);
     int word_count = 0;
     int _n = 0;
@@ -25,6 +31,42 @@ private:
 
     void check_position(int k, const char* message) const{
         if(k < 0 || _n < k)[[unlikely]] throw std::runtime_error(message);
+    }
+
+    static int count_ones(std::uint64_t word){
+#if defined(__x86_64__) && !defined(__POPCNT__)
+        // Count bits in pairs, then in groups of four and eight.
+        word -= (word >> 1) & 0x5555555555555555ULL;
+        word = (word & 0x3333333333333333ULL) + ((word >> 2) & 0x3333333333333333ULL);
+        word = (word + (word >> 4)) & 0x0f0f0f0f0f0f0f0fULL;
+        return static_cast<int>((word * 0x0101010101010101ULL) >> 56);
+#else
+        return std::popcount(word);
+#endif
+    }
+
+    template<class IsOne>
+    void build_from_bits(IsOne is_one){
+        prefix[0] = 0;
+        const int words = _n / 64 + (_n % 64 != 0);
+        for(int k = 0; k < words; ++k){
+            const int start = k * 64;
+            const int length = std::min(64, _n - start);
+            std::uint64_t word = 0;
+            int i = 0;
+            for(; i + 4 <= length; i += 4){
+                const std::uint64_t bits = static_cast<std::uint64_t>(is_one(start + i))
+                    | (static_cast<std::uint64_t>(is_one(start + i + 1)) << 1)
+                    | (static_cast<std::uint64_t>(is_one(start + i + 2)) << 2)
+                    | (static_cast<std::uint64_t>(is_one(start + i + 3)) << 3);
+                word |= bits << i;
+            }
+            for(; i < length; ++i){
+                word |= static_cast<std::uint64_t>(is_one(start + i)) << i;
+            }
+            bit[k] = word;
+            prefix[k + 1] = prefix[k] + count_ones(word);
+        }
     }
 
 public:
@@ -58,7 +100,7 @@ public:
     void build(){
         prefix[0] = 0;
         for(int k = 0; k < word_count; k++){
-            prefix[k + 1] = prefix[k] + std::popcount(bit[k]);
+            prefix[k + 1] = prefix[k] + count_ones(bit[k]);
         }
     }
 
@@ -73,8 +115,8 @@ public:
         check_position(r, "library assertion fault: range violation (rank).");
         int word = r >> 6;
         int ones = prefix[word];
-        if((r & 63) != 0 && word < word_count){
-            ones += std::popcount(bit[word] & ((std::uint64_t{1} << (r & 63)) - 1));
+        if((r & 63) != 0){
+            ones += count_ones(bit[word] & ((std::uint64_t{1} << (r & 63)) - 1));
         }
         return value ? ones : r - ones;
     }
