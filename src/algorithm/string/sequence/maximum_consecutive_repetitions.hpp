@@ -107,40 +107,41 @@ public:
     }
 };
 
-inline void inspect_lyndon_roots(
-    const std::vector<int>& rank,
+template<bool ReverseOrder, class Inspect>
+void inspect_lyndon_roots(
+    const std::string& text,
     const LcpQuery& forward,
     const LcpQuery& backward,
-    int& answer
+    std::vector<int>& stack,
+    Inspect& inspect
 ){
+    const auto& rank = forward.ranks();
     const int length = static_cast<int>(rank.size());
-    std::vector<int> next_smaller(static_cast<std::size_t>(length), length);
-    std::vector<int> stack;
-    stack.reserve(static_cast<std::size_t>(length));
-    for(int index = 0; index < length; ++index){
-        while(!stack.empty() &&
-              rank[static_cast<std::size_t>(index)] <
-                  rank[static_cast<std::size_t>(stack.back())]){
-            next_smaller[static_cast<std::size_t>(stack.back())] = index;
+    stack.clear();
+    for(int right = 0; right < length; ++right){
+        while(!stack.empty() && (ReverseOrder ? rank[right] > rank[stack.back()]
+                                              : rank[right] < rank[stack.back()])){
+            const int left = stack.back();
             stack.pop_back();
+            const int period = right - left;
+            const int extend_right = text[left] == text[right] ? forward.query(left, right) : 0;
+            const int extend_left = left > 0 && text[left - 1] == text[right - 1]
+                ? backward.query(length - left, length - right) : 0;
+            if(extend_left + extend_right >= period){
+                inspect(left - extend_left, right + extend_right, period);
+            }
         }
-        stack.push_back(index);
+        stack.push_back(right);
     }
+}
 
-    for(int left = 0; left < length; ++left){
-        const int right = next_smaller[static_cast<std::size_t>(left)];
-        if(right == length) continue;
-        const int period = right - left;
-        const int common_right = forward.query(left, right);
-        const int common_left = left == 0 ? 0 : backward.query(
-            length - left, length - right
-        );
-        if(common_left + common_right >= period){
-            answer = std::max(
-                answer, 1 + (common_left + common_right) / period
-            );
-        }
-    }
+template<class Inspect>
+void inspect_runs(const std::string& text, const LcpQuery& forward,
+                  const LcpQuery& backward, Inspect inspect){
+    std::vector<int> stack;
+    stack.reserve(text.size());
+    inspect_lyndon_roots<false>(text, forward, backward, stack, inspect);
+    inspect_lyndon_roots<true>(text, forward, backward, stack, inspect);
 }
 
 } // namespace maximum_consecutive_repetitions_internal
@@ -161,14 +162,10 @@ inline int maximum_consecutive_repetitions(const std::string& text){
     const maximum_consecutive_repetitions_internal::LcpQuery backward(reversed);
 
     int answer = 1;
-    std::vector<int> rank = forward.ranks();
-    maximum_consecutive_repetitions_internal::inspect_lyndon_roots(
-        rank, forward, backward, answer
-    );
-    for(int& value: rank) value = length - 1 - value;
-    maximum_consecutive_repetitions_internal::inspect_lyndon_roots(
-        rank, forward, backward, answer
-    );
+    maximum_consecutive_repetitions_internal::inspect_runs(text, forward, backward,
+        [&](int left, int right, int period){
+            answer = std::max(answer, (right - left) / period);
+        });
     return answer;
 }
 
