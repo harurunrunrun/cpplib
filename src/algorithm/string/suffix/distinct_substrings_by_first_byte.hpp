@@ -2,30 +2,24 @@
 #define CPPLIB_SRC_ALGORITHM_STRING_SUFFIX_DISTINCT_SUBSTRINGS_BY_FIRST_BYTE_HPP_INCLUDED
 
 #include <array>
+#include <cstddef>
 #include <string>
-#include <vector>
 
+#include "suffix_array.hpp"
 #include "suffix_automaton.hpp"
 
 inline std::array<long long, 256>
 distinct_substrings_by_first_byte(const std::string& text){
-    using suffix_automaton_internal::ByteSuffixAutomaton;
+    (void)suffix_automaton_internal::checked_byte_suffix_automaton_state_capacity(text.size());
     std::array<long long, 256> result{};
-    const ByteSuffixAutomaton automaton(text);
-    const std::vector<int> order = automaton.length_order();
-    std::vector<long long> path_count(
-        static_cast<std::size_t>(automaton.size()), 1
-    );
-    for(std::size_t position = order.size(); position > 1; --position){
-        const int state = order[position - 1];
-        long long& count = path_count[static_cast<std::size_t>(state)];
-        for(const auto& [byte, target]: automaton[state].next){
-            static_cast<void>(byte);
-            count += path_count[static_cast<std::size_t>(target)];
-        }
-    }
-    for(const auto& [byte, target]: automaton[0].next){
-        result[byte] = path_count[static_cast<std::size_t>(target)];
+    const auto suffixes = suffix_array(text);
+    const auto lcp = lcp_array(text, suffixes);
+    const int size = static_cast<int>(text.size());
+    for(std::size_t rank = 0; rank < suffixes.size(); ++rank){
+        const int begin = suffixes[rank];
+        const int common = rank > 0 ? lcp[rank - 1] : 0;
+        const auto byte = static_cast<unsigned char>(text[begin]);
+        result[byte] += size - begin - common;
     }
     return result;
 }
