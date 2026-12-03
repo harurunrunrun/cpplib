@@ -53,9 +53,17 @@ T pfaffian(std::vector<std::vector<T>> matrix){
         while(pivot < size && matrix[first][pivot] == T{}) ++pivot;
         if(pivot == size) return T{};
         if(pivot != first + 1){
-            std::swap(matrix[pivot], matrix[first + 1]);
-            for(std::size_t row = 0; row < size; ++row){
-                std::swap(matrix[row][pivot], matrix[row][first + 1]);
+            const std::size_t second = first + 1;
+            std::swap(matrix[first][second], matrix[first][pivot]);
+            // Exchange indices using the upper triangle of the alternating matrix.
+            for(std::size_t index = second + 1; index < pivot; ++index){
+                const T prior = matrix[second][index];
+                matrix[second][index] = -matrix[index][pivot];
+                matrix[index][pivot] = -prior;
+            }
+            matrix[second][pivot] = -matrix[second][pivot];
+            for(std::size_t index = pivot + 1; index < size; ++index){
+                std::swap(matrix[second][index], matrix[pivot][index]);
             }
             result = -result;
         }
@@ -63,13 +71,15 @@ T pfaffian(std::vector<std::vector<T>> matrix){
         const T pivot_value = matrix[first][first + 1];
         result *= pivot_value;
         const T inverse = T(1) / pivot_value;
+        const auto& first_row = matrix[first];
+        const auto& second_row = matrix[first + 1];
         for(std::size_t row = first + 2; row < size; ++row){
+            if(first_row[row] == T{} && second_row[row] == T{}) continue;
+            const T first_factor = first_row[row] * inverse;
+            const T second_factor = second_row[row] * inverse;
             for(std::size_t column = row + 1; column < size; ++column){
-                matrix[row][column] -= (
-                    matrix[first][row] * matrix[first + 1][column]
-                    - matrix[first][column] * matrix[first + 1][row]
-                ) * inverse;
-                matrix[column][row] = -matrix[row][column];
+                matrix[row][column] -= first_factor * second_row[column]
+                    - second_factor * first_row[column];
             }
         }
     }
