@@ -19,7 +19,7 @@ DequePalindromeQueries<26> dynamic;
 DequePalindromeQueries<26, 100002, 100000> fixed;
 ```
 
-- 時間計算量: 固定長版 $O(\texttt{MAX_NODES}\cdot\texttt{ALPHABET}+\texttt{MAX_LENGTH})$
+- 時間計算量: 固定長版 $O(\texttt{ALPHABET}+\texttt{MAX_LENGTH})$
 - 空間計算量: 固定長版 $O(\texttt{MAX_NODES}\cdot\texttt{ALPHABET}+\texttt{MAX_LENGTH})$。可変長版は、作られたノード数 $S$、最大保持長 $L$、$A$ を `ALPHABET` として $O(AS+L)$
 
 ## 更新と結果

@@ -3,10 +3,13 @@
 
 #include "../../../structure/array/static_or_vector.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
+#include <vector>
 
 struct DequePalindromeStatistics{
     int distinct_palindromes;
@@ -23,19 +26,19 @@ struct DequePalindromicTree{
 private:
     static constexpr int ODD_ROOT = 0;
     static constexpr int EVEN_ROOT = 1;
+    // Transitions lead to palindrome nodes, whose indices start at 2.
+    static constexpr int NO_TRANSITION = 0;
+    static constexpr bool fixed_nodes = MAX_NODES >= 0 && MAX_LENGTH >= 0;
+    static constexpr int node_batch = 64;
 
     struct Node{
         std::array<int, ALPHABET> next;
-        int parent = ODD_ROOT;
-        int link = ODD_ROOT;
-        int quick = ODD_ROOT;
-        int length = 0;
-        int surface_count = 0;
-        int link_count = 0;
-
-        Node(){
-            next.fill(-1);
-        }
+        int parent;
+        int link;
+        int quick;
+        int length;
+        int surface_count;
+        int link_count;
     };
 
     struct DequeNode{
@@ -100,17 +103,16 @@ private:
         }
     };
 
-    std::unique_ptr<cpplib_detail::StaticOrVector<Node, ((MAX_NODES < 0 || MAX_LENGTH < 0) ? -1 : static_cast<std::ptrdiff_t>(MAX_NODES))>> nodes =
-        std::make_unique<cpplib_detail::StaticOrVector<Node, ((MAX_NODES < 0 || MAX_LENGTH < 0) ? -1 : static_cast<std::ptrdiff_t>(MAX_NODES))>>();
+    std::conditional_t<fixed_nodes, std::unique_ptr<Node[]>, std::vector<Node>> nodes;
     CircularDeque text;
     int used_nodes = 2;
     int active_nodes = 0;
 
     Node& node(int index){
-        return (*nodes)[static_cast<std::size_t>(index)];
+        return nodes[static_cast<std::size_t>(index)];
     }
     const Node& node(int index) const{
-        return (*nodes)[static_cast<std::size_t>(index)];
+        return nodes[static_cast<std::size_t>(index)];
     }
 
     int char_id(char c) const{
@@ -128,12 +130,20 @@ private:
         }
     }
 
+    void initialize_node_batch(int first){
+        const int count = std::min(node_batch, MAX_NODES - first);
+        std::fill_n(nodes.get() + first, count, Node{});
+    }
+
     int new_node(){
         if(used_nodes == MAX_NODES)[[unlikely]]{
             throw std::runtime_error("library assertion fault: capacity exceeded (node).");
         }
-        nodes->ensure(static_cast<std::size_t>(used_nodes) + 1);
-        node(used_nodes) = Node();
+        if constexpr(fixed_nodes){
+            if(used_nodes % node_batch == 0) initialize_node_batch(used_nodes);
+        }else{
+            nodes.emplace_back();
+        }
         return used_nodes++;
     }
 
@@ -176,14 +186,14 @@ private:
 
 public:
     DequePalindromicTree(){
-        nodes->resize(2);
-        node(ODD_ROOT) = Node();
+        if constexpr(fixed_nodes){
+            // Initialize each contiguous batch before a node in it is first used.
+            nodes = std::make_unique_for_overwrite<Node[]>(MAX_NODES);
+            initialize_node_batch(0);
+        }else{
+            nodes.resize(2);
+        }
         node(ODD_ROOT).length = -1;
-        node(ODD_ROOT).parent = ODD_ROOT;
-        node(ODD_ROOT).link = ODD_ROOT;
-        node(ODD_ROOT).quick = ODD_ROOT;
-        node(EVEN_ROOT) = node(ODD_ROOT);
-        node(EVEN_ROOT).length = 0;
     }
 
     DequePalindromicTree(const DequePalindromicTree&) = delete;
@@ -203,7 +213,7 @@ public:
         int palindrome = node(parent).next[static_cast<std::size_t>(character)];
         int suffix = EVEN_ROOT;
 
-        if(palindrome == -1){
+        if(palindrome == NO_TRANSITION){
             palindrome = new_node();
             node(palindrome).parent = parent;
             node(palindrome).length = node(parent).length + 2;
@@ -249,7 +259,7 @@ public:
         int palindrome = node(parent).next[static_cast<std::size_t>(character)];
         int suffix = EVEN_ROOT;
 
-        if(palindrome == -1){
+        if(palindrome == NO_TRANSITION){
             palindrome = new_node();
             node(palindrome).parent = parent;
             node(palindrome).length = node(parent).length + 2;
@@ -302,7 +312,7 @@ public:
         }
         --node(palindrome).surface_count;
         if(node(palindrome).link_count == 0 && node(palindrome).surface_count == 0){
-            node(node(palindrome).parent).next[static_cast<std::size_t>(character)] = -1;
+            node(node(palindrome).parent).next[static_cast<std::size_t>(character)] = NO_TRANSITION;
             --node(suffix).link_count;
             --active_nodes;
         }
@@ -326,7 +336,7 @@ public:
         }
         --node(palindrome).surface_count;
         if(node(palindrome).link_count == 0 && node(palindrome).surface_count == 0){
-            node(node(palindrome).parent).next[static_cast<std::size_t>(character)] = -1;
+            node(node(palindrome).parent).next[static_cast<std::size_t>(character)] = NO_TRANSITION;
             --node(suffix).link_count;
             --active_nodes;
         }

@@ -36,7 +36,7 @@ DequePalindromicTree<26, 100002, 100000> fixed;
 DequePalindromicTree<ALPHABET> tree;
 ```
 
-空文字列を表す回文木を構築する。固定長版の配列はヒープ上に確保する。
+空文字列を表す回文木を構築する。固定長版の配列はヒープ上に確保し、回文ノードは必要になったまとまりから順に初期化する。
 コピーコンストラクタとコピー代入は使用できない。ムーブは $O(1)$ である。
 
 ## 更新
@@ -100,7 +100,7 @@ $N$ を更新直前の文字列長、$A$ を `ALPHABET` とする。quick link �
 
 | API | 時間計算量 |
 | --- | --- |
-| コンストラクタ | 固定長版 $O(\texttt{MAX_NODES}\cdot A+\texttt{MAX_LENGTH})$、可変長版 $O(A)$ |
+| コンストラクタ | 固定長版 $O(A+\texttt{MAX_LENGTH})$、可変長版 $O(A)$ |
 | ムーブコンストラクタ / ムーブ代入 | $O(1)$ |
 | `push_front(c)` / `push_back(c)` | 最悪 $O(\log(N+1)+A)$（可変長版では再確保を償却して含む） |
 | `pop_front()` / `pop_back()` | 最悪 $O(1)$ |
