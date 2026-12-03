@@ -128,6 +128,8 @@ Modint<MOD> math::sum_of_multiplicative_function_large(
 
 $f(p^e)=ae+bp$（$a$ は `exponent_coefficient`、$b$ は `prime_coefficient`）を満たす乗法的関数について $\sum_{i=1}^{n}f(i)$ を返す。内部で 2 成分の素数累積和を作って合成する。`n == 0` では $0$ を返し、保証する上限を超えると `std::invalid_argument` を送出する。
 
+$a=b=0$ かつ $n\geq 1$ のときは、$f(1)=1$ だけが寄与するため、篩の構築を省略して $O(1)$ で返す。
+
 ## アルゴリズム
 
 $\lfloor N/i\rfloor$ の相異なる $O(\sqrt N)$ 個の値だけを保持し、素数の個数と素数の和をエラトステネスの篩の要領で更新する。その後、最小素因数とその指数を固定する DFS で素数冪を列挙する。$p^3$ が残りの上限を超える枝は素数累積和を使って一括で処理するので、すべての整数やすべての合成数を列挙することはない。

@@ -392,8 +392,12 @@ Modint<MOD> sum_of_multiplicative_function_large(
     Modint<MOD> exponent_coefficient,
     Modint<MOD> prime_coefficient
 ){
-    LargeMultiplicativeFunctionSummatory<MOD> summatory(n);
     if(n == 0) return Modint<MOD>(0);
+    if(n <= sum_multiplicative_function_large_max_n &&
+       exponent_coefficient == Modint<MOD>(0) && prime_coefficient == Modint<MOD>(0)){
+        return Modint<MOD>(1);
+    }
+    LargeMultiplicativeFunctionSummatory<MOD> summatory(n);
 
     auto components = summatory.prime_prefix_components();
     for(std::size_t index = 0;
