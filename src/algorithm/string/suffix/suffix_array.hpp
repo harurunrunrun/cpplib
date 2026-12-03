@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -11,7 +12,18 @@
 #include <utility>
 #include <vector>
 
+#include "../../other/utility/coordinate_compression.hpp"
+
 namespace suffix_array_internal{
+
+template<class T>
+bool has_many_distinct_samples(const std::vector<T>& values){
+    std::array<T, 128> sample;
+    const auto stride = values.size() / sample.size();
+    for(std::size_t i = 0; i < sample.size(); ++i) sample[i] = values[i * stride];
+    std::sort(sample.begin(), sample.end());
+    return std::unique(sample.begin(), sample.end()) > sample.begin() + 3 * sample.size() / 4;
+}
 
 // sa is sorted by the first k elements of each suffix and rank[i] is the class of
 // suffix i under that order.  If few suffixes share a class with another one,
@@ -461,6 +473,28 @@ std::vector<int> suffix_array(const std::vector<T>& s){
         if(span < s.size()){
             for(int i = 0; i < n; ++i) rank[i] = static_cast<int>(distance_from_min(s[i]));
             return suffix_array_internal::sa_is(rank, static_cast<int>(span));
+        }
+        if constexpr(cpplib_detail::supports_packed_coordinate_indices<T>){
+            if(n >= 4096 && suffix_array_internal::has_many_distinct_samples(s)){
+                int upper = 0;
+                {
+                    const auto order = cpplib_detail::order_packed_coordinate_indices(
+                        s, static_cast<std::int64_t>(*minimum)
+                    );
+                    auto previous = order.front() >> 32;
+                    for(const auto entry: order){
+                        const auto key = entry >> 32;
+                        upper += key != previous;
+                        rank[static_cast<std::uint32_t>(entry)] = upper;
+                        previous = key;
+                    }
+                    if(upper == n - 1){
+                        for(int i = 0; i < n; ++i) rank[i] = static_cast<std::uint32_t>(order[i]);
+                        return rank;
+                    }
+                }
+                return suffix_array_internal::build_general(std::move(rank), upper + 1);
+            }
         }
     }
     int upper = 0;

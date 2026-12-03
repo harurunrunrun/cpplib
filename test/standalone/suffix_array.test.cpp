@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <random>
 #include <string>
 #include <vector>
@@ -96,6 +98,29 @@ int main(){
         assert(suffix_array(narrow) == expected);
         assert(suffix_array(wide) == expected);
         assert(suffix_array(tokens) == expected);
+    }
+
+    {
+        std::vector<std::int32_t> integers;
+        std::vector<std::uint32_t> unique;
+        std::vector<int> reversed;
+        constexpr int size = 4193;
+        for(int i = 0; i < size; ++i){
+            const int symbol = i % 211;
+            integers.push_back(static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::min())
+                + 20'000'000LL * symbol);
+            unique.push_back(std::numeric_limits<std::uint32_t>::max() - 65536U * i);
+            reversed.push_back(size - 1 - i);
+        }
+        integers[210] = std::numeric_limits<std::int32_t>::max();
+        std::vector<int> expected(size);
+        std::iota(expected.begin(), expected.end(), 0);
+        std::sort(expected.begin(), expected.end(), [&](int left, int right){
+            return std::lexicographical_compare(integers.begin() + left, integers.end(),
+                integers.begin() + right, integers.end());
+        });
+        assert(suffix_array(integers) == expected);
+        assert(suffix_array(unique) == reversed);
     }
 
     std::mt19937 rng(20260720);
