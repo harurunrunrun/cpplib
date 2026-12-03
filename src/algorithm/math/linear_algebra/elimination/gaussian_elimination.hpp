@@ -587,6 +587,35 @@ struct GF2LinearSystemSolution<static_cast<std::size_t>(-1)>{
     std::vector<int> pivot_columns;
 };
 
+namespace gf2_block_internal{
+
+template<class Row>
+bool use_subset_table(const std::vector<Row>& matrix, std::size_t columns){
+    if(matrix.size() < 96 || columns < 32) return false;
+    constexpr std::size_t sample_rows = 8, sample_columns = 16;
+    const std::size_t row_step = matrix.size() / sample_rows;
+    const std::size_t column_step = columns / sample_columns;
+    int ones = 0;
+    for(std::size_t i = 0; i < sample_rows; ++i){
+        const auto& row = matrix[i * row_step];
+        for(std::size_t j = 0; j < sample_columns; ++j){
+            ones += row[j * column_step + i % column_step];
+        }
+    }
+    return ones >= static_cast<int>(sample_rows * sample_columns / 3);
+}
+
+template<class Row>
+unsigned subset_index(const Row& row, std::size_t start, std::size_t length){
+    unsigned pattern = 0;
+    for(std::size_t bit = 0; bit < length; ++bit){
+        pattern |= static_cast<unsigned>(row[start + bit]) << bit;
+    }
+    return pattern;
+}
+
+} // namespace gf2_block_internal
+
 namespace gf2_dynamic_internal{
 using PackedMatrix = std::vector<std::vector<std::uint64_t>>;
 inline PackedMatrix pack(const std::vector<std::vector<bool>>& input, std::size_t columns){
