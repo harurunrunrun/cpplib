@@ -79,14 +79,15 @@ std::pair<std::vector<int>, bool> finishing_order(
     return {std::move(order), has_cycle};
 }
 
-inline StronglyConnectedComponentsResult singleton_components(const std::vector<int>& order){
+template<bool StoreGroups = true>
+StronglyConnectedComponentsResult singleton_components(const std::vector<int>& order){
     const int n = static_cast<int>(order.size());
     StronglyConnectedComponentsResult result{n, std::vector<int>(n), {}};
-    result.groups.reserve(n);
+    if constexpr(StoreGroups) result.groups.reserve(n);
     for(int id = 0; id < n; ++id){
         const int vertex = order[n - 1 - id];
         result.id[vertex] = id;
-        result.groups.push_back({vertex});
+        if constexpr(StoreGroups) result.groups.push_back({vertex});
     }
     return result;
 }
@@ -121,10 +122,8 @@ public:
     }
 };
 
-}  // namespace strongly_connected_components_detail
-
-inline StronglyConnectedComponentsResult strongly_connected_components(const std::vector<std::vector<int>>& graph){
-    using namespace strongly_connected_components_detail;
+template<bool StoreGroups>
+StronglyConnectedComponentsResult find_components(const std::vector<std::vector<int>>& graph){
     if(graph.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
         throw std::length_error("SCC graph is too large");
     }
@@ -134,20 +133,20 @@ inline StronglyConnectedComponentsResult strongly_connected_components(const std
             throw std::runtime_error("library assertion fault: range violation (strongly_connected_components).");
         }
     });
-    if(!has_cycle) return singleton_components(order);
+    if(!has_cycle) return singleton_components<StoreGroups>(order);
     const ReverseAdjacency reverse_graph(graph);
-    StronglyConnectedComponentsResult result;
+    StronglyConnectedComponentsResult result{0, {}, {}};
     result.id.assign(n, -1);
     std::vector<Frame> stack;
     stack.reserve(n);
     for(auto iterator = order.rbegin(); iterator != order.rend(); ++iterator){
         const int start = *iterator;
         if(result.id[start] != -1) continue;
-        const int id = static_cast<int>(result.groups.size());
-        auto& group = result.groups.emplace_back();
+        const int id = result.count++;
+        if constexpr(StoreGroups) result.groups.emplace_back();
         const auto enter = [&](int v){
             result.id[v] = id;
-            group.push_back(v);
+            if constexpr(StoreGroups) result.groups.back().push_back(v);
             stack.push_back({v, 0});
         };
         enter(start);
@@ -163,8 +162,13 @@ inline StronglyConnectedComponentsResult strongly_connected_components(const std
             }
         }
     }
-    result.count = static_cast<int>(result.groups.size());
     return result;
+}
+
+}  // namespace strongly_connected_components_detail
+
+inline StronglyConnectedComponentsResult strongly_connected_components(const std::vector<std::vector<int>>& graph){
+    return strongly_connected_components_detail::find_components<true>(graph);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_STRONGLY_CONNECTED_STRONGLY_CONNECTED_COMPONENTS_HPP_INCLUDED

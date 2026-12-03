@@ -38,13 +38,13 @@ struct TwoSat{
     }
 
     bool satisfiable(){
-        auto scc = strongly_connected_components(graph);
+        const auto id = strongly_connected_components_detail::find_components<false>(graph).id;
         for(int i = 0; i < n; i++){
-            if(scc.id[static_cast<std::size_t>(2 * i)] == scc.id[static_cast<std::size_t>(2 * i + 1)]){
+            if(id[static_cast<std::size_t>(2 * i)] == id[static_cast<std::size_t>(2 * i + 1)]){
                 return false;
             }
             answer[static_cast<std::size_t>(i)] =
-                scc.id[static_cast<std::size_t>(2 * i)] < scc.id[static_cast<std::size_t>(2 * i + 1)];
+                id[static_cast<std::size_t>(2 * i)] < id[static_cast<std::size_t>(2 * i + 1)];
         }
         return true;
     }
