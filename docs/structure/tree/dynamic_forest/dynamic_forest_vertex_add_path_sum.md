@@ -82,6 +82,7 @@ void add_vertex(int vertex, const T& delta)
 ```
 
 頂点 `vertex` の値に `delta` を加える。
+Link-Cut Tree を使う 2 種類では、補助木を一度露出して頂点値と集約値を更新する。
 
 ## `path_sum`
 

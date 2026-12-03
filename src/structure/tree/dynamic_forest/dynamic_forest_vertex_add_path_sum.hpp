@@ -68,7 +68,9 @@ public:
     }
 
     void add_vertex(int vertex, const T& delta){
-        if constexpr(requires(Backend& backend){
+        if constexpr(requires { tree.add_path_sum_vertex(vertex, delta); }){
+            tree.add_path_sum_vertex(vertex, delta);
+        }else if constexpr(requires(Backend& backend){
             backend.path_apply(vertex, vertex, delta);
         }){
             tree.path_apply(vertex, vertex, delta);

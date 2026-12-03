@@ -214,6 +214,12 @@ private:
         if(!expose_path_unchecked(u, v))[[unlikely]] throw std::runtime_error(disconnected_error);
         return state->aggregate[v];
     }
+    void add_path_sum_vertex(int v, const T& delta){
+        check_vertex(v, "library assertion fault: range violation (path_apply).");
+        access(v);
+        state->value[v] = MonoidActLen.mapping(delta, state->value[v], 1);
+        pull(v);
+    }
     int kth_in_auxiliary_tree(int v, int k){
         while(true){
             push(v);

@@ -223,6 +223,12 @@ private:
         if(!expose_path_unchecked(u, v))[[unlikely]] throw std::runtime_error(disconnected_error);
         return state->aggregate[v];
     }
+    void add_path_sum_vertex(int v, const S& delta){
+        check_vertex(v, "library assertion fault: range violation (get).");
+        access(v);
+        state->value[v] = S(state->value[v]) + delta;
+        pull(v);
+    }
     void link_through_isolated_vertex(int first, int middle, int second, const S& value){
         make_root_unchecked(first);
         state->value[middle] = state->aggregate[middle] = value;
