@@ -114,6 +114,8 @@ ClusterStatistics cluster_statistics(int v)
 
 `v` を含む Top Tree にある `edge`、`compress`、`rake` クラスタの個数と最大深さ `depth` を返す。`total()` は 3 種類の合計を返す。
 
+探索用の一時領域は呼び出し時に確保する。
+
 ## 時間計算量
 
 - $O(N)$

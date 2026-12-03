@@ -10,6 +10,7 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace top_tree_internal{
 
@@ -88,15 +89,11 @@ private:
         cpplib_detail::StaticOrVector<Vertex, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(2 * MAX_SIZE))> vertices;
         cpplib_detail::StaticOrVector<Node, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> nodes;
         cpplib_detail::StaticOrVector<Node*, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> stack_node{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> stack_depth{};
-        cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> seen{};
         explicit State(int n){
             if(n < 0 || (MAX_SIZE < 0 && n > std::numeric_limits<int>::max() / 4)) throw std::length_error("tree index capacity exceeded");
             vertices.resize(static_cast<std::size_t>(2 * n));
             nodes.resize(static_cast<std::size_t>(4 * n));
             stack_node.resize(static_cast<std::size_t>(4 * n));
-            stack_depth.resize(static_cast<std::size_t>(4 * n));
-            seen.resize(static_cast<std::size_t>(4 * n));
         }
     };
 
@@ -651,30 +648,24 @@ public:
 
     Statistics statistics(Vertex* vertex){
         Node* root = expose(vertex);
-        state->seen.fill(false);
         Statistics result;
-        int count = 0;
-        state->stack_node[count] = root;
-        state->stack_depth[count++] = 1;
-        while(count > 0){
-            --count;
-            Node* node = state->stack_node[count];
-            int depth = state->stack_depth[count];
+        std::vector<unsigned char> seen(static_cast<std::size_t>(node_used));
+        std::vector<std::pair<Node*, int>> stack{{root, 1}};
+        while(!stack.empty()){
+            const auto [node, depth] = stack.back();
+            stack.pop_back();
             int index = static_cast<int>(node - state->nodes.data());
-            if(index < 0 || node_used <= index || state->seen[index]) continue;
-            state->seen[index] = true;
+            if(index < 0 || node_used <= index || seen[index]) continue;
+            seen[index] = true;
             result.depth = std::max(result.depth, depth);
             if(node->type == Type::Edge) ++result.edge;
             else if(node->type == Type::Compress) ++result.compress;
             else ++result.rake;
             if(node->type != Type::Edge){
-                state->stack_node[count] = node->child[0];
-                state->stack_depth[count++] = depth + 1;
-                state->stack_node[count] = node->child[1];
-                state->stack_depth[count++] = depth + 1;
+                stack.emplace_back(node->child[0], depth + 1);
+                stack.emplace_back(node->child[1], depth + 1);
                 if(node->rake_child != nullptr){
-                    state->stack_node[count] = node->rake_child;
-                    state->stack_depth[count++] = depth + 1;
+                    stack.emplace_back(node->rake_child, depth + 1);
                 }
             }
         }
