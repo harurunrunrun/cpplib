@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../../array/static_or_vector.hpp"
+#include "../../types/monoid/common_monoids.hpp"
 
 template<auto MonoidActLen, int MAX_SIZE = -1>
 struct LazyLinkCutTree{
@@ -19,6 +20,15 @@ struct LazyLinkCutTree{
 private:
     static constexpr unsigned char REVERSED = 1;
     static constexpr unsigned char PENDING_ACTION = 2;
+    static constexpr bool stores_reverse = []{
+        if constexpr(std::is_integral_v<S> || common_monoid_internal::is_static_modint<S>){
+            return !std::is_same_v<std::remove_cvref_t<decltype(MonoidActLen)>, AddSumMonoidAct<S>>;
+        }
+        return true;
+    }();
+    struct EmptyStorage{};
+    using ValueStorage = cpplib_detail::StaticOrVector<S,
+        (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
 
     struct State{
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> left{};
@@ -26,9 +36,9 @@ private:
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> parent{};
         cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> size{};
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> flags{};
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> value;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> aggregate;
-        cpplib_detail::StaticOrVector<S, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> rev_aggregate;
+        ValueStorage value;
+        ValueStorage aggregate;
+        [[no_unique_address]] std::conditional_t<stores_reverse, ValueStorage, EmptyStorage> rev_aggregate;
         cpplib_detail::StaticOrVector<T, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> lazy;
         explicit State(int n){
             left.resize(static_cast<std::size_t>(n));
@@ -38,7 +48,7 @@ private:
             flags.resize(static_cast<std::size_t>(n));
             value.resize(static_cast<std::size_t>(n));
             aggregate.resize(static_cast<std::size_t>(n));
-            rev_aggregate.resize(static_cast<std::size_t>(n));
+            if constexpr(stores_reverse) rev_aggregate.resize(static_cast<std::size_t>(n));
             lazy.resize(static_cast<std::size_t>(n));
         }
     };
@@ -71,22 +81,28 @@ private:
         S prefix = MonoidActLen.op(aggregate_or_e(l), ls, state->value[v], 1);
         state->aggregate[v] = MonoidActLen.op(prefix, ls + 1, aggregate_or_e(r), rs);
 
-        S rev_prefix = MonoidActLen.op(rev_aggregate_or_e(r), rs, state->value[v], 1);
-        state->rev_aggregate[v] = MonoidActLen.op(rev_prefix, rs + 1, rev_aggregate_or_e(l), ls);
+        if constexpr(stores_reverse){
+            S rev_prefix = MonoidActLen.op(rev_aggregate_or_e(r), rs, state->value[v], 1);
+            state->rev_aggregate[v] = MonoidActLen.op(rev_prefix, rs + 1, rev_aggregate_or_e(l), ls);
+        }
     }
     void all_apply(int v, const T& f){
         if(v == -1) return;
         state->value[v] = MonoidActLen.mapping(f, state->value[v], 1);
         state->aggregate[v] = MonoidActLen.mapping(f, state->aggregate[v], state->size[v]);
-        state->rev_aggregate[v] = MonoidActLen.mapping(f, state->rev_aggregate[v], state->size[v]);
+        if constexpr(stores_reverse){
+            state->rev_aggregate[v] = MonoidActLen.mapping(f, state->rev_aggregate[v], state->size[v]);
+        }
         state->lazy[v] = MonoidActLen.composition(f, state->lazy[v]);
         state->flags[v] |= PENDING_ACTION;
     }
     void toggle(int v){
         if(v == -1) return;
         std::swap(state->left[v], state->right[v]);
-        using std::swap;
-        swap(state->aggregate[v], state->rev_aggregate[v]);
+        if constexpr(stores_reverse){
+            using std::swap;
+            swap(state->aggregate[v], state->rev_aggregate[v]);
+        }
         state->flags[v] ^= REVERSED;
     }
     void push(int v){
@@ -213,7 +229,7 @@ public:
             state->flags[k] = 0;
             state->value[k] = MonoidActLen.e();
             state->aggregate[k] = MonoidActLen.e();
-            state->rev_aggregate[k] = MonoidActLen.e();
+            if constexpr(stores_reverse) state->rev_aggregate[k] = MonoidActLen.e();
             state->lazy[k] = MonoidActLen.id();
         }
     }
@@ -225,7 +241,7 @@ public:
         for(int k = 0; k < _n; k++){
             state->value[k] = values[static_cast<std::size_t>(k)];
             state->aggregate[k] = state->value[k];
-            state->rev_aggregate[k] = state->value[k];
+            if constexpr(stores_reverse) state->rev_aggregate[k] = state->value[k];
         }
     }
 
@@ -241,16 +257,17 @@ public:
         state->right.ensure(static_cast<std::size_t>(next_size));
         state->parent.ensure(static_cast<std::size_t>(next_size));
         state->size.ensure(static_cast<std::size_t>(next_size));
-        state->reversed.ensure(static_cast<std::size_t>(next_size));
+        state->flags.ensure(static_cast<std::size_t>(next_size));
         state->value.ensure(static_cast<std::size_t>(next_size));
         state->aggregate.ensure(static_cast<std::size_t>(next_size));
-        state->rev_aggregate.ensure(static_cast<std::size_t>(next_size));
+        if constexpr(stores_reverse) state->rev_aggregate.ensure(static_cast<std::size_t>(next_size));
         state->lazy.ensure(static_cast<std::size_t>(next_size));
         const int vertex = _n;
         state->left[vertex] = state->right[vertex] = state->parent[vertex] = -1;
         state->size[vertex] = 1;
         state->flags[vertex] = 0;
-        state->value[vertex] = state->aggregate[vertex] = state->rev_aggregate[vertex] = initial;
+        state->value[vertex] = state->aggregate[vertex] = initial;
+        if constexpr(stores_reverse) state->rev_aggregate[vertex] = initial;
         state->lazy[vertex] = MonoidActLen.id();
         _n = next_size;
         return vertex;
