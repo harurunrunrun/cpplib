@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -46,11 +48,44 @@ class StaticRangeCountDistinct{
             );
         }
     }
+    void build_previous(const std::vector<int>& previous){
+        if(!repeat_positions_) return;
+        repeat_positions_->build();
+        previous_occurrence_.emplace(previous);
+    }
 
 public:
     explicit StaticRangeCountDistinct(const std::vector<T>& values): n_(checked_size(values)){
         if(n_ <= 1) return;
         std::vector<int> previous;
+        const auto remember_repeat = [&](int index, int predecessor){
+            if(!repeat_positions_){
+                repeat_positions_ = std::make_unique<FullyIndexableDictionary<MAX_SIZE>>(n_);
+            }
+            repeat_positions_->set(index);
+            previous.push_back(predecessor);
+        };
+        if constexpr(std::is_integral_v<T> && sizeof(T) <= sizeof(std::uint64_t) &&
+                     std::is_same_v<Hash, std::hash<T>> && std::is_same_v<KeyEqual, std::equal_to<T>>){
+            const auto [minimum, maximum] = std::minmax_element(values.begin(), values.end());
+            const auto base = static_cast<std::uint64_t>(*minimum);
+            const auto width = static_cast<std::uint64_t>(*maximum) - base;
+            if(width == 0){
+                single_value_ = true;
+                return;
+            }
+            if(width < static_cast<std::uint64_t>(n_)){
+                std::vector<int> last(static_cast<std::size_t>(width) + 1, -1);
+                for(int index = 0; index < n_; ++index){
+                    const auto offset = static_cast<std::uint64_t>(values[index]) - base;
+                    int& predecessor = last[offset];
+                    if(predecessor >= 0) remember_repeat(index, predecessor);
+                    predecessor = index;
+                }
+                build_previous(previous);
+                return;
+            }
+        }
         {
             std::unordered_map<T, int, Hash, KeyEqual> last;
             constexpr int initial_entries = 4096;
@@ -61,19 +96,13 @@ public:
                     if(n_ > initial_entries && last.size() == initial_entries) last.reserve(n_);
                     continue;
                 }
-                if(!repeat_positions_){
-                    repeat_positions_ = std::make_unique<FullyIndexableDictionary<MAX_SIZE>>(n_);
-                }
-                repeat_positions_->set(index);
-                previous.push_back(iterator->second);
+                remember_repeat(index, iterator->second);
                 iterator->second = index;
             }
             single_value_ = last.size() == 1;
         }
         if(single_value_) repeat_positions_.reset();
-        if(!repeat_positions_) return;
-        repeat_positions_->build();
-        previous_occurrence_.emplace(previous);
+        build_previous(previous);
     }
 
     int size() const noexcept{ return n_; }
