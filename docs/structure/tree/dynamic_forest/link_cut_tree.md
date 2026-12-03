@@ -17,6 +17,7 @@ LinkCutTree<Monoid, MAX_SIZE>
 - `MAX_SIZE`: 頂点数の上限。省略するとデフォルト値 `-1` の可変長版になる
 
 `Monoid` は `S op(S, S)` と `S e()` を持つ。非可換モノイドにも対応する。
+整数型、`Modint`、`FastModint` の `AddMonoid` では、パスの集約値を片方向分だけ持つ。
 
 ## コンストラクタ
 

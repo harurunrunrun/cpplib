@@ -9,11 +9,18 @@
 #include <vector>
 
 #include "../../array/static_or_vector.hpp"
+#include "../../types/monoid/common_monoids.hpp"
 
 namespace link_cut_tree_internal{
 
 template<class Monoid>
-inline constexpr bool stores_reverse_aggregate = true;
+inline constexpr bool stores_reverse_aggregate = []{
+    using S = typename Monoid::S;
+    if constexpr(std::is_integral_v<S> || common_monoid_internal::is_static_modint<S>){
+        return !std::is_same_v<Monoid, AddMonoid<S>>;
+    }
+    return true;
+}();
 
 template<class Monoid>
 struct PathAggregateOnly : Monoid{};
