@@ -3,7 +3,7 @@ title: Dynamic Segment Tree (動的セグメント木)
 documentation_of: ../../../../src/structure/segtree/dynamic/dynamic_segtree.hpp
 ---
 
-長さの大きいモノイドの列について、値を設定した位置の共通する上位ビットをまとめ、分岐点と葉だけを保持する。1 点の更新と区間積を $O(\log \texttt{MAX_SIZE})$ で行う。
+長さの大きいモノイドの列について、値を設定した位置の共通する上位ビットをまとめ、分岐点と葉だけを保持する。1 点の更新では経路上の部分積と、新しいキーで広がった端点を更新する。1 点の更新と区間積を $O(\log \texttt{MAX_SIZE})$ で行う。
 
 添字はすべて 0-indexed である。
 

@@ -61,10 +61,12 @@ private:
 
     int set_node(int index, long long key, const S& value){
         if(index == -1) return append({key, key, -1, -1, value});
-        const int height = branching_level(nodes[index].first, nodes[index].last);
-        if(branching_level(nodes[index].first, key) > height){
+        const auto first = nodes[index].first;
+        const auto last = nodes[index].last;
+        const int height = branching_level(first, last);
+        if((key < first || last < key) && branching_level(first, key) > height){
             // 共通の上位ビットが減る位置にだけ分岐を追加する。
-            const bool at_left = key < nodes[index].first;
+            const bool at_left = key < first;
             const int leaf = append({key, key, -1, -1, value});
             try{
                 return append(at_left ? branch(leaf, index) : branch(index, leaf));
@@ -77,10 +79,19 @@ private:
             nodes[index].value = value;
             return index;
         }
-        int left = nodes[index].left, right = nodes[index].right;
-        if((key >> (height - 1)) & 1LL) right = set_node(right, key, value);
-        else left = set_node(left, key, value);
-        nodes[index] = branch(left, right);
+        const bool to_right = (key >> (height - 1)) & 1LL;
+        const int updated = set_node(to_right ? nodes[index].right : nodes[index].left, key, value);
+        auto& node = nodes[index];
+        const int left = to_right ? node.left : updated;
+        const int right = to_right ? updated : node.right;
+        node.value = Monoid.op(nodes[left].value, nodes[right].value);
+        if(to_right){
+            node.right = updated;
+            if(last < key) node.last = key;
+        }else{
+            node.left = updated;
+            if(key < first) node.first = key;
+        }
         return index;
     }
 
