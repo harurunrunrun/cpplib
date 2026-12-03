@@ -15,6 +15,34 @@
 namespace set_power_series_composition_detail{
 
 template<class T>
+inline constexpr bool fixed_modular_coefficients = false;
+
+template<int MOD>
+inline constexpr bool fixed_modular_coefficients<Modint<MOD>> = true;
+
+template<int MOD>
+inline constexpr bool fixed_modular_coefficients<FastModint<MOD>> = true;
+
+template<class T>
+bool only_singleton_terms(const std::vector<T>& series){
+    for(std::size_t subset = 3; subset < series.size(); ++subset){
+        if(!std::has_single_bit(subset) && !(series[subset] == T{})) return false;
+    }
+    return true;
+}
+
+template<class T>
+std::vector<T> singleton_products(const std::vector<T>& series){
+    std::vector<T> products(series.size());
+    products[0] = T{1};
+    for(std::size_t subset = 1; subset < series.size(); ++subset){
+        const std::size_t bit = std::size_t{1} << std::countr_zero(subset);
+        products[subset] = products[subset ^ bit] * series[bit];
+    }
+    return products;
+}
+
+template<class T>
 void add_rank_convolution(T* target, const T* left, const T* right,
                           std::size_t left_rank, std::size_t right_rank){
     for(std::size_t i = 0; i <= left_rank; ++i){
@@ -141,6 +169,15 @@ std::vector<T> compose_exponential_generating_function_set_power_series(
         }
         return result;
     }
+    if constexpr(fixed_modular_coefficients<T>){
+        if(only_singleton_terms(series)){
+            auto result = singleton_products(series);
+            for(std::size_t subset = 0; subset < series.size(); ++subset){
+                result[subset] *= exponential_coefficients[std::popcount(subset)];
+            }
+            return result;
+        }
+    }
     const std::size_t first_level = bit_count - degree;
     std::vector<unsigned char> ranks(series.size());
     for(std::size_t subset = 1; subset < series.size(); ++subset){
@@ -259,47 +296,65 @@ std::vector<T> set_power_series_power_projection(
     }
     if(output_count == 0) return {};
     if(output_count == 1) return {weights[0]};
+    if constexpr(fixed_modular_coefficients<T>){
+        if(output_count == 2){
+            T projection{};
+            for(std::size_t subset = 0; subset < series.size(); ++subset){
+                projection += weights[subset] * series[subset];
+            }
+            return {weights[0], projection};
+        }
+    }
 
     const T constant = series[0];
     const auto projection_degree = std::min(bit_count, output_count - 1);
-    std::vector<T> current_weights = weights;
     std::vector<T> exponential_projection(projection_degree + 1);
-    exponential_projection[0] = current_weights[0];
-
-    for(std::size_t step = 0; step < projection_degree; ++step){
-        const std::size_t current_bit_count = bit_count - step;
-        const std::size_t next_size =
-            std::size_t{1} << (current_bit_count - 1);
-        std::vector<T> next_weights(next_size);
-        for(std::size_t dimension = 0;
-            dimension < current_bit_count;
-            ++dimension){
-            const std::size_t block_size = std::size_t{1} << dimension;
-            std::vector<T> multiplier(
-                series.begin()
-                    + static_cast<std::ptrdiff_t>(block_size),
-                series.begin()
-                    + static_cast<std::ptrdiff_t>(block_size << 1)
-            );
-            std::vector<T> block_weights(
-                current_weights.begin()
-                    + static_cast<std::ptrdiff_t>(block_size),
-                current_weights.begin()
-                    + static_cast<std::ptrdiff_t>(block_size << 1)
-            );
-            const std::vector<T> contribution =
-                transposed_subset_product(
-                    multiplier,
-                    std::move(block_weights)
-                );
-            for(std::size_t index = 0;
-                index < contribution.size();
-                ++index){
-                next_weights[index] += contribution[index];
-            }
+    bool singleton_terms = false;
+    if constexpr(fixed_modular_coefficients<T>) singleton_terms = only_singleton_terms(series);
+    if(singleton_terms){
+        const auto products = singleton_products(series);
+        for(std::size_t subset = 0; subset < series.size(); ++subset){
+            const auto rank = static_cast<std::size_t>(std::popcount(subset));
+            if(rank <= projection_degree) exponential_projection[rank] += weights[subset] * products[subset];
         }
-        current_weights = std::move(next_weights);
-        exponential_projection[step + 1] = current_weights[0];
+    }else{
+        std::vector<T> current_weights = weights;
+        exponential_projection[0] = current_weights[0];
+        for(std::size_t step = 0; step < projection_degree; ++step){
+            const std::size_t current_bit_count = bit_count - step;
+            const std::size_t next_size =
+                std::size_t{1} << (current_bit_count - 1);
+            std::vector<T> next_weights(next_size);
+            for(std::size_t dimension = 0;
+                dimension < current_bit_count;
+                ++dimension){
+                const std::size_t block_size = std::size_t{1} << dimension;
+                std::vector<T> multiplier(
+                    series.begin()
+                        + static_cast<std::ptrdiff_t>(block_size),
+                    series.begin()
+                        + static_cast<std::ptrdiff_t>(block_size << 1)
+                );
+                std::vector<T> block_weights(
+                    current_weights.begin()
+                        + static_cast<std::ptrdiff_t>(block_size),
+                    current_weights.begin()
+                        + static_cast<std::ptrdiff_t>(block_size << 1)
+                );
+                const std::vector<T> contribution =
+                    transposed_subset_product(
+                        multiplier,
+                        std::move(block_weights)
+                    );
+                for(std::size_t index = 0;
+                    index < contribution.size();
+                    ++index){
+                    next_weights[index] += contribution[index];
+                }
+            }
+            current_weights = std::move(next_weights);
+            exponential_projection[step + 1] = current_weights[0];
+        }
     }
 
     if constexpr(requires { static_cast<bool>(constant == T{}); }){
