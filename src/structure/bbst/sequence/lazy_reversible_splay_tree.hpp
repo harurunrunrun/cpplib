@@ -28,6 +28,8 @@ private:
         }
         return true;
     }();
+    static constexpr bool direct_point_action = !stores_reverse
+        && common_monoid_internal::is_static_modint<S>;
     using ValueStorage = cpplib_detail::StaticOrVector<S,
         (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
     struct EmptyStorage{};
@@ -318,6 +320,14 @@ public:
     void apply(int l, int r, const T& f){
         check_range(l, r, "library assertion fault: range violation (apply).");
         if(l == r) return;
+        if constexpr(direct_point_action){
+            if(r - l == 1){
+                const int v = kth_node(root_node, l);
+                state->value[v] = MonoidActLen.mapping(f, state->value[v], 1);
+                pull(v);
+                return;
+            }
+        }
         const int v = expose_range(l, r);
         all_apply(v, f);
         pull_range_ancestors(v);
