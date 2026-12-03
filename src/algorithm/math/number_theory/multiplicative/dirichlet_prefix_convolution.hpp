@@ -85,14 +85,16 @@ void accumulate_cross_terms(
             const std::size_t denominator = count - order + 1;
             const std::uint64_t quotient = maximum / denominator;
             T contribution{};
-            for(std::size_t x = 2; ; ++x){
-                const std::size_t y_first = std::max(x, denominator) + 1;
-                const std::uint64_t value = quotient / x;
-                // sqrt(N) を超える商に対応する除数は一意。
-                const std::size_t y_last = value <= root
-                    ? static_cast<std::size_t>(value) : count - x * denominator + 1;
-                if(y_last < y_first) break;
-                contribution += cross(small_terms[x], coefficients(y_first, y_last));
+            if(quotient / 2 > std::max<std::size_t>(2, denominator)){
+                const std::uint64_t last_large = quotient / (static_cast<std::uint64_t>(root) + 1);
+                for(std::size_t x = 2; ; ++x){
+                    const std::size_t y_first = std::max(x, denominator) + 1;
+                    // A quotient above sqrt(N) is indexed by its unique divisor.
+                    const std::size_t y_last = x <= last_large ? count - x * denominator + 1
+                        : static_cast<std::size_t>(quotient / x);
+                    if(y_last < y_first) break;
+                    contribution += cross(small_terms[x], coefficients(y_first, y_last));
+                }
             }
             add_interval(order, order, contribution);
         }
@@ -111,7 +113,11 @@ void accumulate_cross_terms(
                 const std::uint64_t product = static_cast<std::uint64_t>(x) * y;
                 const std::size_t begin = product <= root
                     ? static_cast<std::size_t>(product) : count - quotient / y + 1;
-                add_interval(begin, last, cross(current, small_terms[y]));
+                result[begin] += cross(current, small_terms[y]);
+            }
+            if(last_y >= 2){
+                // All these intervals end at last, so their coefficients telescope.
+                result[last + 1] -= cross(current, coefficients(2, last_y));
             }
             add_interval(index.ordinal(static_cast<std::uint64_t>(x) * x), count,
                          current.first * current.second);

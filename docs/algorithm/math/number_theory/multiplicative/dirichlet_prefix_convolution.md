@@ -3,13 +3,7 @@ title: Dirichlet Prefix Convolution and Inverse (Dirichlet積の累積和と逆�
 documentation_of: ../../../../../src/algorithm/math/number_theory/multiplicative/dirichlet_prefix_convolution.hpp
 ---
 
-正整数 $N$（引数 `maximum`）に対して、
-
-$$
-Q_N=\{\lfloor N/i\rfloor:1\le i\le N\}
-$$
-
-の要素を昇順に並べた点だけで、算術関数の累積和 $F(x) = \sum_{n \le x} f(n)$ を管理する。$Q_N$ の要素数は $O(\sqrt N)$ で、各 API の入力と出力は $x \in Q_N$ の昇順に並べた $F(x)$ の列である。
+正整数 $N$（引数 `maximum`）に対して、$Q_N=\{\lfloor N/i\rfloor:1\le i\le N\}$ の要素を昇順に並べた点だけで、算術関数の累積和 $F(x) = \sum_{n \le x} f(n)$ を管理する。$Q_N$ の要素数は $O(\sqrt N)$ で、各 API の入力と出力は $x \in Q_N$ の昇順に並べた $F(x)$ の列である。
 
 ## ディリクレ積
 
@@ -22,13 +16,7 @@ std::vector<T> math::dirichlet_prefix_convolution(
 );
 ```
 
-`first_prefix` と `second_prefix` がそれぞれ算術関数 $f, g$ の $Q_N$ 上の累積和を表すとき、ディリクレ積
-
-$$
-(f*g)(n)=\sum_{d\mid n}f(d)g(n/d)
-$$
-
-の累積和を同じ順序で返す。
+`first_prefix` と `second_prefix` がそれぞれ算術関数 $f, g$ の $Q_N$ 上の累積和を表すとき、ディリクレ積 $(f*g)(n)=\sum_{d\mid n}f(d)g(n/d)$ の累積和を同じ順序で返す。
 
 ## ディリクレ積による除算
 
@@ -57,7 +45,7 @@ $f(1) \ne 0$ である算術関数 $f$ に対し、$f \ast g = \delta_1$ を満�
 
 ## 時間計算量・空間計算量
 
-小さい側の累積和から求めた係数を再利用し、大きい商の位置を既知の除数から求める。除算では各累積和が確定した後に、その位置の係数を保存する。
+小さい側の累積和から求めた係数を再利用する。同じ右端を持つ差分区間は、右端での更新をまとめる。$\sqrt N$ を超える商の位置は対応する除数から計算する。除算では各累積和が確定した後に、その位置の係数を保存する。
 
 | API | 時間計算量 | 空間計算量（戻り値を含む） |
 | --- | --- | --- |
