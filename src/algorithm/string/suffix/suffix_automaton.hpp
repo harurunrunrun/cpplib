@@ -305,6 +305,7 @@ public:
 private:
     std::vector<State> states_{{}};
     int last_ = 0;
+    std::array<unsigned short, 256> root_transition_{};
 
     int append_state(State state){
         if(states_.size() >=
@@ -319,32 +320,24 @@ private:
         return state_id;
     }
 
-    int transition(int state, unsigned char byte) const{
-        for(const auto& [label, target]:
-            states_[static_cast<std::size_t>(state)].next){
-            if(label == byte) return target;
+    template<class StateType>
+    auto transition_pointer(StateType& state, int id, unsigned char byte) const{
+        if(id == 0){
+            const auto slot = root_transition_[byte];
+            return slot == 0 ? nullptr : &state.next[slot - 1].second;
         }
-        return -1;
+        for(auto& [label, target]: state.next){
+            if(label == byte) return &target;
+        }
+        return static_cast<decltype(&state.next.front().second)>(nullptr);
     }
 
-    void set_transition(int state, unsigned char byte, int target){
-        auto& transitions = states_[static_cast<std::size_t>(state)].next;
-        for(auto& [label, destination]: transitions){
-            if(label == byte){
-                destination = target;
-                return;
-            }
-        }
-        transitions.push_back({byte, target});
-    }
 
 public:
     ByteSuffixAutomaton() = default;
 
     explicit ByteSuffixAutomaton(std::string_view text){
-        states_.reserve(
-            checked_byte_suffix_automaton_state_capacity(text.size())
-        );
+        states_.reserve(checked_byte_suffix_automaton_state_capacity(text.size()));
         int position = 0;
         for(const unsigned char byte: text) extend(byte, position++);
     }
@@ -356,36 +349,37 @@ public:
         states_[static_cast<std::size_t>(current)].first_end = position;
 
         int suffix = last_;
-        while(suffix != -1 && transition(suffix, byte) == -1){
-            set_transition(suffix, byte, current);
-            suffix = states_[static_cast<std::size_t>(suffix)].link;
+        int target = -1;
+        for(; suffix != -1; suffix = states_[suffix].link){
+            auto& source = states_[suffix];
+            if(const int* edge = transition_pointer(source, suffix, byte)){
+                target = *edge;
+                break;
+            }
+            source.next.emplace_back(byte, current);
+            if(suffix == 0) root_transition_[byte] = static_cast<unsigned short>(source.next.size());
         }
         if(suffix == -1){
-            states_[static_cast<std::size_t>(current)].link = 0;
+            states_[current].link = 0;
+        }else if(states_[suffix].length + 1 == states_[target].length){
+            states_[current].link = target;
         }else{
-            const int target = transition(suffix, byte);
-            if(states_[static_cast<std::size_t>(suffix)].length + 1 ==
-               states_[static_cast<std::size_t>(target)].length){
-                states_[static_cast<std::size_t>(current)].link = target;
-            }else{
-                const int clone = append_state(
-                    states_[static_cast<std::size_t>(target)]
-                );
-                states_[static_cast<std::size_t>(clone)].length =
-                    states_[static_cast<std::size_t>(suffix)].length + 1;
-                while(suffix != -1 && transition(suffix, byte) == target){
-                    set_transition(suffix, byte, clone);
-                    suffix = states_[static_cast<std::size_t>(suffix)].link;
-                }
-                states_[static_cast<std::size_t>(target)].link = clone;
-                states_[static_cast<std::size_t>(current)].link = clone;
+            const int clone = append_state(states_[target]);
+            states_[clone].length = states_[suffix].length + 1;
+            for(; suffix != -1; suffix = states_[suffix].link){
+                int* edge = transition_pointer(states_[suffix], suffix, byte);
+                if(edge == nullptr || *edge != target) break;
+                *edge = clone;
             }
+            states_[target].link = clone;
+            states_[current].link = clone;
         }
         last_ = current;
     }
 
     int next(int state, unsigned char byte) const{
-        return transition(state, byte);
+        const int* target = transition_pointer(states_[state], state, byte);
+        return target ? *target : -1;
     }
 
     const State& operator[](int state) const{

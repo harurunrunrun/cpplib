@@ -2,8 +2,11 @@
 #define CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_POLYNOMIAL_GEOMETRIC_SEQUENCE_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "polynomial_common.hpp"
@@ -119,28 +122,82 @@ Polynomial<MOD> polynomial_shift_samples(
     if(n>=static_cast<std::size_t>(MOD)){
         throw std::invalid_argument("sampling points are not distinct");
     }
-    Polynomial<MOD> factorial(n,mint(1)),inverse_factorial(n,mint(1));
-    for(std::size_t i=1;i<n;++i) factorial[i]=factorial[i-1]*mint(i);
-    inverse_factorial.back()=factorial.back().inv();
-    for(std::size_t i=n-1;i>0;--i) inverse_factorial[i-1]=inverse_factorial[i]*mint(i);
-    Polynomial<MOD> weighted(n),differences(n+count-1);
+    if constexpr(convolution_internal::native_ntt_modulus<MOD>){
+        if(n == 1) return Polynomial<MOD>(count, values[0]);
+        const auto first = static_cast<std::size_t>(start.val());
+        if(first < n && count <= n - first){
+            return Polynomial<MOD>(values.begin() + first, values.begin() + first + count);
+        }
+    }
+    if(count > std::numeric_limits<std::size_t>::max() - (n - 1)){
+        throw std::length_error("sampling window is too large");
+    }
+    const std::size_t window_size = (n - 1) + count;
+    Polynomial<MOD> inverse_factorial(n);
+    mint factorial(1);
+    for(std::size_t i = 1; i < n; ++i) factorial *= mint::raw(static_cast<int>(i));
+    inverse_factorial.back() = factorial.inv();
+    for(std::size_t i = n - 1; i > 0; --i){
+        inverse_factorial[i - 1] = inverse_factorial[i] * mint::raw(static_cast<int>(i));
+    }
+    Polynomial<MOD> weighted(n),differences(window_size);
     for(std::size_t i=0;i<n;++i){
         weighted[i]=values[i]*inverse_factorial[i]*inverse_factorial[n-1-i];
         if((n-1-i)%2) weighted[i]=-weighted[i];
     }
-    for(std::size_t i=0;i<differences.size();++i) differences[i]=start-mint(n-1)+mint(i);
+    mint difference = start - mint::raw(static_cast<int>(n - 1));
+    for(auto& value: differences){
+        value = difference;
+        difference += mint(1);
+    }
     const auto inverses=polynomial_geometric_internal::batch_inverse<MOD>(differences);
-    auto product=polynomial_multiply<MOD>(weighted,inverses);
-    product.resize(n+count-1);
+    const bool direct = count <= 8;
+    Polynomial<MOD> product;
+    if(!direct){
+        const auto middle_product = [&]{
+            if constexpr(convolution_internal::native_ntt_modulus<MOD>){
+                constexpr std::size_t limit = std::size_t{1}
+                    << std::countr_zero(static_cast<unsigned>(MOD - 1));
+                if(n >= 64 && window_size <= limit){
+                    const std::size_t length = std::bit_ceil(window_size);
+                    if(window_size + (n - 1) > length){
+                        auto kernel = inverses;
+                        auto convolution = std::move(weighted);
+                        convolution.resize(length);
+                        kernel.resize(length);
+                        convolution_internal::radix_four_transform<MOD>(convolution, false);
+                        convolution_internal::radix_four_transform<MOD>(kernel, false);
+                        for(std::size_t i = 0; i < length; ++i) convolution[i] *= kernel[i];
+                        convolution_internal::radix_four_transform<MOD>(convolution, true);
+                        // Wrapped coefficients reach only positions below n - 1.
+                        return convolution;
+                    }
+                }
+            }
+            return polynomial_multiply<MOD>(weighted, inverses);
+        };
+        product = middle_product();
+        product.resize(window_size);
+    }
     mint window_product=1;
     for(std::size_t i=0;i<n;++i){
         if(differences[i]!=mint(0)) window_product*=differences[i];
     }
     Polynomial<MOD> result(count);
+    mint point = start;
     for(std::size_t i=0;i<count;++i){
-        const mint point=start+mint(i);
-        result[i]=point.val()<static_cast<int>(n) ? values[point.val()]
-            : product[n-1+i]*window_product;
+        if(point.val() < static_cast<int>(n)){
+            result[i] = values[point.val()];
+        }else{
+            mint coefficient(0);
+            if(direct){
+                for(std::size_t j = 0; j < n; ++j) coefficient += weighted[j] * inverses[n - 1 + i - j];
+            }else{
+                coefficient = product[n - 1 + i];
+            }
+            result[i] = coefficient * window_product;
+        }
+        point += mint(1);
         if(i+1<count){
             if(differences[i]!=mint(0)) window_product*=inverses[i];
             if(differences[i+n]!=mint(0)) window_product*=differences[i+n];

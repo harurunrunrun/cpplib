@@ -13,23 +13,24 @@ public:
     using affine_type = MonoidAffine<T>;
 
 private:
-    using aggregate_type = SumLengthAggregate<T>;
-    using Tree = DualSegtree<AffineSumAggregateMonoidAct<T>{}, MAX_SIZE>;
+    static constexpr T apply_one(affine_type function, T value){
+        return common_monoid_internal::affine_sum_mapping(function, value, 1);
+    }
+
+    using Action = Monoid_Act<
+        common_monoid_internal::add_op<T>,
+        common_monoid_internal::zero<T>,
+        apply_one,
+        common_monoid_internal::affine_composition<T>,
+        common_monoid_internal::affine_id<T>
+    >;
+    using Tree = DualSegtree<Action{}, MAX_SIZE>;
     std::unique_ptr<Tree> tree_;
     int size_;
 
-    static std::vector<aggregate_type> make_aggregates(
-        const std::vector<T>& values
-    ){
-        std::vector<aggregate_type> aggregates;
-        aggregates.reserve(values.size());
-        for(const T& value: values) aggregates.push_back({value, 1});
-        return aggregates;
-    }
-
 public:
     explicit RangeAffinePointGet(const std::vector<T>& values):
-        tree_(std::make_unique<Tree>(make_aggregates(values))),
+        tree_(std::make_unique<Tree>(values)),
         size_(static_cast<int>(values.size())){}
 
     int size() const{
@@ -45,7 +46,7 @@ public:
     }
 
     T get(int index){
-        return tree_->get(index).sum;
+        return tree_->get(index);
     }
 };
 

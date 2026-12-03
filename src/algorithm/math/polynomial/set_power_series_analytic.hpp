@@ -5,10 +5,14 @@
 #include <bit>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+template<int MOD>
+struct Modint;
 
 namespace set_power_series_analytic_detail{
 
@@ -41,6 +45,42 @@ struct RankDivision{
         else return value / values[rank];
     }
 };
+
+template<bool Subtract, class T>
+void accumulate_rank_products(T& value, const T* forward, const T* backward, std::ptrdiff_t count){
+    for(std::ptrdiff_t i = 0; i < count; ++i){
+        if constexpr(Subtract) value -= forward[i] * backward[-i];
+        else value += forward[i] * backward[-i];
+    }
+}
+
+template<bool Subtract, int MOD>
+void accumulate_rank_products(
+    Modint<MOD>& value, const Modint<MOD>* forward, const Modint<MOD>* backward, std::ptrdiff_t count
+){
+    if constexpr(MOD != 1){
+        constexpr std::uint64_t maximum = MOD - 1;
+        constexpr std::uint64_t maximum_block = std::numeric_limits<std::uint64_t>::max() / (maximum * maximum);
+        // The number of products is bounded by the number of bits in a subset.
+        constexpr auto block_size = static_cast<std::ptrdiff_t>(
+            std::min<std::uint64_t>(maximum_block, std::numeric_limits<std::size_t>::digits));
+        const auto add_block = [&](std::ptrdiff_t size){
+            std::uint64_t sum = 0;
+            for(std::ptrdiff_t i = 0; i < size; ++i){
+                sum += static_cast<std::uint64_t>(forward[i].val()) * backward[-i].val();
+            }
+            const auto reduced = Modint<MOD>::raw(static_cast<int>(sum % MOD));
+            if constexpr(Subtract) value -= reduced;
+            else value += reduced;
+        };
+        for(; count > block_size; count -= block_size){
+            add_block(block_size);
+            forward += block_size;
+            backward -= block_size;
+        }
+        add_block(count);
+    }
+}
 
 template<class T>
 RankedSetPowerSeries<T> ranked_zeta_transform(
@@ -133,9 +173,8 @@ std::vector<T> set_power_series_exponential(const std::vector<T>& series){
         for(std::size_t current = 1; current <= transformed.bit_count; ++current){
             T value{};
             const std::size_t last = std::min(current, subset_rank);
-            for(std::size_t source = 1; source <= last; ++source){
-                value += derivative[source] * coefficients[current - source];
-            }
+            accumulate_rank_products<false>(value, derivative.data() + 1,
+                coefficients + current - 1, static_cast<std::ptrdiff_t>(last));
             coefficients[current] = ranks.divide(value, current);
         }
     }
@@ -162,9 +201,8 @@ std::vector<T> set_power_series_logarithm(const std::vector<T>& series){
         for(std::size_t current = 1; current <= transformed.bit_count; ++current){
             T value = ranks.values[current] * coefficients[current];
             const std::size_t first = current - std::min(current - 1, subset_rank);
-            for(std::size_t source = first; source < current; ++source){
-                value -= derivative[source] * polynomial[current - source];
-            }
+            accumulate_rank_products<true>(value, derivative.data() + first,
+                polynomial.data() + current - first, static_cast<std::ptrdiff_t>(current - first));
             coefficients[current] = ranks.divide(value, current);
             if constexpr(RankDivision<T>::has_inverse) derivative[current] = value;
             else derivative[current] = ranks.values[current] * coefficients[current];

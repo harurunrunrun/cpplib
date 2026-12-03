@@ -5,12 +5,68 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "../../../structure/modint/modint.hpp"
+
+namespace montgomery_ntt_internal{
+
+template<int MOD>
+class Residue{
+    static_assert(MOD>=3 && MOD<(1<<30) && MOD%2==1);
+    static consteval std::uint32_t negative_inverse(){
+        std::uint32_t inverse=MOD;
+        for(int i=0;i<5;++i) inverse*=2U-MOD*inverse;
+        return 0U-inverse;
+    }
+    static constexpr std::uint32_t inverse_=negative_inverse();
+    static constexpr std::uint32_t square_=static_cast<std::uint32_t>(
+        (std::uint64_t{0}-MOD)%MOD);
+    std::uint32_t value_=0;
+    static std::uint32_t reduce(std::uint64_t value){
+        return static_cast<std::uint32_t>((value+static_cast<std::uint64_t>(
+            static_cast<std::uint32_t>(value)*inverse_)*MOD)>>32);
+    }
+public:
+    Residue()=default;
+    explicit Residue(std::uint64_t value):value_(reduce(value%MOD*square_)){}
+    std::uint32_t value() const{
+        const auto value=reduce(value_);
+        return value>=MOD?value-MOD:value;
+    }
+    // The scale is a canonical residue. One reduction scales and decodes.
+    std::uint32_t scaled_value(std::uint32_t scale) const{
+        const auto value = reduce(static_cast<std::uint64_t>(value_) * scale);
+        return value >= MOD ? value - MOD : value;
+    }
+    Residue& operator+=(Residue other){
+        value_+=other.value_;
+        if(value_>=2U*MOD) value_-=2U*MOD;
+        return *this;
+    }
+    Residue& operator-=(Residue other){
+        if(value_<other.value_) value_+=2U*MOD;
+        value_-=other.value_;return *this;
+    }
+    Residue& operator*=(Residue other){
+        value_=reduce(static_cast<std::uint64_t>(value_)*other.value_);return *this;
+    }
+    friend Residue operator+(Residue a,Residue b){return a+=b;}
+    friend Residue operator-(Residue a,Residue b){return a-=b;}
+    friend Residue operator*(Residue a,Residue b){return a*=b;}
+    Residue pow(std::uint64_t exponent) const{
+        Residue result(1),base=*this;
+        while(exponent){if(exponent%2) result*=base;base*=base;exponent/=2;}
+        return result;
+    }
+    Residue inv() const { return pow(MOD - 2); }
+};
+
+} // namespace montgomery_ntt_internal
 
 namespace convolution_internal{
 
@@ -135,11 +191,10 @@ const auto& transform_roots(){
     return table;
 }
 
-template<int MOD, class Ring>
-void radix_four_transform(std::vector<Ring>& values, bool inverse){
+template<int MOD, bool Normalize = true, class Ring>
+void radix_four_from_bit_reversed(std::vector<Ring>& values, bool inverse){
     const std::size_t size = values.size();
     if(size <= 1) return;
-    bit_reverse_permute(values);
     const unsigned levels = std::countr_zero(size);
     std::size_t half = 2;
     if(levels % 2 != 0){
@@ -206,11 +261,17 @@ void radix_four_transform(std::vector<Ring>& values, bool inverse){
             }
         }
     }
-    if(inverse){
+    if(Normalize && inverse){
         static const Ring inverse_two = Ring(2).inv();
         const Ring scale = inverse_two.pow(levels);
         for(auto& value: values) value *= scale;
     }
+}
+
+template<int MOD, class Ring>
+void radix_four_transform(std::vector<Ring>& values, bool inverse){
+    bit_reverse_permute(values);
+    radix_four_from_bit_reversed<MOD>(values, inverse);
 }
 
 } // namespace convolution_internal
@@ -275,56 +336,79 @@ std::vector<Modint<MOD>> arbitrary_mod_convolution(const std::vector<Modint<MOD>
             return convolution_internal::direct_convolution(a, b);
         }
 
-        using mint1 = Modint<M1>;
-        using mint2 = Modint<M2>;
-        using mint3 = Modint<M3>;
-        using mint = Modint<MOD>;
-
-        std::vector<mint1> a1(a.size()), b1(b.size());
-        std::vector<mint2> a2(a.size()), b2(b.size());
-        std::vector<mint3> a3(a.size()), b3(b.size());
-        for(std::size_t i = 0; i < a.size(); i++){
-            a1[i] = mint1(a[i].val());
-            a2[i] = mint2(a[i].val());
-            a3[i] = mint3(a[i].val());
+        using Mint = Modint<MOD>;
+        const std::size_t need = a.size() + b.size() - 1;
+        const std::size_t length = need <= static_cast<std::size_t>(M1 - 1) ? std::bit_ceil(need) : 0;
+        if(length == 0 || (M1 - 1) % length != 0)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: transform size is too large (convolution_ntt).");
         }
-        for(std::size_t i = 0; i < b.size(); i++){
-            b1[i] = mint1(b[i].val());
-            b2[i] = mint2(b[i].val());
-            b3[i] = mint3(b[i].val());
-        }
+        const auto maximum = [](const std::vector<Mint>& coefficients){
+            int largest = 0;
+            for(const auto& coefficient: coefficients) largest = std::max(largest, coefficient.val());
+            return largest;
+        };
+        const auto bound = static_cast<__uint128_t>(maximum(a)) * maximum(b) *
+            std::min(a.size(), b.size());
+        if(bound == 0) return std::vector<Mint>(need);
 
-        auto c1 = convolution_ntt(std::move(a1), std::move(b1));
-        auto c2 = convolution_ntt(std::move(a2), std::move(b2));
-        auto c3 = convolution_ntt(std::move(a3), std::move(b3));
-
-        static const long long inv_m1_mod_m2 = mint2(M1).inv().val();
-        static const long long inv_m1m2_mod_m3 = (mint3(M1) * mint3(M2)).inv().val();
-        constexpr long long m1_mod_m3 = M1 % M3;
-        constexpr long long m1_mod_target = M1 % MOD;
-        constexpr long long m1m2_mod_target = (static_cast<long long>(M1) * M2) % MOD;
-
-        std::vector<mint> res(c1.size());
-        for(std::size_t i = 0; i < c1.size(); i++){
-            const long long x1 = c1[i].val();
-            long long t2 = (c2[i].val() - x1) % M2;
-            if(t2 < 0){
-                t2 += M2;
+        const auto convolution_in_prime = [&]<int Prime>(){
+            using Ring = montgomery_ntt_internal::Residue<Prime>;
+            const auto convert = [&](const std::vector<Mint>& source){
+                std::vector<Ring> result(length);
+                for(std::size_t i = 0; i < source.size(); ++i) result[i] = Ring(source[i].val());
+                convolution_internal::radix_four_transform<Prime>(result, false);
+                return result;
+            };
+            auto left = convert(a);
+            if(&a == &b){
+                for(auto& value: left) value *= value;
+            }else{
+                const auto right = convert(b);
+                for(std::size_t i = 0; i < length; ++i) left[i] *= right[i];
             }
-            t2 = t2 * inv_m1_mod_m2 % M2;
+            convolution_internal::radix_four_transform<Prime>(left, true);
+            return left;
+        };
 
-            const long long x12_mod_m3 = (x1 + m1_mod_m3 * t2) % M3;
-            long long t3 = (c3[i].val() - x12_mod_m3) % M3;
-            if(t3 < 0){
-                t3 += M3;
-            }
-            t3 = t3 * inv_m1m2_mod_m3 % M3;
-
-            // The two products and their sum fit in signed 64 bits for all int moduli.
-            const long long value = x1 + m1_mod_target * t2 + m1m2_mod_target * t3;
-            res[i] = mint::raw(static_cast<int>(value % MOD));
+        const auto c1 = convolution_in_prime.template operator()<M1>();
+        if(bound < M1){
+            std::vector<Mint> result(need);
+            for(std::size_t i = 0; i < need; ++i) result[i] = Mint::raw(c1[i].value() % MOD);
+            return result;
         }
-        return res;
+
+        const auto c2 = convolution_in_prime.template operator()<M2>();
+        static const std::uint64_t inv_m1_mod_m2 = Modint<M2>(M1).inv().val();
+        constexpr std::uint64_t shift_m2 = ((M1 + M2 - 1) / M2) * M2;
+        constexpr std::uint64_t m1_mod_target = M1 % MOD;
+        const auto second_digit = [&](std::size_t i, std::uint64_t x1){
+            return (c2[i].value() + shift_m2 - x1) * inv_m1_mod_m2 % M2;
+        };
+        if(bound < std::uint64_t(M1) * M2){
+            std::vector<Mint> result(need);
+            for(std::size_t i = 0; i < need; ++i){
+                const std::uint64_t x1 = c1[i].value();
+                result[i] = Mint::raw((x1 + m1_mod_target * second_digit(i, x1)) % MOD);
+            }
+            return result;
+        }
+
+        const auto c3 = convolution_in_prime.template operator()<M3>();
+        static const std::uint64_t inv_m1m2_mod_m3 =
+            (Modint<M3>(M1) * Modint<M3>(M2)).inv().val();
+        constexpr std::uint64_t m1_mod_m3 = M1 % M3;
+        constexpr std::uint64_t m1m2_mod_target = (std::uint64_t(M1) * M2) % MOD;
+        std::vector<Mint> result(need);
+        for(std::size_t i = 0; i < need; ++i){
+            const std::uint64_t x1 = c1[i].value();
+            const auto t2 = second_digit(i, x1);
+            const auto x12_mod_m3 = (x1 + m1_mod_m3 * t2) % M3;
+            const auto t3 =
+                (c3[i].value() + std::uint64_t(M3) - x12_mod_m3) * inv_m1m2_mod_m3 % M3;
+            const auto value = x1 + m1_mod_target * t2 + m1m2_mod_target * t3;
+            result[i] = Mint::raw(value % MOD);
+        }
+        return result;
     }
 }
 

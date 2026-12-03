@@ -51,6 +51,21 @@ private:
         return common_monoid_internal::affine_sequence_op(left, right);
     }
 
+    static affine_type uniform_product(const affine_type& function, std::size_t length){
+        if constexpr(common_monoid_internal::is_static_modint<T>){
+            if(function.multiplier == T(0)) return function;
+            if(function.multiplier == T(1)) return {T(1), function.addend * T(length)};
+            auto result = function;
+            for(std::size_t bit = std::bit_floor(length) >> 1; bit != 0; bit >>= 1){
+                result = combine(result, result);
+                if(length & bit) result = combine(result, function);
+            }
+            return result;
+        }else{
+            return common_monoid_internal::affine_power(function, length);
+        }
+    }
+
     static Powers make_powers(const affine_type& function, unsigned height){
         Powers result;
         result[0] = function;
@@ -103,7 +118,7 @@ private:
         if(begin <= left && right <= end) return tree_->values[node];
         if(tree_->uniform[node]){
             const auto length = std::min(end, right) - std::max(begin, left);
-            return common_monoid_internal::affine_power(tree_->actions[node], length);
+            return uniform_product(tree_->actions[node], length);
         }
         const auto middle = (left + right) / 2;
         if(end <= middle) return product(2 * node, left, middle, begin, end);

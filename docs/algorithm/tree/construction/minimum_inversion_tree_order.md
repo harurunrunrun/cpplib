@@ -29,6 +29,8 @@ MinimumInversionTreeOrderResult minimum_inversion_forest_order(
 
 頂点数を $N$ として $O(N\log(N+1))$ 時間、$O(N)$ 空間である。
 
+ヒープは未結合の連結部分ごとに要素を1つ持ち、結合後は該当する要素の優先度を更新する。比の比較には整数演算を使う。最小コストが `__int128` に収まらない場合は `std::overflow_error` を送出する。
+
 ## 注意点
 
 - `minimum_inversion_tree_order` の親配列は、ただ 1 つの根を持つ木でなければならない。

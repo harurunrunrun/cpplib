@@ -35,10 +35,11 @@ int main(){
     const auto result = matrix_product_mod_2<capacity, capacity>(
         lhs, rhs, inner_size, columns
     );
+    line.resize(columns);
     for(const auto& row: result){
         for(std::size_t column = 0; column < columns; ++column){
-            std::cout << static_cast<int>(row.test(column));
+            line[column] = row.test(column) ? '1' : '0';
         }
-        std::cout << '\n';
+        std::cout << line << '\n';
     }
 }

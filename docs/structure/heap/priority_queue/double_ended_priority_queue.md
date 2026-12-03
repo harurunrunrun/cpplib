@@ -27,6 +27,7 @@ explicit DoubleEndedPriorityQueue(const vector<T>& values, const Compare& compar
 ```
 
 `vector` を受け取るコンストラクタは、ボトムアップに min-max heap を構築する。
+整数型を `std::less<T>` または `std::greater<T>` で比較する場合、孫が 4 個そろう節点では、その孫だけから降下先の候補を選ぶ。子の値は孫の値で比較方向の上限または下限が決まる。
 
 ## 操作
 

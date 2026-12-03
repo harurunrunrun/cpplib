@@ -6,32 +6,46 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numeric>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 namespace convex_layers_detail{
 
+template<class Coordinate>
 struct Point{
-    __int128_t x;
-    __int128_t y;
+    Coordinate x;
+    Coordinate y;
 };
 
-inline __int128_t cross(const Point& first, const Point& second, const Point& third){
-    return (second.x - first.x) * (third.y - first.y)
-        - (second.y - first.y) * (third.x - first.x);
+template<class Coordinate>
+using CrossProduct = std::conditional_t<std::is_same_v<Coordinate, std::int32_t>,
+    std::int64_t, __int128_t>;
+
+template<class Coordinate>
+CrossProduct<Coordinate> cross(
+    const Point<Coordinate>& first, const Point<Coordinate>& second, const Point<Coordinate>& third
+){
+    using Wide = CrossProduct<Coordinate>;
+    return static_cast<Wide>(second.x - first.x) * (third.y - first.y)
+        - static_cast<Wide>(second.y - first.y) * (third.x - first.x);
 }
 
 
 // A decremental upper hull specialized for peeling.  Every point is stored in
 // exactly one chain.  A deletion only splices chains and moves links down the
 // fixed tree, so each link is scanned O(1) times per tree level.
+template<class Coordinate>
 class AmortizedDecrementalUpperHull{
+    using Point = convex_layers_detail::Point<Coordinate>;
+    using Wide = CrossProduct<Coordinate>;
+
     struct Link{
         Point point{};
         Link* previous = nullptr;
         Link* next = nullptr;
-        int index = -1;
     };
 
     struct Node{
@@ -52,7 +66,7 @@ public:
         if(points.empty()) return;
         links_.reserve(points.size());
         for(std::size_t index = 0; index < points.size(); ++index){
-            links_.push_back({points[index], nullptr, nullptr, static_cast<int>(index)});
+            links_.push_back({points[index]});
         }
         for(std::size_t index = 0; index < points.size(); ++index){
             nodes_[index + size_] = {&links_[index], &links_[index], nullptr, -1, -1};
@@ -66,13 +80,12 @@ public:
         return remaining_ == 0;
     }
 
-    std::vector<int> hull_indices() const{
-        std::vector<int> result;
-        if(nodes_.empty()) return result;
+    void hull_indices(std::vector<int>& result) const{
+        result.clear();
+        if(nodes_.empty()) return;
         for(Link* link = nodes_[0].chain; link != nullptr; link = link->next){
-            result.push_back(link->index);
+            result.push_back(static_cast<int>(link - links_.data()));
         }
-        return result;
     }
 
     bool erase(int index){
@@ -95,12 +108,13 @@ private:
     }
 
     static int orientation(const Point& first, const Point& second){
-        const __int128_t value = first.x * second.y - first.y * second.x;
+        const Wide value = static_cast<Wide>(first.x) * second.y
+            - static_cast<Wide>(first.y) * second.x;
         return (value > 0) - (value < 0);
     }
 
     static int orientation(const Point& first, const Point& second, const Point& third){
-        const __int128_t value = cross(first, second, third);
+        const Wide value = cross(first, second, third);
         return (value > 0) - (value < 0);
     }
 
@@ -205,19 +219,20 @@ private:
         right_node.chain_back = current.chain_back;
 
         Node& child_node = nodes_[static_cast<std::size_t>(child)];
+        const Link* erased = &links_[static_cast<std::size_t>(index)];
         assert(child_node.chain != nullptr);
-        if(child_node.chain == child_node.chain_back && child_node.chain->index == index){
+        if(child_node.chain == child_node.chain_back && child_node.chain == erased){
             child_node.chain = nullptr;
             child_node.chain_back = nullptr;
             take_chain(node, index < middle ? current.right_child : current.left_child);
             current.tangent = nullptr;
         }else if(index < middle){
-            if(left->index == index) left = left->next;
+            if(left == erased) left = left->next;
             erase_from_node(child, range_left, middle, index);
             if(left == nullptr) left = left_node.chain_back;
             fix_chain<true>(node, left, right);
         }else{
-            if(right->index == index) right = right->previous;
+            if(right == erased) right = right->previous;
             erase_from_node(child, middle, range_right, index);
             if(right == nullptr) right = right_node.chain;
             fix_chain<false>(node, left, right);
@@ -243,6 +258,81 @@ private:
     std::vector<Link> links_;
 };
 
+template<class Word, std::integral Coordinate>
+std::vector<int> peel(
+    const std::vector<std::pair<Coordinate, Coordinate>>& points
+){
+    std::vector<Point<Word>> unique_points;
+    std::vector<std::size_t> unique_index(points.size());
+    {
+        std::vector<std::size_t> order(points.size());
+        std::iota(order.begin(), order.end(), 0);
+        if(!std::is_sorted(points.begin(), points.end())){
+            const auto descending = [](const auto& left, const auto& right){ return right < left; };
+            if(std::is_sorted(points.begin(), points.end(), descending)){
+                std::reverse(order.begin(), order.end());
+            }else{
+                std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right){
+                    if(points[left].first != points[right].first){
+                        return points[left].first < points[right].first;
+                    }
+                    if(points[left].second != points[right].second){
+                        return points[left].second < points[right].second;
+                    }
+                    return left < right;
+                });
+            }
+        }
+        for(std::size_t index: order){
+            const Point<Word> point{
+                static_cast<Word>(points[index].first),
+                static_cast<Word>(points[index].second)
+            };
+            if(unique_points.empty() || unique_points.back().x != point.x || unique_points.back().y != point.y){
+                unique_points.push_back(point);
+            }
+            unique_index[index] = unique_points.size() - 1;
+        }
+    }
+
+    AmortizedDecrementalUpperHull<Word> upper_hull(unique_points);
+    std::vector<Point<Word>> reflected;
+    reflected.reserve(unique_points.size());
+    for(std::size_t index = unique_points.size(); index-- > 0;){
+        reflected.push_back({-unique_points[index].x, -unique_points[index].y});
+    }
+    AmortizedDecrementalUpperHull<Word> lower_hull(reflected);
+
+    std::vector<int> unique_answer(unique_points.size(), 0);
+    const int point_count = static_cast<int>(unique_points.size());
+    std::vector<int> upper_boundary, reflected_boundary;
+    std::size_t removed = 0;
+    for(int layer = 1; removed < unique_points.size(); ++layer){
+        upper_hull.hull_indices(upper_boundary);
+        lower_hull.hull_indices(reflected_boundary);
+        assert(!upper_boundary.empty() || !reflected_boundary.empty());
+        std::size_t upper = 0, lower = reflected_boundary.size();
+        // Both chains are ordered by point index after reversing the reflection.
+        while(upper < upper_boundary.size() || lower > 0){
+            const int next_upper = upper < upper_boundary.size() ? upper_boundary[upper] : point_count;
+            const int next_lower = lower > 0 ? point_count - 1 - reflected_boundary[lower - 1] : point_count;
+            const int index = std::min(next_upper, next_lower);
+            if(next_upper == index) ++upper;
+            if(next_lower == index) --lower;
+            unique_answer[static_cast<std::size_t>(index)] = layer;
+            upper_hull.erase(index);
+            lower_hull.erase(point_count - 1 - index);
+            ++removed;
+        }
+    }
+
+    std::vector<int> answer(points.size());
+    for(std::size_t index = 0; index < points.size(); ++index){
+        answer[index] = unique_answer[unique_index[index]];
+    }
+    return answer;
+}
+
 }  // namespace convex_layers_detail
 
 template<std::integral Coordinate>
@@ -250,69 +340,17 @@ std::vector<int> convex_layers(
     const std::vector<std::pair<Coordinate, Coordinate>>& points
 ){
     if(points.empty()) return {};
-
-    std::vector<std::size_t> order(points.size());
-    std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right){
-        if(points[left].first != points[right].first){
-            return points[left].first < points[right].first;
-        }
-        if(points[left].second != points[right].second){
-            return points[left].second < points[right].second;
-        }
-        return left < right;
-    });
-
-    std::vector<convex_layers_detail::Point> unique_points;
-    std::vector<std::vector<std::size_t>> original_indices;
-    for(std::size_t index: order){
-        if(unique_points.empty()
-            || unique_points.back().x != static_cast<__int128_t>(points[index].first)
-            || unique_points.back().y != static_cast<__int128_t>(points[index].second)){
-            unique_points.push_back({
-                static_cast<__int128_t>(points[index].first),
-                static_cast<__int128_t>(points[index].second)
-            });
-            original_indices.emplace_back();
-        }
-        original_indices.back().push_back(index);
+    const auto fits = [](const auto& point){
+        // Coordinate differences fit in 32 bits and the difference of their products fits in 64.
+        constexpr auto bound = std::numeric_limits<std::int32_t>::max() / 2;
+        const auto x = static_cast<__int128_t>(point.first);
+        const auto y = static_cast<__int128_t>(point.second);
+        return -bound <= x && x <= bound && -bound <= y && y <= bound;
+    };
+    if(std::all_of(points.begin(), points.end(), fits)){
+        return convex_layers_detail::peel<std::int32_t>(points);
     }
-
-    convex_layers_detail::AmortizedDecrementalUpperHull upper_hull(unique_points);
-    std::vector<convex_layers_detail::Point> reflected;
-    reflected.reserve(unique_points.size());
-    for(std::size_t index = unique_points.size(); index-- > 0;){
-        reflected.push_back({-unique_points[index].x, -unique_points[index].y});
-    }
-    convex_layers_detail::AmortizedDecrementalUpperHull lower_hull(reflected);
-
-    std::vector<int> unique_answer(unique_points.size(), 0);
-    std::size_t removed = 0;
-    for(int layer = 1; removed < unique_points.size(); ++layer){
-        std::vector<int> boundary = upper_hull.hull_indices();
-        const std::vector<int> reflected_boundary = lower_hull.hull_indices();
-        boundary.reserve(boundary.size() + reflected_boundary.size());
-        for(int index: reflected_boundary){
-            boundary.push_back(static_cast<int>(unique_points.size()) - 1 - index);
-        }
-        std::sort(boundary.begin(), boundary.end());
-        boundary.erase(std::unique(boundary.begin(), boundary.end()), boundary.end());
-        assert(!boundary.empty());
-        for(int index: boundary){
-            unique_answer[static_cast<std::size_t>(index)] = layer;
-            upper_hull.erase(index);
-            lower_hull.erase(static_cast<int>(unique_points.size()) - 1 - index);
-        }
-        removed += boundary.size();
-    }
-
-    std::vector<int> answer(points.size());
-    for(std::size_t index = 0; index < unique_points.size(); ++index){
-        for(std::size_t original: original_indices[index]){
-            answer[original] = unique_answer[index];
-        }
-    }
-    return answer;
+    return convex_layers_detail::peel<__int128_t>(points);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GEOMETRY_2D_INTEGER_SET_MIXED_CONVEX_LAYERS_HPP_INCLUDED

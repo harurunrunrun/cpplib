@@ -41,6 +41,7 @@ $f(x) = \mathrm{multiplier} \cdot x + \mathrm{addend}$ を表す `MonoidAffine<T
 ## evaluate
 
 半開区間 $[left, right)$ の関数を、添字の昇順に `value` へ適用した結果を返す。空区間では `value` を返す。一様代入された区間では、重なる部分の合成を直接求める。
+固定法の整数型では、最上位のビットから関数の累乗を計算する。傾きが 0 または 1 の場合は定数時間で合成する。
 
 ## API 別の時間計算量・空間計算量
 

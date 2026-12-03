@@ -5,6 +5,7 @@
 #include <iostream>
 #include <numeric>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include "../../src/structure/tree/treap/implicit_treap.hpp"
@@ -92,6 +93,20 @@ int main(){
         assert(tree.prod(0, 5) == "dbxca");
         tree.erase(1);
         assert(tree.prod(0, 4) == "dxca");
+    }
+    {
+        ImplicitTreap<concat_monoid, 3> tree(std::vector<std::string>{"a", "b", "c"});
+        tree.reverse(0, 3);
+        bool overflow = false;
+        try{
+            tree.insert(1, "overflow");
+        }catch(const std::runtime_error&){
+            overflow = true;
+        }
+        assert(overflow && tree.size() == 3 && tree.prod(0, 3) == "cba");
+        tree.erase(1);
+        tree.insert(1, "x");
+        assert(tree.get(1) == "x" && tree.prod(0, 3) == "cxa");
     }
 
     std::mt19937 rng(20260713);

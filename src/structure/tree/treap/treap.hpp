@@ -48,9 +48,6 @@ private:
     Compare comp;
     std::unique_ptr<State> state;
 
-    bool equal_key(const Key& a, const Key& b) const{
-        return !comp(a, b) && !comp(b, a);
-    }
     int size_or_zero(int v) const{
         return v == -1 ? 0 : state->size[v];
     }
@@ -65,22 +62,56 @@ private:
         return z ^ (z >> 31);
     }
     int new_node(const Key& x){
-        if constexpr(MAX_SIZE < 0) state->ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(used) + 1));
+        const bool recycled = free_count > 0;
         int v;
-        if(free_count > 0){
-            v = state->free_stack[--free_count];
+        if(recycled){
+            v = state->free_stack[free_count - 1];
         }else{
             if(used == MAX_SIZE)[[unlikely]]{
                 throw std::runtime_error("library assertion fault: capacity exceeded (insert).");
             }
-            v = used++;
+            if constexpr(MAX_SIZE < 0){
+                state->ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(used) + 1));
+            }
+            v = used;
         }
+        state->key[v] = x;
         state->left[v] = state->right[v] = -1;
         state->size[v] = 1;
         state->priority[v] = next_priority();
-        state->key[v] = x;
+        if(recycled) --free_count;
+        else ++used;
         return v;
     }
+
+    int insert_node(int v, const Key& x, bool& inserted){
+        if(v == -1){
+            const int leaf = new_node(x);
+            inserted = true;
+            return leaf;
+        }
+        const bool go_left = comp(x, state->key[v]);
+        if(!go_left && !comp(state->key[v], x)) return v;
+        const int child = insert_node(go_left ? state->left[v] : state->right[v], x, inserted);
+        if(!inserted) return v;
+        if(state->priority[v] < state->priority[child]){
+            if(go_left){
+                state->left[v] = state->right[child];
+                state->right[child] = v;
+            }else{
+                state->right[v] = state->left[child];
+                state->left[child] = v;
+            }
+            pull(v);
+            pull(child);
+            return child;
+        }
+        if(go_left) state->left[v] = child;
+        else state->right[v] = child;
+        pull(v);
+        return v;
+    }
+
     int merge(int a, int b){
         if(a == -1) return b;
         if(b == -1) return a;
@@ -94,30 +125,17 @@ private:
             return b;
         }
     }
-    std::pair<int, int> split(int v, const Key& x){
-        if(v == -1) return {-1, -1};
-        if(comp(state->key[v], x)){
-            auto [a, b] = split(state->right[v], x);
-            state->right[v] = a;
-            pull(v);
-            return {v, b};
-        }else{
-            auto [a, b] = split(state->left[v], x);
-            state->left[v] = b;
-            pull(v);
-            return {a, v};
-        }
-    }
     bool erase_node(int& v, const Key& x){
         if(v == -1) return false;
-        if(equal_key(state->key[v], x)){
+        const bool go_left = comp(x, state->key[v]);
+        if(!go_left && !comp(state->key[v], x)){
             int old = v;
             v = merge(state->left[v], state->right[v]);
             state->free_stack[free_count++] = old;
             return true;
         }
         bool erased;
-        if(comp(x, state->key[v])) erased = erase_node(state->left[v], x);
+        if(go_left) erased = erase_node(state->left[v], x);
         else erased = erase_node(state->right[v], x);
         if(erased) pull(v);
         return erased;
@@ -145,16 +163,16 @@ public:
     bool contains(const Key& x) const{
         int v = root_node;
         while(v != -1){
-            if(equal_key(state->key[v], x)) return true;
-            v = comp(x, state->key[v]) ? state->left[v] : state->right[v];
+            if(comp(x, state->key[v])) v = state->left[v];
+            else if(comp(state->key[v], x)) v = state->right[v];
+            else return true;
         }
         return false;
     }
     bool insert(const Key& x){
-        if(contains(x)) return false;
-        auto [l, r] = split(root_node, x);
-        root_node = merge(merge(l, new_node(x)), r);
-        return true;
+        bool inserted = false;
+        root_node = insert_node(root_node, x, inserted);
+        return inserted;
     }
     bool erase(const Key& x){
         return erase_node(root_node, x);

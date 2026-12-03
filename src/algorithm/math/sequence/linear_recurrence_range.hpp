@@ -35,26 +35,25 @@ Polynomial<MOD> shift_numerator_ntt(
             spectrum[i] = Residue(polynomial[i].val());
         }
         std::fill(spectrum.begin() + polynomial.size(), spectrum.end(), Residue{});
-        montgomery_ntt_internal::transform<MOD>(spectrum);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(spectrum);
     };
     transform_polynomial(divisor_spectrum, denominator);
     transform_polynomial(reciprocal_spectrum, reciprocal);
 
-    const auto multiply_with_spectrum = [length](auto& coefficients, const auto& spectrum){
-        montgomery_ntt_internal::transform<MOD>(coefficients);
-        for(std::size_t i = 0; i < length; ++i) coefficients[i] *= spectrum[i];
-        montgomery_ntt_internal::transform<MOD>(coefficients, true);
-    };
-    const auto reduce = [&]{
-        // 被除数を 2d 項にそろえ、上位 d 項から逆順の商を求める。
-        for(std::size_t i = 0; i < degree; ++i) workspace[i] = value[2 * degree - 1 - i];
+    const auto reduce_spectrum = [&]{
+        // Only the high coefficients are needed to construct the reversed quotient.
+        std::copy(value.begin(), value.end(), workspace.begin());
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(workspace);
+        std::reverse_copy(workspace.begin() + degree, workspace.begin() + 2 * degree, workspace.begin());
         std::fill(workspace.begin() + degree, workspace.end(), Residue{});
-        multiply_with_spectrum(workspace, reciprocal_spectrum);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(workspace);
+        for(std::size_t i = 0; i < length; ++i) workspace[i] *= reciprocal_spectrum[i];
+        montgomery_ntt_internal::inverse_bit_reversed<MOD>(workspace);
         std::reverse(workspace.begin(), workspace.begin() + degree);
         std::fill(workspace.begin() + degree, workspace.end(), Residue{});
-        multiply_with_spectrum(workspace, divisor_spectrum);
-        for(std::size_t i = 0; i < degree; ++i) value[i] -= workspace[i];
-        std::fill(value.begin() + degree, value.end(), Residue{});
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(workspace);
+        // Leave the remainder transformed so it can be squared directly.
+        for(std::size_t i = 0; i < length; ++i) value[i] -= workspace[i] * divisor_spectrum[i];
     };
 
     std::array<bool, std::numeric_limits<std::uint64_t>::digits> multiply_by_x{};
@@ -62,21 +61,26 @@ Polynomial<MOD> shift_numerator_ntt(
     for(std::uint64_t exponent = start; exponent > 1; exponent = exponent / 2 + exponent % 2){
         multiply_by_x[steps++] = (exponent & 1U) != 0;
     }
+    std::vector<Residue> x_spectrum;
+    if(!std::has_single_bit(start)){
+        x_spectrum.resize(length);
+        x_spectrum[1] = Residue(1);
+        montgomery_ntt_internal::forward_bit_reversed<MOD>(x_spectrum);
+    }
     for(std::size_t i = 0; i < degree; ++i) value[i] = Residue((-denominator[i + 1]).val());
+    montgomery_ntt_internal::forward_bit_reversed<MOD>(value);
     while(steps > 0){
-        montgomery_ntt_internal::transform<MOD>(value);
         for(auto& coefficient: value) coefficient *= coefficient;
-        montgomery_ntt_internal::transform<MOD>(value, true);
         if(multiply_by_x[--steps]){
-            std::move_backward(value.begin(), value.begin() + 2 * degree - 1, value.begin() + 2 * degree);
-            value[0] = Residue{};
+            for(std::size_t i = 0; i < length; ++i) value[i] *= x_spectrum[i];
         }
-        reduce();
+        reduce_spectrum();
     }
 
     transform_polynomial(workspace, numerator);
-    multiply_with_spectrum(value, workspace);
-    reduce();
+    for(std::size_t i = 0; i < length; ++i) value[i] *= workspace[i];
+    reduce_spectrum();
+    montgomery_ntt_internal::inverse_bit_reversed<MOD>(value);
     Polynomial<MOD> result(degree);
     for(std::size_t i = 0; i < degree; ++i) result[i] = Modint<MOD>::raw(value[i].value());
     polynomial_internal::trim(result);
@@ -95,14 +99,34 @@ Polynomial<MOD> linear_recurrence_range(
     if(initial.size()!=coefficient.size()){
         throw std::invalid_argument("linear recurrence size mismatch");
     }
-    Polynomial<MOD> result(count);
-    if(count==0 || initial.empty()) return result;
+    if(count==0 || initial.empty()) return Polynomial<MOD>(count);
+    if(count<=initial.size() && start<=initial.size()-count){
+        const auto first=initial.begin()+static_cast<std::size_t>(start);
+        return Polynomial<MOD>(first,first+count);
+    }
+    if(std::all_of(initial.begin(),initial.end(),[](const mint& value){ return value==mint(0); })){
+        return Polynomial<MOD>(count);
+    }
     Polynomial<MOD> denominator(coefficient.size()+1);
     denominator[0]=mint(1);
     for(std::size_t i=0;i<coefficient.size();++i) denominator[i+1]=-coefficient[i];
     polynomial_internal::trim(denominator);
+    if(denominator.size()==1){
+        Polynomial<MOD> result(count);
+        if(start<initial.size()){
+            const auto offset=static_cast<std::size_t>(start);
+            std::copy_n(initial.begin()+offset,std::min(count,initial.size()-offset),result.begin());
+        }
+        return result;
+    }
     auto numerator=polynomial_multiply<MOD>(initial,denominator);
     numerator.resize(initial.size());
+    if(start==0 && denominator.size()>=initial.size()/2){
+        auto series=polynomial_multiply<MOD>(numerator,fps_inv<MOD>(denominator,count));
+        series.resize(count);
+        return series;
+    }
+    Polynomial<MOD> result(count);
     auto decomposition=polynomial_divmod<MOD>(numerator,denominator);
     for(std::size_t i=0;i<count && start<decomposition.quotient.size();++i){
         if(i>=decomposition.quotient.size()-static_cast<std::size_t>(start)) break;

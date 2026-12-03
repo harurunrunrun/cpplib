@@ -17,7 +17,8 @@ std::vector<T> compose_exponential_generating_function_set_power_series(
 ```
 
 `series[0] == 0` かつ `exponential_coefficients.size() == N + 1` のとき、$e_k$ を `exponential_coefficients[k]`、$s$ を `series` として、$\sum_{k=0}^{N} e_k s^k/k!$ を返す。
-次元を1つずつ追加し、各部分集合のランク付き係数を連続した領域で更新する。有効なランクに処理を絞り、`Modint` の積は64ビットに収まる範囲でまとめて剰余を取る。
+次元を1つずつ追加し、各部分集合のランク付き係数を連続した領域で更新する。有効なランクに処理を絞る。
+`Modint` では積和が 64 ビットに収まる場合、左の係数ごとに右の係数を連続して読み、ランクごとの和をまとめて剰余に戻す。
 
 ## 一変数多項式の合成
 
@@ -55,6 +56,8 @@ $Q$ を `output_count`、$w_S$ を `weights[S]` として、$0 \le k < Q$ につ
 | `set_power_series_power_projection` | $O(N^2 2^N + N Q)$ | $O(N 2^N + Q)$ |
 
 ここで $M$ は一変数多項式の係数の個数、$Q$ は出力の個数である。
+
+係数が `Modint` または `FastModint` で、空集合と単集合にだけ非零係数がある場合は、単集合の係数の積から各集合の寄与を求める。指数型母関数の合成と冪射影の集合演算は $O(2^N)$ で行う。冪射影で $Q=2$ の場合は、重みと集合冪級数の内積を直接計算する。
 
 ## 注意点
 

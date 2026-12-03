@@ -60,8 +60,8 @@ private:
         int result = 0;
         for(int bit = bit_count - 1; bit >= 0 && l != r; --bit){
             const auto& dictionary = *state->matrix[bit];
-            const int left_l = dictionary.rank(false, l);
-            const int left_r = dictionary.rank(false, r);
+            const int left_l = dictionary.rank_unchecked(false, l);
+            const int left_r = dictionary.rank_unchecked(false, r);
             if((upper >> bit) & 1){
                 result += left_r - left_l;
                 l = state->middle[bit] + (l - left_l);
@@ -80,8 +80,8 @@ private:
             const bool value = (key >> bit) & 1;
             const int offset = value ? state->middle[bit] : 0;
             const auto& dictionary = *state->matrix[bit];
-            l = offset + dictionary.rank(value, l);
-            r = offset + dictionary.rank(value, r);
+            l = offset + dictionary.rank_unchecked(value, l);
+            r = offset + dictionary.rank_unchecked(value, r);
         }
         return {l, r};
     }
@@ -118,20 +118,17 @@ public:
         std::vector<U> next(values.size());
         for(int bit = bit_count - 1; bit >= 0; --bit){
             auto& dictionary = *state->matrix[bit];
-            for(int k = 0; k < _n; k++){
-                if((current[k] >> bit) & 1) dictionary.set(k);
-            }
-            dictionary.build();
+            dictionary.build_from_bits([&](int k){ return (current[k] >> bit) & U{1}; });
             state->middle[bit] = dictionary.rank(false, _n);
             if(bit == 0) break;
 
             int left = 0, right = state->middle[bit];
             for(int k = 0; k < _n; k++){
-                if((current[k] >> bit) & 1){
-                    next[right++] = current[k];
-                }else{
-                    next[left++] = current[k];
-                }
+                const U value = current[k];
+                const int one = static_cast<int>((value >> bit) & U{1});
+                next[one ? right : left] = value;
+                left += 1 - one;
+                right += one;
             }
             current.swap(next);
         }

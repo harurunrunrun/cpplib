@@ -10,6 +10,7 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace top_tree_internal{
 
@@ -26,7 +27,7 @@ struct EdgeKeyHash{
     }
 };
 
-template<class Traits, int MAX_SIZE = -1>
+template<class Traits, int MAX_SIZE = -1, bool EnableLazy = true>
 struct SelfAdjustingTopTree{
     static_assert(MAX_SIZE == -1 || MAX_SIZE > 0);
     using S = typename Traits::S;
@@ -88,15 +89,11 @@ private:
         cpplib_detail::StaticOrVector<Vertex, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(2 * MAX_SIZE))> vertices;
         cpplib_detail::StaticOrVector<Node, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> nodes;
         cpplib_detail::StaticOrVector<Node*, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> stack_node{};
-        cpplib_detail::StaticOrVector<int, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> stack_depth{};
-        cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(4 * MAX_SIZE))> seen{};
         explicit State(int n){
             if(n < 0 || (MAX_SIZE < 0 && n > std::numeric_limits<int>::max() / 4)) throw std::length_error("tree index capacity exceeded");
             vertices.resize(static_cast<std::size_t>(2 * n));
             nodes.resize(static_cast<std::size_t>(4 * n));
             stack_node.resize(static_cast<std::size_t>(4 * n));
-            stack_depth.resize(static_cast<std::size_t>(4 * n));
-            seen.resize(static_cast<std::size_t>(4 * n));
         }
     };
 
@@ -187,7 +184,7 @@ private:
             node->data = compress_data(left_data, *right->boundary[0], right->data);
             left->boundary[1]->handle = node;
         }else if(node->type == Type::Rake){
-            propagate(node);
+            if constexpr(EnableLazy) propagate(node);
             Node* left = node->child[0];
             Node* right = node->child[1];
             node->boundary[0] = left->boundary[0];
@@ -220,23 +217,25 @@ private:
     }
 
     void propagate(Node* node){
-        if(node->type == Type::Compress && node->reversed){
+        if((!EnableLazy || node->type == Type::Compress) && node->reversed){
             std::swap(node->child[0], node->child[1]);
             toggle(node->child[0]);
             toggle(node->child[1]);
             node->reversed = false;
         }
-        if(!node->has_lazy) return;
-        if(node->type == Type::Compress){
-            apply_node(node->child[0], node->lazy);
-            Vertex* middle = node->child[1]->boundary[0];
-            middle->value = Traits::mapping(node->lazy, middle->value, 1);
-            apply_node(node->child[1], node->lazy);
-        }else if(node->type == Type::Rake){
-            apply_node(node->child[0], node->lazy);
+        if constexpr(EnableLazy){
+            if(!node->has_lazy) return;
+            if(node->type == Type::Compress){
+                apply_node(node->child[0], node->lazy);
+                Vertex* middle = node->child[1]->boundary[0];
+                middle->value = Traits::mapping(node->lazy, middle->value, 1);
+                apply_node(node->child[1], node->lazy);
+            }else if(node->type == Type::Rake){
+                apply_node(node->child[0], node->lazy);
+            }
+            node->lazy = Traits::id();
+            node->has_lazy = false;
         }
-        node->lazy = Traits::id();
-        node->has_lazy = false;
     }
 
     void toggle_and_propagate(Node* node){
@@ -405,7 +404,6 @@ private:
     }
 
     void soft_expose(Vertex* left, Vertex* right){
-        push_to(left->handle);
         push_to(right->handle);
         Node* root = expose(left);
         if(left->handle == right->handle){
@@ -633,7 +631,7 @@ public:
         );
     }
 
-    void path_apply(Vertex* left, Vertex* right, const T& action){
+    void path_apply(Vertex* left, Vertex* right, const T& action) requires(EnableLazy){
         if(left == right){
             set_vertex(left, Traits::mapping(action, get_vertex(left), 1));
             return;
@@ -650,30 +648,24 @@ public:
 
     Statistics statistics(Vertex* vertex){
         Node* root = expose(vertex);
-        state->seen.fill(false);
         Statistics result;
-        int count = 0;
-        state->stack_node[count] = root;
-        state->stack_depth[count++] = 1;
-        while(count > 0){
-            --count;
-            Node* node = state->stack_node[count];
-            int depth = state->stack_depth[count];
+        std::vector<unsigned char> seen(static_cast<std::size_t>(node_used));
+        std::vector<std::pair<Node*, int>> stack{{root, 1}};
+        while(!stack.empty()){
+            const auto [node, depth] = stack.back();
+            stack.pop_back();
             int index = static_cast<int>(node - state->nodes.data());
-            if(index < 0 || node_used <= index || state->seen[index]) continue;
-            state->seen[index] = true;
+            if(index < 0 || node_used <= index || seen[index]) continue;
+            seen[index] = true;
             result.depth = std::max(result.depth, depth);
             if(node->type == Type::Edge) ++result.edge;
             else if(node->type == Type::Compress) ++result.compress;
             else ++result.rake;
             if(node->type != Type::Edge){
-                state->stack_node[count] = node->child[0];
-                state->stack_depth[count++] = depth + 1;
-                state->stack_node[count] = node->child[1];
-                state->stack_depth[count++] = depth + 1;
+                stack.emplace_back(node->child[0], depth + 1);
+                stack.emplace_back(node->child[1], depth + 1);
                 if(node->rake_child != nullptr){
-                    state->stack_node[count] = node->rake_child;
-                    state->stack_depth[count++] = depth + 1;
+                    stack.emplace_back(node->rake_child, depth + 1);
                 }
             }
         }

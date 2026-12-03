@@ -7,6 +7,18 @@
 #include "../../types/monoid/common_monoids.hpp"
 #include "../basic/lazysegtree.hpp"
 
+namespace lazy_segtree_internal{
+
+template<class Value>
+struct AffineSumOnSegments : AffineSumMonoidAct<Value>{
+    constexpr Value op(const Value& left, const Value& right) const{ return left + right; }
+};
+
+template<class Value>
+inline constexpr bool uses_segment_length<AffineSumOnSegments<Value>> = true;
+
+} // namespace lazy_segtree_internal
+
 template<class T, int MAX_SIZE = -1>
 class RangeAffineRangeSum{
 public:
@@ -14,7 +26,12 @@ public:
 
 private:
     using aggregate_type = SumLengthAggregate<T>;
-    using Tree = LazySegtree<AffineSumAggregateMonoidAct<T>{}, MAX_SIZE>;
+    static constexpr bool compact_sum = common_monoid_internal::is_static_modint<T>;
+    static constexpr auto action = []{
+        if constexpr(compact_sum) return lazy_segtree_internal::AffineSumOnSegments<T>{};
+        else return AffineSumAggregateMonoidAct<T>{};
+    }();
+    using Tree = LazySegtree<action, MAX_SIZE>;
     std::unique_ptr<Tree> tree_;
     int size_;
 
@@ -27,9 +44,14 @@ private:
         return aggregates;
     }
 
+    static std::unique_ptr<Tree> make_tree(const std::vector<T>& values){
+        if constexpr(compact_sum) return std::make_unique<Tree>(values);
+        else return std::make_unique<Tree>(make_aggregates(values));
+    }
+
 public:
     explicit RangeAffineRangeSum(const std::vector<T>& values):
-        tree_(std::make_unique<Tree>(make_aggregates(values))),
+        tree_(make_tree(values)),
         size_(static_cast<int>(values.size())){}
 
     int size() const{
@@ -45,7 +67,8 @@ public:
     }
 
     T range_sum(int left, int right){
-        return tree_->prod(left, right).sum;
+        if constexpr(compact_sum) return tree_->prod(left, right);
+        else return tree_->prod(left, right).sum;
     }
 };
 

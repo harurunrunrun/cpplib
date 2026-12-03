@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <concepts>
 #include <cstddef>
-#include <functional>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -88,9 +87,9 @@ std::vector<T> convolution(const std::vector<T>& arbitrary_values,
     };
 
     constexpr index_type brute_force_limit = 1024;
-    std::function<void(index_type, index_type, index_type, index_type)> solve;
-    solve = [&](index_type output_left, index_type output_right,
-                index_type arbitrary_left, index_type arbitrary_right){
+    const auto solve = [&](const auto& recurse, index_type output_left,
+                           index_type output_right, index_type arbitrary_left,
+                           index_type arbitrary_right) -> void{
         if(output_right < output_left || arbitrary_right < arbitrary_left) return;
 
         if(maximum_arbitrary_index(output_left) >= arbitrary_right &&
@@ -147,15 +146,15 @@ std::vector<T> convolution(const std::vector<T>& arbitrary_values,
                 maximum_arbitrary_index(middle), arbitrary_right
             );
             if(arbitrary_left <= first_arbitrary_right){
-                solve(output_left, middle, arbitrary_left,
-                      first_arbitrary_right);
+                recurse(recurse, output_left, middle, arbitrary_left,
+                        first_arbitrary_right);
             }
             const index_type second_arbitrary_left = std::max(
                 minimum_arbitrary_index(middle), arbitrary_left
             );
             if(second_arbitrary_left <= arbitrary_right){
-                solve(middle + 1, output_right, second_arbitrary_left,
-                      arbitrary_right);
+                recurse(recurse, middle + 1, output_right, second_arbitrary_left,
+                        arbitrary_right);
             }
         }else{
             const index_type middle =
@@ -164,17 +163,17 @@ std::vector<T> convolution(const std::vector<T>& arbitrary_values,
                 middle + concave_size - 1, output_right
             );
             if(output_left <= first_output_right){
-                solve(output_left, first_output_right, arbitrary_left, middle);
+                recurse(recurse, output_left, first_output_right, arbitrary_left, middle);
             }
             const index_type second_output_left = std::max(middle, output_left);
             if(second_output_left <= output_right){
-                solve(second_output_left, output_right, middle + 1,
-                      arbitrary_right);
+                recurse(recurse, second_output_left, output_right, middle + 1,
+                        arbitrary_right);
             }
         }
     };
 
-    solve(0, output_size - 1, 0, arbitrary_size - 1);
+    solve(solve, 0, output_size - 1, 0, arbitrary_size - 1);
     std::vector<T> result(static_cast<std::size_t>(output_size));
     for(index_type output = 0; output < output_size; ++output){
         const auto& value = best[static_cast<std::size_t>(output)];

@@ -60,6 +60,8 @@ int select(const T& value, int k) const
 
 `rank` は区間 $[0, r)$ または $[l, r)$ にある `value` の個数を返す。`select` は `value` が `k` 回目（0-indexed）に現れる位置を返し、存在しない場合は `size()` を返す。
 
+相異なる値が256種類以上なら、値ごとの出現位置を連続領域に保持する。`select` と出現回数の少ない値の `rank` はその領域を参照する。
+
 ## k 番目の値 / 中央値
 
 ```cpp
@@ -101,7 +103,9 @@ $N$ を列長、$D$ を相異なる値の個数、$H = \texttt{ID_BIT_WIDTH}$ �
 - `size`, `value_count`, `value`: $O(1)$
 - `access`, `operator[]`, `kth_smallest`, `kth_largest`, `quantile`, `range_min`, `range_max`, `median_floor`, `median_ceil`: $O(H)$
 - `rank`, `range_freq`, `count_greater`, `prev_value`, `next_value`: $O(\log D + H)$
-- `select`: $O(\log D + H \log N)$
+- `select`: 出現位置の表がある場合は $O(\log D)$、それ以外は $O(\log D + H \log N)$
+
+出現位置の表には $O(N + D)$ の追加領域を使う。32ビット以下の整数では、入力の値域に応じて直接の対応表または値と添字をまとめた整列で圧縮する。
 
 ## 注意点
 

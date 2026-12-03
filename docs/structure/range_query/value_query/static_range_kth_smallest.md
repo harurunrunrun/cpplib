@@ -3,7 +3,7 @@ title: Static Range K-th Smallest (静的区間K番目最小値) [range_kth_smal
 documentation_of: ../../../../src/structure/range_query/value_query/static_range_kth_smallest.hpp
 ---
 
-静的な配列の半開区間に含まれる値のうち、$k$ 番目に小さい値を返す。値を座標圧縮し、各接頭辞の頻度を永続セグメント木で保持する。
+静的な配列の半開区間に含まれる値のうち、$k$ 番目に小さい値を返す。座標圧縮した順位をウェーブレット行列に格納する。
 
 ## テンプレート引数
 
@@ -32,7 +32,7 @@ Value kth_smallest(int left, int right, int order) const
 
 半開区間 `[left, right)` の値を昇順に並べたときの、0-indexed で `order` 番目の値を返す。重複する値はそれぞれ数える。
 
-時間計算量は $O(\log(\texttt{MAX_SIZE}+1))$（容量省略時は $O(\log(N+1))$）である。
+異なる値の個数を $D$ とすると、時間計算量は $O(\log(D+1))$ である。
 
 ## `size` / `empty`
 

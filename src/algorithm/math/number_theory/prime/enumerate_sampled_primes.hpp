@@ -2,7 +2,10 @@
 #define CPPLIB_SRC_ALGORITHM_MATH_NUMBER_THEORY_PRIME_ENUMERATE_SAMPLED_PRIMES_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
+#include <climits>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
@@ -23,9 +26,12 @@ inline SampledPrimeEnumeration enumerate_sampled_primes(
     }
     SampledPrimeEnumeration result;
     if(limit<2) return result;
+    const auto step = static_cast<std::uint64_t>(stride);
+    auto next_sample = static_cast<std::uint64_t>(offset);
     auto append=[&](int prime){
-        if(result.count%static_cast<unsigned>(stride)==static_cast<unsigned>(offset)){
+        if(result.count == next_sample){
             result.primes.push_back(prime);
+            next_sample += step;
         }
         ++result.count;
     };
@@ -52,11 +58,34 @@ inline SampledPrimeEnumeration enumerate_sampled_primes(
         for(std::size_t i=0;i<base_primes.size();++i){
             const int p=base_primes[i];
             if(static_cast<std::int64_t>(p)*p>=high) break;
-            auto position=next[i];
-            for(;position<high;position+=2*p) block[(position-low)/2]=1;
-            next[i]=position;
+            int position = static_cast<int>((next[i] - low) / 2);
+            for(; position < size; position += p) block[position] = 1;
+            next[i] = low + 2 * position;
         }
-        for(int i=0;i<size;++i){
+        int i = 0;
+        if constexpr(CHAR_BIT == 8 && std::endian::native == std::endian::little){
+            constexpr std::uint64_t byte_bits = 0x0101010101010101ULL;
+            for(; i + 8 <= size; i += 8){
+                std::uint64_t marked;
+                std::memcpy(&marked, block.data() + i, sizeof(marked));
+                auto available = ~marked & byte_bits;
+                const auto end_count = result.count + std::popcount(available);
+                auto rank = result.count;
+                while(next_sample < end_count){
+                    while(rank < next_sample){
+                        available &= available - 1;
+                        ++rank;
+                    }
+                    const int index = i + std::countr_zero(available) / 8;
+                    result.primes.push_back(static_cast<int>(low + 2 * index));
+                    available &= available - 1;
+                    ++rank;
+                    next_sample += step;
+                }
+                result.count = end_count;
+            }
+        }
+        for(;i<size;++i){
             if(!block[i]) append(static_cast<int>(low+2*i));
         }
     }

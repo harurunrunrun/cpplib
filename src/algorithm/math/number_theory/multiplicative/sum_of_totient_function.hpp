@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
-#include <unordered_map>
 #include <vector>
 
 #include "../../../../structure/modint/modint.hpp"
@@ -25,7 +24,6 @@ class Calculator{
     std::uint64_t n_;
     std::size_t sieve_limit_;
     std::vector<std::uint32_t> prefix_;
-    std::unordered_map<std::uint64_t, int> memo_;
 
     static mint triangular(std::uint64_t value){
         std::uint64_t left = value;
@@ -40,11 +38,10 @@ class Calculator{
         prefix_.assign(sieve_limit_ + 1, 0);
         if(sieve_limit_ == 0) return;
 
-        std::vector<bool> composite(sieve_limit_ + 1, false);
         std::vector<std::uint32_t> primes;
         prefix_[1] = 1;
         for(std::size_t value = 2; value <= sieve_limit_; ++value){
-            if(!composite[value]){
+            if(prefix_[value] == 0){
                 primes.push_back(static_cast<std::uint32_t>(value));
                 prefix_[value] = static_cast<std::uint32_t>(value - 1);
             }
@@ -52,7 +49,6 @@ class Calculator{
                 const std::uint64_t product =
                     static_cast<std::uint64_t>(value) * prime;
                 if(product > sieve_limit_) break;
-                composite[static_cast<std::size_t>(product)] = true;
                 if(value % prime == 0){
                     prefix_[static_cast<std::size_t>(product)] =
                         prefix_[value] * prime;
@@ -66,28 +62,13 @@ class Calculator{
         std::uint64_t sum = 0;
         for(std::size_t value = 1; value <= sieve_limit_; ++value){
             sum += prefix_[value];
-            sum %= MOD;
+            if(sum >= MOD) sum %= MOD;
             prefix_[value] = static_cast<std::uint32_t>(sum);
         }
     }
 
-    mint query(std::uint64_t value){
-        if(value <= sieve_limit_){
-            return mint(prefix_[static_cast<std::size_t>(value)]);
-        }
-        const auto found = memo_.find(value);
-        if(found != memo_.end()) return mint(found->second);
-
-        mint result = triangular(value);
-        for(std::uint64_t left = 2; left <= value;){
-            const std::uint64_t quotient = value / left;
-            const std::uint64_t right = value / quotient;
-            result -= mint(static_cast<long long>((right - left + 1) % MOD)) *
-                query(quotient);
-            left = right + 1;
-        }
-        memo_.emplace(value, result.val());
-        return result;
+    mint small_sum(std::uint64_t value) const{
+        return mint::raw(static_cast<int>(prefix_[static_cast<std::size_t>(value)]));
     }
 
 public:
@@ -100,12 +81,33 @@ public:
     {
         if(sieve_limit_ > n_) sieve_limit_ = static_cast<std::size_t>(n_);
         build_prefix();
-        const std::uint64_t state_count = n_ / sieve_limit_;
-        memo_.reserve(static_cast<std::size_t>(state_count * 2 + 1));
     }
 
     mint calculate(){
-        return query(n_);
+        if(n_ <= sieve_limit_) return small_sum(n_);
+        const std::uint64_t state_count = n_ / (sieve_limit_ + 1);
+        std::vector<mint> large(state_count + 1);
+        for(std::uint64_t divisor = state_count; divisor != 0; --divisor){
+            const std::uint64_t value = n_ / divisor;
+            auto root = static_cast<std::uint64_t>(std::sqrt(static_cast<double>(value)));
+            while((root + 1) * (root + 1) <= value) ++root;
+            while(root * root > value) --root;
+
+            mint result = triangular(value);
+            for(std::uint64_t left = 2; left <= root; ++left){
+                const std::uint64_t quotient = value / left;
+                // Large quotients have a unique divisor, and their sums are already known.
+                result -= quotient <= sieve_limit_ ? small_sum(quotient) : large[divisor * left];
+            }
+            std::uint64_t previous = root;
+            for(std::uint64_t quotient = value / (root + 1); quotient > 0; --quotient){
+                const std::uint64_t right = value / quotient;
+                result -= mint(static_cast<long long>(right - previous)) * small_sum(quotient);
+                previous = right;
+            }
+            large[divisor] = result;
+        }
+        return large[1];
     }
 };
 

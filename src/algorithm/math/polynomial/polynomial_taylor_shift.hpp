@@ -37,10 +37,7 @@ Polynomial<MOD> taylor_shift_ntt(
         exponential[i] = coefficient;
         coefficient *= Ring(i) * inverse_step;
     }
-    montgomery_ntt_internal::transform<MOD>(reversed);
-    montgomery_ntt_internal::transform<MOD>(exponential);
-    for(std::size_t i = 0; i < length; ++i) reversed[i] *= exponential[i];
-    montgomery_ntt_internal::transform<MOD>(reversed, true);
+    montgomery_ntt_internal::convolve<MOD>(reversed, exponential);
 
     Polynomial<MOD> result(polynomial.size());
     for(std::size_t i = used; i-- > 0;){

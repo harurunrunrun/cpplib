@@ -37,13 +37,30 @@ struct DualSegtree{
 
         std::array<S, sz> data;
         std::array<T, 2 * sz> lazy;
+        std::array<unsigned char, 2 * sz> pending{};
+
+        void all_apply(int k, const T& f){
+            if(pending[k]) lazy[k] = Monoid_act.composition(f, lazy[k]);
+            else{
+                lazy[k] = f;
+                pending[k] = true;
+            }
+        }
+
+        void clear_action(int k){
+            pending[k] = false;
+            if constexpr(!std::is_trivially_destructible_v<T>) lazy[k] = Monoid_act.id();
+        }
 
         void push(int k){
-            for(int i = height; i > 0; i--){
-                lazy[(k >> i) << 1] = Monoid_act.composition(lazy[k >> i], lazy[(k >> i) << 1]);
-                lazy[((k >> i) << 1) + 1] = Monoid_act.composition(lazy[k >> i], lazy[((k >> i) << 1) + 1]);
-                lazy[k >> i] = Monoid_act.id();
-            }
+            if(!pending[k]) return;
+            all_apply(2 * k, lazy[k]);
+            all_apply(2 * k + 1, lazy[k]);
+            clear_action(k);
+        }
+
+        void push_path(int k){
+            for(int i = height; i > 0; --i) push(k >> i);
         }
 
     public:
@@ -71,8 +88,8 @@ struct DualSegtree{
             if(k < 0 || _n <= k)[[unlikely]]{
                 throw std::runtime_error("library assertion fault: range violation (set).");
             }
-            push(k + sz);
-            lazy[k + sz] = Monoid_act.id();
+            push_path(k + sz);
+            clear_action(k + sz);
             data[k] = x;
         }
 
@@ -80,9 +97,11 @@ struct DualSegtree{
             if(k < 0 || _n <= k)[[unlikely]]{
                 throw std::runtime_error("library assertion fault: range violation (get).");
             }
-            push(k + sz);
-            data[k] = Monoid_act.mapping(lazy[k + sz], data[k]);
-            lazy[k + sz] = Monoid_act.id();
+            push_path(k + sz);
+            if(pending[k + sz]){
+                data[k] = Monoid_act.mapping(lazy[k + sz], data[k]);
+                clear_action(k + sz);
+            }
             return data[k];
         }
 
@@ -95,17 +114,14 @@ struct DualSegtree{
             }
             l += sz;
             r += sz;
-            push(l);
-            push(r - 1);
+            // Push only ancestors whose ranges are split by a boundary.
+            for(int i = height; i > 0; --i){
+                if(((l >> i) << i) != l) push(l >> i);
+                if(((r >> i) << i) != r) push((r - 1) >> i);
+            }
             while(l < r){
-                if(l & 1){
-                    lazy[l] = Monoid_act.composition(f, lazy[l]);
-                    l++;
-                }
-                if(r & 1){
-                    --r;
-                    lazy[r] = Monoid_act.composition(f, lazy[r]);
-                }
+                if(l & 1) all_apply(l++, f);
+                if(r & 1) all_apply(--r, f);
                 l >>= 1;
                 r >>= 1;
             }
@@ -122,6 +138,7 @@ struct DualSegtree<Monoid_act, -1>{
         while(sz < n){ sz <<= 1; ++height; }
         data.resize(sz);
         lazy.resize(2 * sz);
+        pending.resize(2 * sz);
     }
 
     using S = typename std::remove_cvref_t<decltype(Monoid_act)>::S;
@@ -136,13 +153,30 @@ struct DualSegtree<Monoid_act, -1>{
 
         cpplib_detail::StaticOrVector<S, -1> data;
         cpplib_detail::StaticOrVector<T, -1> lazy;
+        cpplib_detail::StaticOrVector<unsigned char, -1> pending;
+
+        void all_apply(int k, const T& f){
+            if(pending[k]) lazy[k] = Monoid_act.composition(f, lazy[k]);
+            else{
+                lazy[k] = f;
+                pending[k] = true;
+            }
+        }
+
+        void clear_action(int k){
+            pending[k] = false;
+            if constexpr(!std::is_trivially_destructible_v<T>) lazy[k] = Monoid_act.id();
+        }
 
         void push(int k){
-            for(int i = height; i > 0; i--){
-                lazy[(k >> i) << 1] = Monoid_act.composition(lazy[k >> i], lazy[(k >> i) << 1]);
-                lazy[((k >> i) << 1) + 1] = Monoid_act.composition(lazy[k >> i], lazy[((k >> i) << 1) + 1]);
-                lazy[k >> i] = Monoid_act.id();
-            }
+            if(!pending[k]) return;
+            all_apply(2 * k, lazy[k]);
+            all_apply(2 * k + 1, lazy[k]);
+            clear_action(k);
+        }
+
+        void push_path(int k){
+            for(int i = height; i > 0; --i) push(k >> i);
         }
 
     public:
@@ -172,8 +206,8 @@ struct DualSegtree<Monoid_act, -1>{
             if(k < 0 || _n <= k)[[unlikely]]{
                 throw std::runtime_error("library assertion fault: range violation (set).");
             }
-            push(k + sz);
-            lazy[k + sz] = Monoid_act.id();
+            push_path(k + sz);
+            clear_action(k + sz);
             data[k] = x;
         }
 
@@ -181,9 +215,11 @@ struct DualSegtree<Monoid_act, -1>{
             if(k < 0 || _n <= k)[[unlikely]]{
                 throw std::runtime_error("library assertion fault: range violation (get).");
             }
-            push(k + sz);
-            data[k] = Monoid_act.mapping(lazy[k + sz], data[k]);
-            lazy[k + sz] = Monoid_act.id();
+            push_path(k + sz);
+            if(pending[k + sz]){
+                data[k] = Monoid_act.mapping(lazy[k + sz], data[k]);
+                clear_action(k + sz);
+            }
             return data[k];
         }
 
@@ -196,17 +232,14 @@ struct DualSegtree<Monoid_act, -1>{
             }
             l += sz;
             r += sz;
-            push(l);
-            push(r - 1);
+            // Push only ancestors whose ranges are split by a boundary.
+            for(int i = height; i > 0; --i){
+                if(((l >> i) << i) != l) push(l >> i);
+                if(((r >> i) << i) != r) push((r - 1) >> i);
+            }
             while(l < r){
-                if(l & 1){
-                    lazy[l] = Monoid_act.composition(f, lazy[l]);
-                    l++;
-                }
-                if(r & 1){
-                    --r;
-                    lazy[r] = Monoid_act.composition(f, lazy[r]);
-                }
+                if(l & 1) all_apply(l++, f);
+                if(r & 1) all_apply(--r, f);
                 l >>= 1;
                 r >>= 1;
             }

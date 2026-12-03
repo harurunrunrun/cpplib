@@ -1,7 +1,10 @@
 #ifndef CPPLIB_SRC_ALGORITHM_MATH_LINEAR_ALGEBRA_ELIMINATION_ADJUGATE_MATRIX_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_MATH_LINEAR_ALGEBRA_ELIMINATION_ADJUGATE_MATRIX_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -15,6 +18,94 @@
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
+
+template<int MOD>
+struct Modint;
+template<int MOD>
+struct FastModint;
+
+namespace adjugate_matrix_detail{
+
+template<class T>
+T dot_product(const T* left, const T* right, std::size_t count){
+    T result{};
+    for(std::size_t i = 0; i < count; ++i) result += left[i] * right[i];
+    return result;
+}
+
+template<int MOD, class Mint>
+Mint modular_dot_product(const Mint* left, const Mint* right, std::size_t count){
+    if constexpr(MOD == 1) return {};
+    else{
+        constexpr std::uint64_t max_residue = MOD - 1;
+        constexpr std::uint64_t block =
+            (std::numeric_limits<std::uint64_t>::max() - max_residue) / (max_residue * max_residue);
+        std::uint64_t sum = 0;
+        for(std::size_t first = 0; first < count;){
+            const auto last = first + std::min<std::uint64_t>(block, count - first);
+            for(; first < last; ++first){
+                sum += static_cast<std::uint64_t>(left[first].val()) * right[first].val();
+            }
+            sum %= MOD;
+        }
+        return Mint::raw(static_cast<int>(sum));
+    }
+}
+
+template<int MOD>
+Modint<MOD> dot_product(const Modint<MOD>* left, const Modint<MOD>* right, std::size_t count){
+    return modular_dot_product<MOD>(left, right, count);
+}
+
+template<int MOD>
+FastModint<MOD> dot_product(const FastModint<MOD>* left, const FastModint<MOD>* right, std::size_t count){
+    return modular_dot_product<MOD>(left, right, count);
+}
+
+template<class T>
+std::pair<std::size_t, std::size_t> nonzero_range(const T* row, std::size_t first, std::size_t last){
+    while(first < last && row[first] == T{}) ++first;
+    while(first < last && row[last - 1] == T{}) --last;
+    return {first, last};
+}
+
+template<class T>
+void solve_full_rank(
+    const std::vector<T>& factors,
+    const std::vector<T>& inverse_pivots,
+    const std::vector<std::size_t>& row_ids,
+    const T& determinant,
+    std::vector<std::vector<T>>& result
+){
+    const std::size_t size = row_ids.size();
+    std::vector<std::pair<std::size_t, std::size_t>> lower_ranges(size), upper_ranges(size);
+    for(std::size_t row = 0; row < size; ++row){
+        const T* values = factors.data() + row * size;
+        lower_ranges[row] = nonzero_range(values, 0, row);
+        upper_ranges[row] = nonzero_range(values, row + 1, size);
+    }
+
+    std::vector<T> column(size);
+    for(std::size_t j = 0; j < size; ++j){
+        column[j] = inverse_pivots[j];
+        for(std::size_t row = j + 1; row < size; ++row){
+            const auto [first_nonzero, last] = lower_ranges[row];
+            const auto first = std::max(j, first_nonzero);
+            column[row] = first < last
+                ? -(dot_product(factors.data() + row * size + first, column.data() + first, last - first)
+                    * inverse_pivots[row])
+                : T{};
+        }
+        for(std::size_t row = size; row-- > 0;){
+            const auto [first, last] = upper_ranges[row];
+            const T rhs = row < j ? T{} : column[row];
+            column[row] = rhs - dot_product(factors.data() + row * size + first, column.data() + first, last - first);
+            result[row][row_ids[j]] = determinant * column[row];
+        }
+    }
+}
+
+}  // namespace adjugate_matrix_detail
 
 template<class T>
 std::vector<std::vector<T>> adjugate_matrix(
@@ -31,18 +122,18 @@ std::vector<std::vector<T>> adjugate_matrix(
     if(size == 0) return {};
 
     std::vector<T> reduced(size * size);
-    std::vector<T> transform(size * size);
+    std::vector<T> inverse_pivots(size);
     for(std::size_t row = 0; row < size; ++row){
         for(std::size_t column = 0; column < size; ++column){
             reduced[row * size + column] = matrix[row][column];
         }
-        transform[row * size + row] = T(1);
     }
     std::vector<std::size_t> row_ids(size);
     std::iota(row_ids.begin(), row_ids.end(), std::size_t{0});
     std::vector<std::size_t> pivot_columns;
     pivot_columns.reserve(size);
     T pivot_product = T(1);
+    bool odd_permutation = false;
 
     for(std::size_t column = 0; column < size; ++column){
         const std::size_t rank = pivot_columns.size();
@@ -55,33 +146,25 @@ std::vector<std::vector<T>> adjugate_matrix(
                     reduced[pivot * size + entry],
                     reduced[rank * size + entry]
                 );
-                std::swap(
-                    transform[pivot * size + entry],
-                    transform[rank * size + entry]
-                );
             }
+            odd_permutation = !odd_permutation;
             std::swap(row_ids[pivot], row_ids[rank]);
         }
 
         const T pivot_value = reduced[rank * size + column];
         pivot_product *= pivot_value;
         const T inverse = T(1) / pivot_value;
+        inverse_pivots[rank] = inverse;
         for(std::size_t entry = column; entry < size; ++entry){
             reduced[rank * size + entry] *= inverse;
-        }
-        for(std::size_t entry = 0; entry < size; ++entry){
-            transform[rank * size + entry] *= inverse;
         }
         for(std::size_t row = rank + 1; row < size; ++row){
             const T factor = reduced[row * size + column];
             if(factor == T{}) continue;
-            for(std::size_t entry = column; entry < size; ++entry){
+            // Keep the elimination factor below the pivot in the same matrix.
+            for(std::size_t entry = column + 1; entry < size; ++entry){
                 reduced[row * size + entry] -=
                     factor * reduced[rank * size + entry];
-            }
-            for(std::size_t entry = 0; entry < size; ++entry){
-                transform[row * size + entry] -=
-                    factor * transform[rank * size + entry];
             }
         }
         pivot_columns.push_back(column);
@@ -90,38 +173,10 @@ std::vector<std::vector<T>> adjugate_matrix(
     const std::size_t rank = pivot_columns.size();
     std::vector<std::vector<T>> result(size, std::vector<T>(size));
     if(rank + 1 < size) return result;
-
-    for(std::size_t pivot_index = rank; pivot_index-- > 0; ){
-        const std::size_t column = pivot_columns[pivot_index];
-        for(std::size_t row = 0; row < pivot_index; ++row){
-            const T factor = reduced[row * size + column];
-            if(factor == T{}) continue;
-            for(std::size_t entry = column; entry < size; ++entry){
-                reduced[row * size + entry] -=
-                    factor * reduced[pivot_index * size + entry];
-            }
-            for(std::size_t entry = 0; entry < size; ++entry){
-                transform[row * size + entry] -=
-                    factor * transform[pivot_index * size + entry];
-            }
-        }
-    }
-
-    bool negative_minor = false;
-    for(std::size_t first = 0; first < rank; ++first){
-        for(std::size_t second = first + 1; second < rank; ++second){
-            if(row_ids[first] > row_ids[second]) negative_minor = !negative_minor;
-        }
-    }
-    if(negative_minor) pivot_product = -pivot_product;
+    if(odd_permutation) pivot_product = -pivot_product;
 
     if(rank == size){
-        for(std::size_t row = 0; row < size; ++row){
-            for(std::size_t column = 0; column < size; ++column){
-                result[row][column] =
-                    pivot_product * transform[row * size + column];
-            }
-        }
+        adjugate_matrix_detail::solve_full_rank(reduced, inverse_pivots, row_ids, pivot_product, result);
         return result;
     }
 
@@ -129,28 +184,32 @@ std::vector<std::vector<T>> adjugate_matrix(
     for(const std::size_t column: pivot_columns) is_pivot[column] = true;
     std::size_t free_column = 0;
     while(is_pivot[free_column]) ++free_column;
-    const std::size_t free_row = row_ids[rank];
 
     std::vector<T> right_kernel(size);
     right_kernel[free_column] = T(1);
-    for(std::size_t pivot_index = 0; pivot_index < rank; ++pivot_index){
-        right_kernel[pivot_columns[pivot_index]] =
-            -reduced[pivot_index * size + free_column];
+    for(std::size_t pivot = rank; pivot-- > 0;){
+        T value = -reduced[pivot * size + free_column];
+        for(std::size_t next = pivot + 1; next < rank; ++next){
+            const auto column = pivot_columns[next];
+            value -= reduced[pivot * size + column] * right_kernel[column];
+        }
+        right_kernel[pivot_columns[pivot]] = value;
     }
-    std::vector<T> left_kernel(size);
-    const T left_scale = transform[rank * size + free_row];
-    if(left_scale == T{})[[unlikely]]{
-        throw std::logic_error(
-            "library internal error: zero kernel normalization (adjugate_matrix)."
-        );
-    }
-    const T left_inverse = T(1) / left_scale;
-    for(std::size_t column = 0; column < size; ++column){
-        left_kernel[column] = transform[rank * size + column] * left_inverse;
+    std::vector<T> permuted_left_kernel(size), left_kernel(size);
+    permuted_left_kernel[rank] = T(1);
+    for(std::size_t row = size; row-- > 0;){
+        if(row < rank) permuted_left_kernel[row] *= inverse_pivots[row];
+        left_kernel[row_ids[row]] = permuted_left_kernel[row];
+        for(std::size_t column = 0; column < row; ++column){
+            permuted_left_kernel[column] -= permuted_left_kernel[row]
+                * reduced[row * size + pivot_columns[column]];
+        }
     }
 
     T scale = pivot_product;
-    if(((free_row + free_column) & 1U) != 0U) scale = -scale;
+    // Moving the free row to the end adds rank - free_row transpositions.
+    // Combined with the cofactor sign, this gives rank + free_column.
+    if(((rank + free_column) & 1U) != 0U) scale = -scale;
     for(std::size_t row = 0; row < size; ++row){
         const T row_scale = scale * right_kernel[row];
         for(std::size_t column = 0; column < size; ++column){

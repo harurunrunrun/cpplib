@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+#include <vector>
 #include "../../types/monoid/monoid_act_len.hpp"
 
 template<auto Monoid, long long MAX_SIZE = -1>
@@ -26,12 +27,27 @@ struct DynamicLazySegtree{
             Node* right = nullptr;
         };
 
-        std::deque<Node> nodes;
+        static constexpr bool store_in_blocks = sizeof(Node) <= 4096 &&
+            (std::is_move_constructible_v<Node> || std::is_copy_constructible_v<Node>);
+        static constexpr std::size_t block_size = 16384 / sizeof(Node);
+        std::conditional_t<store_in_blocks, std::vector<std::vector<Node>>, std::deque<Node>> nodes;
         Node* root;
         long long _n;
 
         Node* make_node(){
-            return &nodes.emplace_back();
+            if constexpr(store_in_blocks){
+                if(nodes.empty() || nodes.back().size() == nodes.back().capacity()){
+                    const std::size_t capacity = nodes.empty()
+                        ? std::max(std::size_t{1}, std::size_t{512} / sizeof(Node))
+                        : std::min(block_size, 2 * nodes.back().capacity());
+                    std::vector<Node> block;
+                    block.reserve(capacity);
+                    nodes.push_back(std::move(block));
+                }
+                return &nodes.back().emplace_back();
+            }else{
+                return &nodes.emplace_back();
+            }
         }
 
         static S eval_node(const Node* node, const Action& lazy_acc, long long len){
@@ -89,8 +105,9 @@ struct DynamicLazySegtree{
 
         S internal_get(const Node* node, long long l, long long r, long long idx, const Action& lazy_acc)const{
             if(node == nullptr || r - l == 1) return eval_node(node, lazy_acc, 1);
-            long long mid = (l + r) >> 1;
             const Action nxt_lazy_acc = next_lazy_acc(node, lazy_acc);
+            if(node->left == nullptr && node->right == nullptr) return eval_node(nullptr, nxt_lazy_acc, 1);
+            long long mid = (l + r) >> 1;
             if(idx < mid){
                 return internal_get(node->left, l, mid, idx, nxt_lazy_acc);
             }else{
@@ -100,8 +117,9 @@ struct DynamicLazySegtree{
 
         S internal_prod(const Node* node, long long now_l, long long now_r, long long q_l, long long q_r, const Action& lazy_acc)const{
             if(node == nullptr || (q_l == now_l && q_r == now_r)) return eval_node(node, lazy_acc, q_r - q_l);
-            const long long mid = (now_l + now_r) >> 1;
             const Action nxt_lazy_acc = next_lazy_acc(node, lazy_acc);
+            if(node->left == nullptr && node->right == nullptr) return eval_node(nullptr, nxt_lazy_acc, q_r - q_l);
+            const long long mid = (now_l + now_r) >> 1;
             if(q_r <= mid) return internal_prod(node->left, now_l, mid, q_l, q_r, nxt_lazy_acc);
             if(mid <= q_l) return internal_prod(node->right, mid, now_r, q_l, q_r, nxt_lazy_acc);
             const S left = internal_prod(node->left, now_l, mid, q_l, mid, nxt_lazy_acc);

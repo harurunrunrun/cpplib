@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_OTHER_OFFLINE_QUERY_GRID_AGGREGATION_RECTANGLE_UNION_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <limits>
@@ -49,15 +50,27 @@ class SegmentTree{
     std::vector<int> count;
     std::vector<Length> length;
 
-    void pull(std::size_t node, std::size_t width){
+    bool replace_length(std::size_t node, const Length& value){
+        if(length[node] == value) return false;
+        length[node] = value;
+        return true;
+    }
+
+    bool pull(std::size_t node){
+        if(count[node] > 0) return false;
+        return replace_length(node, length[node * 2] + length[node * 2 + 1]);
+    }
+
+    bool cover(std::size_t node, std::size_t width, int delta){
+        const bool covered = count[node] > 0;
+        count[node] += delta;
         if(count[node] > 0){
+            if(covered) return false;
             const auto left = node * width - leaf_count;
-            length[node] = static_cast<Length>(ys[left + width]) - static_cast<Length>(ys[left]);
-        }else if(width == 1){
-            length[node] = Length(0);
-        }else{
-            length[node] = length[node * 2] + length[node * 2 + 1];
+            return replace_length(node, static_cast<Length>(ys[left + width]) - static_cast<Length>(ys[left]));
         }
+        if(!covered) return false;
+        return width == 1 ? replace_length(node, Length(0)) : pull(node);
     }
 
 public:
@@ -68,42 +81,72 @@ public:
     void add(std::size_t left, std::size_t right, int delta){
         const auto begin = leaf_count + left, end = leaf_count + right;
         if(end - begin == 1){
-            count[begin] += delta;
-            for(std::size_t node = begin, width = 1; node > 0; node /= 2, width *= 2){
-                pull(node, width);
+            std::size_t node = begin;
+            if constexpr(std::is_unsigned_v<Length> && !std::is_same_v<Length, bool>){
+                const Length previous = length[node];
+                if(!cover(node, 1, delta)) return;
+                const Length change = length[node] - previous;
+                while((node /= 2) != 0 && count[node] == 0) length[node] += change;
+            }else if(cover(node, 1, delta)){
+                while((node /= 2) != 0 && pull(node)){}
             }
             return;
         }
         left = begin;
         right = end;
+        std::size_t widest_change = 0;
         for(std::size_t width = 1; left < right; width *= 2){
-            if(left & 1U){
-                count[left] += delta;
-                pull(left++, width);
-            }
-            if(right & 1U){
-                count[--right] += delta;
-                pull(right, width);
-            }
+            if((left & 1U) && cover(left++, width, delta)) widest_change = width;
+            if((right & 1U) && cover(--right, width, delta)) widest_change = width;
             left /= 2;
             right /= 2;
         }
-        // Fully covered subtrees above were updated directly. Rebuild only partial ancestors.
+        if(widest_change == 0) return;
+
         for(std::size_t width = 2; width <= leaf_count; width *= 2){
             const bool partial_left = (begin & (width - 1)) != 0;
             const auto first = begin / width, last = (end - 1) / width;
-            if(partial_left) pull(first, width);
-            if((end & (width - 1)) != 0 && (!partial_left || first != last)) pull(last, width);
+            bool changed = partial_left && pull(first);
+            if((end & (width - 1)) != 0 && (!partial_left || first != last) && pull(last)) changed = true;
+            if(width > widest_change && !changed) break;
         }
     }
 
     Length all() const{ return length[1]; }
 };
 
-} // namespace rectangle_union_internal
+template<class T>
+bool prefer_x_compression(const std::vector<RectangleUnionRectangle<T>>& rectangles){
+    constexpr std::size_t sample_rectangles = 512;
+    if(rectangles.size() < sample_rectangles) return false;
+    std::array<T, 2 * sample_rectangles> xs, ys;
+    std::size_t size = 0;
+    for(const auto& rect: rectangles){
+        if(rect.x1 == rect.x2 || rect.y1 == rect.y2) continue;
+        xs[size] = rect.x1;
+        ys[size++] = rect.y1;
+        xs[size] = rect.x2;
+        ys[size++] = rect.y2;
+        if(size == xs.size()) break;
+    }
+    if(size != xs.size()) return false;
+    const auto x_last = xs.begin() + size;
+    const auto y_last = ys.begin() + size;
+    std::sort(xs.begin(), x_last);
+    std::sort(ys.begin(), y_last);
+    const auto x_end = std::unique(xs.begin(), x_last);
+    const auto y_end = std::unique(ys.begin(), y_last);
+    if(x_end - xs.begin() <= 2 || 4 * (x_end - xs.begin()) > y_end - ys.begin()) return false;
+    // Verify the small coordinate set before using it for the segment tree.
+    return std::all_of(rectangles.begin(), rectangles.end(), [&](const auto& rect){
+        return rect.x1 == rect.x2 || rect.y1 == rect.y2
+            || (std::binary_search(xs.begin(), x_end, rect.x1)
+                && std::binary_search(xs.begin(), x_end, rect.x2));
+    });
+}
 
 template<class T>
-T rectangle_union_area(std::vector<RectangleUnionRectangle<T>> rectangles){
+T sweep_area(std::vector<RectangleUnionRectangle<T>> rectangles){
     using Length = rectangle_union_internal::Measure<T>;
     const RectangleUnionRectangle<T>* first = nullptr;
     std::size_t rectangle_count = 0;
@@ -195,6 +238,21 @@ T rectangle_union_area(std::vector<RectangleUnionRectangle<T>> rectangles){
         previous_x = x;
     }
     return static_cast<T>(answer);
+}
+
+} // namespace rectangle_union_internal
+
+template<class T>
+T rectangle_union_area(std::vector<RectangleUnionRectangle<T>> rectangles){
+    if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+        if(rectangle_union_internal::prefer_x_compression(rectangles)){
+            for(auto& rect: rectangles){
+                std::swap(rect.x1, rect.y1);
+                std::swap(rect.x2, rect.y2);
+            }
+        }
+    }
+    return rectangle_union_internal::sweep_area(std::move(rectangles));
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_OFFLINE_QUERY_GRID_AGGREGATION_RECTANGLE_UNION_HPP_INCLUDED

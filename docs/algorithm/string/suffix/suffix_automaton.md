@@ -90,6 +90,6 @@ $\texttt{MAX_STATES}$ を指定しない可変長版では、表中の $\texttt{
 ## 注意点
 
 - 返す位置はすべて 0-indexed である。
-- 同じヘッダ内で、バイト文字列向けの API が内部で利用する automaton（`suffix_automaton_internal::ByteSuffixAutomaton`）は状態の ID を `int` で保持する。
+- 同じヘッダ内で、バイト文字列向けの API が内部で利用する automaton（`suffix_automaton_internal::ByteSuffixAutomaton`）は状態の ID を `int` で保持する。根の遷移はバイト値で直接引き、他の状態では遷移の探索結果を挿入や更新に使う。
   入力長 $N$ は `(std::numeric_limits<int>::max() / 2) + 1` 以下でなければならず、超える入力は領域の確保や状態の追加より前に `std::length_error` で拒否する。
   状態数の上限は $N = 1$ のとき $2$、それ以外の空でない入力では $2N - 1$ である。

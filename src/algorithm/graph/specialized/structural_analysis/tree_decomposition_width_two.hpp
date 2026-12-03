@@ -2,10 +2,12 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_STRUCTURAL_ANALYSIS_TREE_DECOMPOSITION_WIDTH_TWO_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <deque>
-#include <set>
+#include <memory>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -22,6 +24,53 @@ struct TreeDecompositionWidthTwoResult{
     }
 };
 
+namespace tree_decomposition_width_two_detail{
+
+class Neighbors{
+    std::array<int, 4> small{};
+    int small_size = 0;
+    std::unique_ptr<std::unordered_set<int>> large;
+
+public:
+    std::size_t size() const{ return large ? large->size() : static_cast<std::size_t>(small_size); }
+
+    void insert(int vertex){
+        if(large){
+            large->insert(vertex);
+            return;
+        }
+        const auto end = small.begin() + small_size;
+        if(std::find(small.begin(), end, vertex) != end) return;
+        if(small_size < static_cast<int>(small.size())){
+            small[small_size++] = vertex;
+            return;
+        }
+        large = std::make_unique<std::unordered_set<int>>(small.begin(), end);
+        large->insert(vertex);
+    }
+
+    void erase(int vertex){
+        if(large){
+            large->erase(vertex);
+            return;
+        }
+        const auto end = small.begin() + small_size;
+        const auto found = std::find(small.begin(), end, vertex);
+        if(found != end) *found = small[--small_size];
+    }
+
+    // Called after verifying that the degree is at most two.
+    std::array<int, 2> separator() const{
+        std::array<int, 2> result{-1, -1};
+        if(large) std::copy(large->begin(), large->end(), result.begin());
+        else std::copy_n(small.begin(), small_size, result.begin());
+        if(result[1] >= 0 && result[1] < result[0]) std::swap(result[0], result[1]);
+        return result;
+    }
+};
+
+}  // namespace tree_decomposition_width_two_detail
+
 inline TreeDecompositionWidthTwoResult tree_decomposition_width_two(
     int vertex_count,
     const std::vector<std::pair<int, int>>& edges
@@ -31,10 +80,11 @@ inline TreeDecompositionWidthTwoResult tree_decomposition_width_two(
             "tree_decomposition_width_two: negative vertex count"
         );
     }
-    std::vector<std::set<int>> adjacency(
+    using tree_decomposition_width_two_detail::Neighbors;
+    std::vector<Neighbors> adjacency(
         static_cast<std::size_t>(vertex_count)
     );
-    for(const auto [first, second]: edges){
+    for(const auto& [first, second]: edges){
         if(first < 0 || vertex_count <= first ||
            second < 0 || vertex_count <= second || first == second)[[unlikely]]{
             throw std::invalid_argument(
@@ -55,7 +105,7 @@ inline TreeDecompositionWidthTwoResult tree_decomposition_width_two(
         static_cast<std::size_t>(vertex_count), 0
     );
     std::vector<int> order;
-    std::vector<std::vector<int>> later_neighbors;
+    std::vector<std::array<int, 2>> later_neighbors;
     order.reserve(static_cast<std::size_t>(vertex_count));
     later_neighbors.reserve(static_cast<std::size_t>(vertex_count));
 
@@ -66,24 +116,21 @@ inline TreeDecompositionWidthTwoResult tree_decomposition_width_two(
            adjacency[static_cast<std::size_t>(vertex)].size() > 2){
             continue;
         }
-        std::vector<int> neighbors(
-            adjacency[static_cast<std::size_t>(vertex)].begin(),
-            adjacency[static_cast<std::size_t>(vertex)].end()
-        );
+        const auto neighbors = adjacency[static_cast<std::size_t>(vertex)].separator();
         order.push_back(vertex);
         later_neighbors.push_back(neighbors);
         removed[static_cast<std::size_t>(vertex)] = 1;
 
         for(const int neighbor: neighbors){
-            adjacency[static_cast<std::size_t>(neighbor)].erase(vertex);
+            if(neighbor >= 0) adjacency[static_cast<std::size_t>(neighbor)].erase(vertex);
         }
-        adjacency[static_cast<std::size_t>(vertex)].clear();
-        if(neighbors.size() == 2 && neighbors[0] != neighbors[1]){
+        adjacency[static_cast<std::size_t>(vertex)] = Neighbors{};
+        if(neighbors[1] >= 0){
             adjacency[static_cast<std::size_t>(neighbors[0])].insert(neighbors[1]);
             adjacency[static_cast<std::size_t>(neighbors[1])].insert(neighbors[0]);
         }
         for(const int neighbor: neighbors){
-            if(adjacency[static_cast<std::size_t>(neighbor)].size() <= 2){
+            if(neighbor >= 0 && adjacency[static_cast<std::size_t>(neighbor)].size() <= 2){
                 candidates.push_back(neighbor);
             }
         }
@@ -100,24 +147,22 @@ inline TreeDecompositionWidthTwoResult tree_decomposition_width_two(
     for(int index = 0; index < vertex_count; ++index){
         position[static_cast<std::size_t>(order[static_cast<std::size_t>(index)])] = index;
         auto& bag = result.bags[static_cast<std::size_t>(index)];
+        const auto& separator = later_neighbors[static_cast<std::size_t>(index)];
+        bag.reserve(1 + (separator[0] >= 0) + (separator[1] >= 0));
         bag.push_back(order[static_cast<std::size_t>(index)]);
-        bag.insert(
-            bag.end(),
-            later_neighbors[static_cast<std::size_t>(index)].begin(),
-            later_neighbors[static_cast<std::size_t>(index)].end()
-        );
+        for(int neighbor: separator) if(neighbor >= 0) bag.push_back(neighbor);
         std::sort(bag.begin(), bag.end());
     }
 
     std::vector<int> component_roots;
     for(int index = 0; index < vertex_count; ++index){
         const auto& separator = later_neighbors[static_cast<std::size_t>(index)];
-        if(separator.empty()){
+        if(separator[0] < 0){
             component_roots.push_back(index);
             continue;
         }
         int parent = position[static_cast<std::size_t>(separator[0])];
-        if(separator.size() == 2){
+        if(separator[1] >= 0){
             parent = std::min(
                 parent,
                 position[static_cast<std::size_t>(separator[1])]

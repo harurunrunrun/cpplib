@@ -60,6 +60,19 @@ void check_all(const TreapSet<int>& tree, const std::set<int>& s){
 }
 
 int main(){
+    {
+        TreapSet<int, 3> fixed;
+        assert(fixed.insert(1) && fixed.insert(3) && fixed.insert(5));
+        bool exceeded = false;
+        try{
+            (void)fixed.insert(4);
+        }catch(const std::runtime_error&){
+            exceeded = true;
+        }
+        assert(exceeded && fixed.size() == 3);
+        assert(fixed.contains(1) && fixed.contains(3) && fixed.contains(5));
+        assert(fixed.erase(3) && fixed.insert(4) && fixed.contains(4));
+    }
     int input_q;
     if(std::cin >> input_q){
         TreapSet<int> tree;

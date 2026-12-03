@@ -13,6 +13,8 @@ documentation_of: ../../../../src/algorithm/math/combinatorics/binomial_tables.h
 - `math::BinomialCompositeTable::binomial(n, k)`: 素数冪ごとに求めた値を中国剰余定理で復元して $\binom{n}{k} \bmod m$ を返す。
 - `math::BinomialCompositeTable::multinomial(counts)`: 各種類の個数を `counts` で指定したときの並べ方の総数（多項係数）を法 $m$ で返す。
 
+素数版は法の固定小数点逆数を前計算し、階乗表の剰余と Lucas の定理の各桁を乗算から求める。$n < p$ の場合は階乗表から直接求める。
+
 ## 時間計算量
 
 $p$ を素数版の法、$D$ を `maximum_digit`、合成数版の法を $m = \prod p_i^{e_i}$ とする。

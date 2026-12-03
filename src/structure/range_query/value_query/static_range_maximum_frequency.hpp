@@ -2,20 +2,23 @@
 #define CPPLIB_SRC_STRUCTURE_RANGE_QUERY_VALUE_QUERY_STATIC_RANGE_MAXIMUM_FREQUENCY_HPP_INCLUDED
 
 #include <algorithm>
-#include <memory>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
 #include "../aggregation/sparse_table.hpp"
+#include "../extrema/static_range_minimum.hpp"
 #include "../../types/monoid/common_monoids.hpp"
 
 template<class T, int MAX_SIZE = -1>
 class StaticRangeMaximumFrequency{
+    static_assert(MAX_SIZE == -1 || MAX_SIZE > 0);
     static constexpr MaxMonoid<int> maximum_{};
     std::vector<int> group_;
-    std::vector<int> begin_;
-    std::vector<int> end_;
-    std::unique_ptr<SparseTable<maximum_, MAX_SIZE>> table_;
+    std::vector<int> offset_;
+    int common_frequency_ = 0;
+    std::optional<SparseTable<maximum_>> small_table_;
+    std::optional<StaticRangeMinimum<int, MAX_SIZE>> table_;
 
 public:
     explicit StaticRangeMaximumFrequency(const std::vector<T>& values){
@@ -34,13 +37,26 @@ public:
                 && values[static_cast<std::size_t>(right)]
                     == values[static_cast<std::size_t>(left)]) ++right;
             const int group = static_cast<int>(frequencies.size());
-            begin_.push_back(left);
-            end_.push_back(right);
+            offset_.push_back(left);
             frequencies.push_back(right - left);
             std::fill(group_.begin() + left, group_.begin() + right, group);
             left = right;
         }
-        table_ = std::make_unique<SparseTable<maximum_, MAX_SIZE>>(frequencies);
+        offset_.push_back(count);
+        if(frequencies.size() > static_cast<std::size_t>(MAX_SIZE))[[unlikely]]{
+            throw std::runtime_error("library assertion fault: range violation (constructor).");
+        }
+        if(frequencies.empty()) return;
+        if(std::all_of(frequencies.begin(), frequencies.end(), [&](int value){
+            return value == frequencies.front();
+        })){
+            common_frequency_ = frequencies.front();
+        }else if(frequencies.size() <= 8192){
+            small_table_.emplace(frequencies);
+        }else{
+            for(int& frequency: frequencies) frequency = -frequency;
+            table_.emplace(frequencies);
+        }
     }
 
     int size() const{ return static_cast<int>(group_.size()); }
@@ -55,11 +71,13 @@ public:
         const int left_group = group_[static_cast<std::size_t>(left)];
         const int right_group = group_[static_cast<std::size_t>(right - 1)];
         if(left_group == right_group) return right - left;
-        return std::max({
-            end_[static_cast<std::size_t>(left_group)] - left,
-            table_->prod(left_group + 1, right_group),
-            right - begin_[static_cast<std::size_t>(right_group)]
-        });
+        const int ends = std::max(offset_[left_group + 1] - left, right - offset_[right_group]);
+        if(left_group + 1 == right_group) return ends;
+        if(small_table_){
+            return std::max(ends, small_table_->prod(left_group + 1, right_group));
+        }
+        const int middle = table_ ? -table_->minimum(left_group + 1, right_group) : common_frequency_;
+        return std::max(ends, middle);
     }
 };
 

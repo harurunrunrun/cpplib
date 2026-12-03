@@ -126,7 +126,9 @@ Modint<MOD> math::sum_of_multiplicative_function_large(
 );
 ```
 
-$f(p^e)=ae+bp$（$a$ は `exponent_coefficient`、$b$ は `prime_coefficient`）を満たす乗法的関数について $\sum_{i=1}^{n}f(i)$ を返す。内部で 2 成分の素数累積和を作って合成する。`n == 0` では $0$ を返し、保証する上限を超えると `std::invalid_argument` を送出する。
+$f(p^e)=ae+bp$（$a$ は `exponent_coefficient`、$b$ は `prime_coefficient`）を満たす乗法的関数について $\sum_{i=1}^{n}f(i)$ を返す。係数が非零の成分だけを篩で求め、$f$ の素数累積和を作る。`n == 0` では $0$ を返し、保証する上限を超えると `std::invalid_argument` を送出する。
+
+$a=b=0$ かつ $n\geq 1$ のときは、$f(1)=1$ だけが寄与するため、篩の構築を省略して $O(1)$ で返す。
 
 ## アルゴリズム
 
@@ -146,7 +148,7 @@ $\lfloor N/i\rfloor$ の相異なる $O(\sqrt N)$ 個の値だけを保持し、
 | `prime_prefix_components` | $O(n^{3/4}/\log n)$ | $O(\sqrt n)$ |
 | `sum` | $O(n^{3/4}/\log n)$ | 素数ごとの作業表 $O(\sqrt n/\log n)$、再帰スタック $O(\log n)$、入力表 $O(\sqrt n)$ |
 
-再帰の末端では、素数ごとの区切りを再利用し、64 ビットに収まる範囲で剰余計算をまとめる。一次式の素数冪重みは小さい指数の値を前計算する。
+再帰の末端では、素数ごとの区切りを再利用し、64 ビットに収まる範囲で剰余計算をまとめる。一次式の素数冪重みは小さい指数の値と、素数累積和の下端から決まる補正項を前計算する。
 | `sum_of_multiplicative_function_large` | $O(n^{3/4}/\log n)$ | $O(\sqrt n)$ |
 
 ## 注意点

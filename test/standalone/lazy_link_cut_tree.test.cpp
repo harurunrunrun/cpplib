@@ -77,6 +77,18 @@ std::vector<int> component(int s, const std::vector<std::vector<int>>& graph){
 }
 
 int main(){
+    {
+        LazyLinkCutTree<AddSumMonoidAct<long long>{}> growing;
+        const int first = growing.add_vertex(4);
+        const int second = growing.add_vertex(8);
+        assert(growing.link(first, second));
+        growing.path_apply(second, first, 3);
+        const int third = growing.add_vertex(-1);
+        assert(growing.link(second, third));
+        assert(growing.path_prod(first, third) == 17);
+        assert(growing.jump(first, third, 2) == third);
+    }
+
     int input_n, input_m, q;
     if(std::cin >> input_n >> input_m >> q){
         std::vector<long long> input(static_cast<std::size_t>(input_n));

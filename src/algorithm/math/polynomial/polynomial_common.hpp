@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -21,6 +22,8 @@ using Polynomial = std::vector<Modint<MOD>>;
 
 namespace polynomial_internal{
 
+inline constexpr std::size_t naive_work_limit = 4096;
+
 template<int MOD>
 void trim(Polynomial<MOD>& polynomial){
     while(!polynomial.empty() && polynomial.back() == Modint<MOD>(0)){
@@ -36,8 +39,8 @@ Polynomial<MOD> normalized(Polynomial<MOD> polynomial){
 
 template<int MOD>
 Polynomial<MOD> naive_multiply(
-    const Polynomial<MOD>& left,
-    const Polynomial<MOD>& right
+    std::span<const Modint<MOD>> left,
+    std::span<const Modint<MOD>> right
 ){
     if(left.empty() || right.empty()) return {};
     Polynomial<MOD> result(left.size() + right.size() - 1);
@@ -78,8 +81,7 @@ Polynomial<MOD> polynomial_multiply(
     const Polynomial<MOD>& right
 ){
     if(left.empty() || right.empty()) return {};
-    constexpr std::size_t naive_work_limit = 4096;
-    if(left.size() <= naive_work_limit / right.size()){
+    if(left.size() <= polynomial_internal::naive_work_limit / right.size()){
         return polynomial_internal::naive_multiply<MOD>(left, right);
     }
     Polynomial<MOD> result = convolution_ntt<MOD>(left, right);

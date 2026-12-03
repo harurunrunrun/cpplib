@@ -3,7 +3,7 @@ title: Inverse Matrix (Mod 2) (二元体上の逆行列) [inverse_matrix_mod_2]
 documentation_of: ../../../../../src/algorithm/math/linear_algebra/gf2/inverse_matrix_mod_2.hpp
 ---
 
-$\mathbb{F}_2$ 上の正方行列を bitset による Gauss の消去法で反転する。行交換と行の xor だけを使い、入力行列と単位行列を同時に掃き出す。
+$\mathbb{F}_2$ 上の正方行列を bitset による Gauss の消去法で反転する。行交換と行の xor を使い、入力行列と単位行列を同時に掃き出す。十分大きく密な行列では最大 6 列のピボット行をまとめ、その組み合わせを表に保持する。
 
 ## `inverse_matrix_mod_2`
 

@@ -1,8 +1,10 @@
 #ifndef CPPLIB_SRC_ALGORITHM_OTHER_UTILITY_SMAWK_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_OTHER_UTILITY_SMAWK_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -19,43 +21,40 @@ class Solver{
             < std::invoke(value, row, current);
     }
 
-    void solve(const std::vector<int>& rows, const std::vector<int>& columns){
-        if(rows.empty()) return;
-
+    void solve(std::size_t first, std::size_t stride, std::size_t rows, const auto& columns){
+        const auto row_at = [&](std::size_t index){
+            return static_cast<int>(first + index * stride);
+        };
         std::vector<int> reduced;
-        reduced.reserve(columns.size());
+        reduced.reserve(std::min(rows, static_cast<std::size_t>(columns.size())));
         for(int column: columns){
             while(!reduced.empty()){
-                const int row = rows[reduced.size() - 1];
+                const int row = row_at(reduced.size() - 1);
                 if(!strictly_better(row, column, reduced.back())) break;
                 reduced.pop_back();
             }
-            if(reduced.size() < rows.size()) reduced.push_back(column);
+            if(reduced.size() < rows) reduced.push_back(column);
         }
 
-        std::vector<int> odd_rows;
-        odd_rows.reserve(rows.size() / 2);
-        for(std::size_t index = 1; index < rows.size(); index += 2){
-            odd_rows.push_back(rows[index]);
-        }
-        solve(odd_rows, reduced);
+        if(rows > 1) solve(first + stride, 2 * stride, rows / 2, reduced);
 
         std::size_t left = 0;
-        for(std::size_t index = 0; index < rows.size(); index += 2){
+        for(std::size_t index = 0; index < rows; index += 2){
+            const int row = row_at(index);
             std::size_t right = reduced.size() - 1;
-            if(index + 1 < rows.size()){
-                const int boundary = answer[static_cast<std::size_t>(rows[index + 1])];
+            if(index + 1 < rows){
+                const int boundary = answer[row_at(index + 1)];
                 right = left;
                 while(reduced[right] != boundary) ++right;
             }
 
             std::size_t best = left;
             for(std::size_t position = left + 1; position <= right; ++position){
-                if(strictly_better(rows[index], reduced[position], reduced[best])){
+                if(strictly_better(row, reduced[position], reduced[best])){
                     best = position;
                 }
             }
-            answer[static_cast<std::size_t>(rows[index])] = reduced[best];
+            answer[row] = reduced[best];
             left = right;
         }
     }
@@ -65,17 +64,9 @@ public:
         value(std::move(value_)),
         answer(static_cast<std::size_t>(row_count), -1){}
 
-    std::vector<int> run(int column_count){
-        std::vector<int> rows(answer.size());
-        for(int row = 0; row < static_cast<int>(rows.size()); ++row){
-            rows[static_cast<std::size_t>(row)] = row;
-        }
-        std::vector<int> columns(static_cast<std::size_t>(column_count));
-        for(int column = 0; column < column_count; ++column){
-            columns[static_cast<std::size_t>(column)] = column;
-        }
-        solve(rows, columns);
-        return answer;
+    std::vector<int> run(int column_count) &&{
+        solve(0, 1, answer.size(), std::views::iota(0, column_count));
+        return std::move(answer);
     }
 };
 

@@ -80,6 +80,13 @@ public:
     using Components = LargePrimePrefixComponents<MOD>;
 
 private:
+    template<int Modulus>
+    friend Modint<Modulus> sum_of_multiplicative_function_large(
+        std::uint64_t, Modint<Modulus>, Modint<Modulus>
+    );
+
+    enum class PrimePrefixKind { both, count, sum };
+
     struct PrimePrefixPair{
         mint count;
         mint sum;
@@ -109,8 +116,10 @@ private:
         static constexpr bool linear_function = std::is_same_v<
             PrimePowerFunction, LinearPrimePowerMultiplicativeFunction<MOD>
         >;
+        struct EmptyOffset{};
         struct PrimeData{
             mint prefix_before, first_power, second_power;
+            [[no_unique_address]] std::conditional_t<linear_function, mint, EmptyOffset> leaf_offset;
         };
         const LargeMultiplicativeFunctionSummatory& owner_;
         const std::vector<mint>& prime_prefix_;
@@ -142,12 +151,18 @@ private:
                 const auto p = owner_.primes_[next];
                 if(static_cast<std::uint64_t>(p) * p > limit) break;
                 const auto index = owner_.quotient_index(limit / p, product * p);
-                const auto second = prime_power(next, 2);
-                const auto first_power = prime_power(next, 1);
-                const auto difference = prime_prefix_[index] - prime_data_[next].prefix_before;
                 // 各項は (MOD-1)*MOD 以下。安全な項数ずつ加えて剰余を取る。
-                accumulator += second.val()
-                    + static_cast<std::uint64_t>(first_power.val()) * difference.val();
+                const auto& data = prime_data_[next];
+                if constexpr(linear_function){
+                    accumulator += data.leaf_offset.val()
+                        + static_cast<std::uint64_t>(data.first_power.val()) * prime_prefix_[index].val();
+                }else{
+                    const auto second = prime_power(next, 2);
+                    const auto first_power = prime_power(next, 1);
+                    const auto difference = prime_prefix_[index] - data.prefix_before;
+                    accumulator += second.val()
+                        + static_cast<std::uint64_t>(first_power.val()) * difference.val();
+                }
                 if(++count == block_size){
                     accumulator %= MOD;
                     count = 0;
@@ -211,10 +226,11 @@ private:
         {
             prime_data_.reserve(owner_.primes_.size());
             for(auto prime: owner_.primes_){
-                PrimeData data{prime_prefix_[owner_.table_size_ - prime], {}, {}};
+                PrimeData data{prime_prefix_[owner_.table_size_ - prime], {}, {}, {}};
                 if constexpr(linear_function){
                     data.first_power = function_(prime, 1);
                     data.second_power = function_(prime, 2);
+                    data.leaf_offset = data.second_power - data.first_power * data.prefix_before;
                 }
                 prime_data_.push_back(data);
             }
@@ -270,25 +286,35 @@ public:
         return result;
     }
 
-    Components prime_prefix_components() const{
-        if(n_ == 0) return {};
+private:
+    template<PrimePrefixKind Kind, class Append>
+    void visit_prime_prefixes(Append append) const{
+        if(n_ == 0) return;
+
+        constexpr bool both = Kind == PrimePrefixKind::both;
+        constexpr bool count_only = Kind == PrimePrefixKind::count;
+        using Prefix = std::conditional_t<both, PrimePrefixPair, mint>;
 
         const auto odd_index = [](std::uint64_t value){
             return static_cast<std::size_t>((value - 1) / 2);
         };
-        const auto initial_odd_prefix = [](std::size_t index){
+        const auto initial_odd_prefix = [](std::size_t index) -> Prefix{
             const mint terms(static_cast<long long>(index + 1));
-            return PrimePrefixPair{
-                mint(static_cast<long long>(index)), terms * terms - mint(1)
-            };
+            if constexpr(both) return {mint(static_cast<long long>(index)), terms * terms - mint(1)};
+            else if constexpr(count_only) return mint(static_cast<long long>(index));
+            else return terms * terms - mint(1);
+        };
+        const auto subtract = [](Prefix& prefix, const Prefix& decrease){
+            if constexpr(both) prefix.subtract(decrease);
+            else prefix -= decrease;
         };
 
-        std::vector<PrimePrefixPair> high(high_length_);
+        std::vector<Prefix> high(high_length_);
         for(std::size_t index = 1; index < high_length_; ++index){
             high[index] = initial_odd_prefix(odd_index(n_ / index));
         }
 
-        std::vector<PrimePrefixPair> low(odd_index(square_root_) + 1);
+        std::vector<Prefix> low(odd_index(square_root_) + 1);
         for(std::size_t index = 0; index < low.size(); ++index){
             low[index] = initial_odd_prefix(index);
         }
@@ -299,13 +325,16 @@ public:
             ++prime_index){
             const std::uint64_t prime = primes_[prime_index];
             const std::uint64_t square = prime * prime;
-            const PrimePrefixPair before = low[odd_index(prime - 1)];
+            const Prefix before = low[odd_index(prime - 1)];
             const mint prime_value(static_cast<long long>(prime));
-            const auto removed = [&](const PrimePrefixPair& source){
-                return PrimePrefixPair{
-                    source.count - before.count,
-                    (source.sum - before.sum) * prime_value
-                };
+            const auto removed = [&](const Prefix& source) -> Prefix{
+                if constexpr(both){
+                    return {source.count - before.count, (source.sum - before.sum) * prime_value};
+                }else if constexpr(count_only){
+                    return source - before;
+                }else{
+                    return (source - before) * prime_value;
+                }
             };
 
             const std::uint64_t high_end = std::min<std::uint64_t>(
@@ -316,21 +345,21 @@ public:
             );
             std::uint64_t index = 1;
             for(; index <= last_high_source; ++index){
-                high[index].subtract(removed(high[index * prime]));
+                subtract(high[index], removed(high[index * prime]));
             }
             const std::uint64_t divided = n_ / prime;
             const std::uint64_t direct_end = std::min(high_end,
                 2 * static_cast<std::uint64_t>(std::sqrt(static_cast<double>(divided)))
             );
             for(; index <= direct_end; ++index){
-                high[index].subtract(removed(low[odd_index(divided / index)]));
+                subtract(high[index], removed(low[odd_index(divided / index)]));
             }
             // 同じ奇数上限を参照する連続区間で、除算と減算量の計算を共有する。
             while(index <= high_end){
                 const std::size_t source = odd_index(divided / index);
                 const std::uint64_t last = std::min(high_end, divided / (2 * source + 1));
-                const PrimePrefixPair decrease = removed(low[source]);
-                for(; index <= last; ++index) high[index].subtract(decrease);
+                const Prefix decrease = removed(low[source]);
+                for(; index <= last; ++index) subtract(high[index], decrease);
             }
 
             const std::size_t square_index = odd_index(square);
@@ -339,28 +368,54 @@ public:
                 const std::size_t source = odd_index((2 * low_index + 1) / prime);
                 const std::size_t first = std::max(square_index,
                     odd_index((2 * source + 1) * prime));
-                const PrimePrefixPair decrease = removed(low[source]);
-                for(; low_index >= first; --low_index) low[low_index].subtract(decrease);
+                const Prefix decrease = removed(low[source]);
+                for(; low_index >= first; --low_index) subtract(low[low_index], decrease);
             }
         }
 
+        const auto with_two = [](const Prefix& prefix) -> Prefix{
+            if constexpr(both) return {prefix.count + mint(1), prefix.sum + mint(2)};
+            else if constexpr(count_only) return prefix + mint(1);
+            else return prefix + mint(2);
+        };
+        append(Prefix{});
+        for(std::size_t index = 1; index < high.size(); ++index){
+            append(with_two(high[index]));
+        }
+        for(std::uint64_t value = square_root_; value >= 2; --value){
+            append(with_two(low[odd_index(value)]));
+        }
+        append(Prefix{});
+    }
+
+    std::vector<mint> linear_prime_prefix(mint exponent_coefficient, mint prime_coefficient) const{
+        std::vector<mint> result;
+        result.reserve(table_size_);
+        if(prime_coefficient == mint(0)){
+            visit_prime_prefixes<PrimePrefixKind::count>([&](mint count){
+                result.push_back(exponent_coefficient * count);
+            });
+        }else if(exponent_coefficient == mint(0)){
+            visit_prime_prefixes<PrimePrefixKind::sum>([&](mint sum){
+                result.push_back(prime_coefficient * sum);
+            });
+        }else{
+            visit_prime_prefixes<PrimePrefixKind::both>([&](const PrimePrefixPair& prefix){
+                result.push_back(exponent_coefficient * prefix.count + prime_coefficient * prefix.sum);
+            });
+        }
+        return result;
+    }
+
+public:
+    Components prime_prefix_components() const{
         Components result;
         result.prime_count.reserve(table_size_);
         result.prime_sum.reserve(table_size_);
-        result.prime_count.emplace_back(0);
-        result.prime_sum.emplace_back(0);
-        const auto append_with_two = [&](const PrimePrefixPair& prefix){
-            result.prime_count.push_back(prefix.count + mint(1));
-            result.prime_sum.push_back(prefix.sum + mint(2));
-        };
-        for(std::size_t index = 1; index < high.size(); ++index){
-            append_with_two(high[index]);
-        }
-        for(std::uint64_t value = square_root_; value >= 2; --value){
-            append_with_two(low[odd_index(value)]);
-        }
-        result.prime_count.emplace_back(0);
-        result.prime_sum.emplace_back(0);
+        visit_prime_prefixes<PrimePrefixKind::both>([&](const PrimePrefixPair& prefix){
+            result.prime_count.push_back(prefix.count);
+            result.prime_sum.push_back(prefix.sum);
+        });
         return result;
     }
 
@@ -392,24 +447,18 @@ Modint<MOD> sum_of_multiplicative_function_large(
     Modint<MOD> exponent_coefficient,
     Modint<MOD> prime_coefficient
 ){
-    LargeMultiplicativeFunctionSummatory<MOD> summatory(n);
     if(n == 0) return Modint<MOD>(0);
-
-    auto components = summatory.prime_prefix_components();
-    for(std::size_t index = 0;
-        index < components.prime_count.size();
-        ++index){
-        components.prime_count[index] =
-            components.prime_count[index] * exponent_coefficient +
-            components.prime_sum[index] * prime_coefficient;
+    if(n <= sum_multiplicative_function_large_max_n &&
+       exponent_coefficient == Modint<MOD>(0) && prime_coefficient == Modint<MOD>(0)){
+        return Modint<MOD>(1);
     }
-    std::vector<Modint<MOD>>().swap(components.prime_sum);
+    LargeMultiplicativeFunctionSummatory<MOD> summatory(n);
 
     const LinearPrimePowerMultiplicativeFunction<MOD> function{
         exponent_coefficient,
         prime_coefficient
     };
-    return summatory.sum(function, components.prime_count);
+    return summatory.sum(function, summatory.linear_prime_prefix(exponent_coefficient, prime_coefficient));
 }
 
 } // namespace math

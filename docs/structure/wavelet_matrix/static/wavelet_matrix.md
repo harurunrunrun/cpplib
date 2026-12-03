@@ -28,7 +28,7 @@ explicit WaveletMatrix(const array<T, N>& values)
 int size() const
 ```
 
-`values` から構築する。`size` は列長を返す。
+`values` から構築する。各層ではビット列を 64 bit 単位で詰め、値をビットの 0 と 1 に応じて順序を保ったまま振り分ける。`size` は列長を返す。
 
 ## 要素取得
 
@@ -48,6 +48,7 @@ int select(T value, int k) const
 ```
 
 `rank` は区間 $[0, r)$ または $[l, r)$ にある `value` の個数を返す。`select` は `value` が `k` 回目（0-indexed）に現れる位置を返し、存在しない場合は `size()` を返す。
+頻度計算では、問い合わせの最初に区間を検査し、各層では辞書内の位置を直接使う。
 
 ## k 番目の値
 

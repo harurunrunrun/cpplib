@@ -68,7 +68,9 @@ public:
     }
 
     void add_vertex(int vertex, const T& delta){
-        if constexpr(requires(Backend& backend){
+        if constexpr(requires { tree.add_path_sum_vertex(vertex, delta); }){
+            tree.add_path_sum_vertex(vertex, delta);
+        }else if constexpr(requires(Backend& backend){
             backend.path_apply(vertex, vertex, delta);
         }){
             tree.path_apply(vertex, vertex, delta);
@@ -78,12 +80,14 @@ public:
     }
 
     T path_sum(int left, int right){
-        require_connected(
-            left,
-            right,
-            "library assertion fault: disconnected path (path_sum)."
-        );
-        return tree.path_prod(left, right);
+        constexpr const char* range_error = "library assertion fault: range violation (connected).";
+        constexpr const char* disconnected_error = "library assertion fault: disconnected path (path_sum).";
+        if constexpr(requires { tree.path_prod_checked(left, right, range_error, disconnected_error); }){
+            return tree.path_prod_checked(left, right, range_error, disconnected_error);
+        }else{
+            require_connected(left, right, disconnected_error);
+            return tree.path_prod(left, right);
+        }
     }
 };
 

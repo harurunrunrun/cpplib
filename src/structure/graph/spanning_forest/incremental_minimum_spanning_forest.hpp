@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #include "../../array/static_or_vector.hpp"
@@ -51,16 +54,25 @@ class IncrementalMinimumSpanningForest{
         || MAX_VERTICES <= std::numeric_limits<int>::max() - MAX_FOREST_EDGES);
 
     using Entry = IncrementalMinimumSpanningForestPathEntry<Weight>;
-    static constexpr auto maximum_monoid =
-        IncrementalMinimumSpanningForestMaximumMonoid<Weight>{};
+    static constexpr auto maximum_monoid = link_cut_tree_internal::PathAggregateOnly<
+        IncrementalMinimumSpanningForestMaximumMonoid<Weight>>{};
     using Forest = LinkCutTree<maximum_monoid, (MAX_VERTICES < 0 || MAX_EDGES < 0
         ? -1 : MAX_VERTICES + MAX_FOREST_EDGES)>;
+    static constexpr bool tracks_threshold = std::is_integral_v<Weight>;
+
+    struct ThresholdConnectivity{
+        std::optional<Weight> threshold;
+        std::unique_ptr<DSU<MAX_VERTICES>> components;
+    };
+    struct EmptyConnectivity{};
 
     int vertex_count_ = 0;
     int edge_count_ = 0;
     DSU<MAX_VERTICES> components_;
     Forest forest_;
     cpplib_detail::StaticOrVector<int, MAX_EDGES> edge_nodes_{};
+    [[no_unique_address]] std::conditional_t<tracks_threshold,
+        ThresholdConnectivity, EmptyConnectivity> light_edges_;
 
     static int check_vertex_count(int vertex_count){
         if(vertex_count < 0 || (MAX_VERTICES >= 0 && MAX_VERTICES < vertex_count))[[unlikely]]{
@@ -90,6 +102,20 @@ class IncrementalMinimumSpanningForest{
         const int node = cpplib_detail::checked_int_size(static_cast<std::size_t>(vertex_count_) + active_edges);
         if constexpr(MAX_EDGES < 0) forest_.add_vertex(maximum_monoid.e());
         return node;
+    }
+
+    bool already_connected_by_light_edges(int first, int second, const Weight& weight){
+        if constexpr(tracks_threshold){
+            if(!light_edges_.threshold) light_edges_.threshold = weight;
+            if(*light_edges_.threshold < weight){
+                if(!light_edges_.components){
+                    // Until the first heavier edge, both graphs have the same connectivity.
+                    light_edges_.components = std::make_unique<DSU<MAX_VERTICES>>(components_);
+                }
+                return light_edges_.components->same(first, second);
+            }
+        }
+        return false;
     }
 
 public:
@@ -132,7 +158,7 @@ public:
         edge_nodes_.ensure(next_count);
         edge_nodes_[edge] = -1;
         int discarded_edge = edge;
-        if(first != second){
+        if(first != second && !already_connected_by_light_edges(first, second, weight)){
             if(!components_.same(first, second)){
                 const int node = create_edge_node();
                 forest_.link_through_isolated_vertex(first, node, second, Entry{weight, edge});
@@ -156,6 +182,11 @@ public:
                     edge_nodes_[maximum.edge] = -1;
                     edge_nodes_[edge] = node;
                     discarded_edge = maximum.edge;
+                }
+            }
+            if constexpr(tracks_threshold){
+                if(light_edges_.components && weight <= *light_edges_.threshold){
+                    light_edges_.components->merge(first, second);
                 }
             }
         }

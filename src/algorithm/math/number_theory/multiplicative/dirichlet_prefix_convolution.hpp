@@ -5,8 +5,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
+
+template<int MOD>
+struct Modint;
 
 namespace math{
 namespace dirichlet_prefix_detail{
@@ -49,6 +53,48 @@ public:
     }
 };
 
+template<class T>
+struct CrossSum{
+    static constexpr bool telescope_lower_bounds = false;
+    T value{};
+
+    void add(const T& a, const T& b, const T& c, const T& d){ value += a * b + c * d; }
+    T finish() const{ return value; }
+};
+
+template<int MOD>
+struct CrossSum<Modint<MOD>>{
+    static constexpr bool telescope_lower_bounds = true;
+    std::uint64_t accumulator = 0;
+    unsigned terms = 0;
+
+    using Mint = Modint<MOD>;
+
+    static std::uint64_t sum_of_products(const Mint& a, const Mint& b, const Mint& c, const Mint& d){
+        return static_cast<std::uint64_t>(a.val()) * b.val()
+            + static_cast<std::uint64_t>(c.val()) * d.val();
+    }
+
+    static Mint reduce_products(const Mint& a, const Mint& b, const Mint& c, const Mint& d){
+        return Mint::raw(static_cast<int>(sum_of_products(a, b, c, d) % MOD));
+    }
+
+    void add(const Mint& a, const Mint& b, const Mint& c, const Mint& d){
+        if constexpr(MOD > 1){
+            constexpr std::uint64_t maximum = MOD - 1;
+            constexpr auto block = std::min<std::uint64_t>(256,
+                (std::numeric_limits<std::uint64_t>::max() - maximum) / (2 * maximum * maximum));
+            accumulator += sum_of_products(a, b, c, d);
+            if(++terms == block){
+                accumulator %= MOD;
+                terms = 0;
+            }
+        }
+    }
+
+    Mint finish() const{ return Mint::raw(static_cast<int>(accumulator % MOD)); }
+};
+
 template<bool Reverse, class T, class Callback>
 void accumulate_cross_terms(
     std::uint64_t maximum,
@@ -65,6 +111,9 @@ void accumulate_cross_terms(
         T second;
     };
     std::vector<Coefficients> small_terms(root + 1);
+    constexpr bool telescope_lower_bounds = CrossSum<T>::telescope_lower_bounds;
+    std::vector<T> lower_cross;
+    if constexpr(telescope_lower_bounds) lower_cross.resize(root + 1);
 
     const auto coefficients = [&](std::size_t begin, std::size_t end){
         return Coefficients{
@@ -73,7 +122,14 @@ void accumulate_cross_terms(
         };
     };
     const auto cross = [](const Coefficients& x, const Coefficients& y){
-        return x.first * y.second + y.first * x.second;
+        if constexpr(telescope_lower_bounds){
+            return CrossSum<T>::reduce_products(x.first, y.second, y.first, x.second);
+        }else{
+            return x.first * y.second + y.first * x.second;
+        }
+    };
+    const auto prefix = [&](std::size_t end){
+        return Coefficients{first[end], Reverse ? T{} - second[end] : second[end]};
     };
     const auto add_interval = [&](std::size_t begin, std::size_t end, const T& contribution){
         result[begin] += contribution;
@@ -84,17 +140,51 @@ void accumulate_cross_terms(
         if(order > root){
             const std::size_t denominator = count - order + 1;
             const std::uint64_t quotient = maximum / denominator;
-            T contribution{};
-            for(std::size_t x = 2; ; ++x){
-                const std::size_t y_first = std::max(x, denominator) + 1;
-                const std::uint64_t value = quotient / x;
-                // sqrt(N) を超える商に対応する除数は一意。
-                const std::size_t y_last = value <= root
-                    ? static_cast<std::size_t>(value) : count - x * denominator + 1;
-                if(y_last < y_first) break;
-                contribution += cross(small_terms[x], coefficients(y_first, y_last));
+            if(quotient / 2 > std::max<std::size_t>(2, denominator)){
+                const std::uint64_t last_large = quotient / (static_cast<std::uint64_t>(root) + 1);
+                const auto sum_terms = [&](auto value){
+                    CrossSum<T> contribution;
+                    const auto add = [&](std::size_t x, std::size_t y_last){
+                        const auto& term = small_terms[x];
+                        const auto interval = [&]{
+                            if constexpr(telescope_lower_bounds) return prefix(y_last);
+                            else return coefficients(std::max(x, denominator) + 1, y_last);
+                        }();
+                        contribution.add(term.first, interval.second, interval.first, term.second);
+                    };
+                    using Quotient = decltype(value);
+                    Quotient x = 2;
+                    // Quotients above sqrt(N) have ordinals spaced by denominator.
+                    std::size_t y_last = count + 1 - 2 * denominator;
+                    for(; x <= last_large; ++x, y_last -= denominator){
+                        add(x, y_last);
+                    }
+                    if(x <= denominator){
+                        const auto fixed_small = std::min(static_cast<Quotient>(denominator),
+                            value / (static_cast<Quotient>(denominator) + 1));
+                        for(; x <= fixed_small; ++x){
+                            add(x, static_cast<std::size_t>(value / x));
+                        }
+                    }
+                    if(x > denominator){
+                        for(;; ++x){
+                            y_last = static_cast<std::size_t>(value / x);
+                            if(y_last <= x) break;
+                            add(x, y_last);
+                        }
+                    }
+                    if constexpr(telescope_lower_bounds){
+                        // The lower ordinal is constant up to denominator and equals x after it.
+                        const auto last_x = static_cast<std::size_t>(x) - 1;
+                        const std::size_t fixed = std::min(denominator, last_x);
+                        return contribution.finish() - cross(coefficients(2, fixed), prefix(denominator))
+                            - (lower_cross[last_x] - lower_cross[fixed]);
+                    }
+                    return contribution.finish();
+                };
+                add_interval(order, order, quotient <= std::numeric_limits<std::uint32_t>::max()
+                    ? sum_terms(static_cast<std::uint32_t>(quotient)) : sum_terms(quotient));
             }
-            add_interval(order, order, contribution);
         }
 
         result[order] = finalize(order);
@@ -104,14 +194,42 @@ void accumulate_cross_terms(
             const Coefficients current = coefficients(x, x);
             // 除算時は、この位置までの結果が確定したところで係数を保存する。
             small_terms[x] = current;
+            if constexpr(telescope_lower_bounds){
+                lower_cross[x] = lower_cross[x - 1] + cross(current, prefix(x));
+            }
             const std::uint64_t quotient = maximum / x;
             const std::size_t last = count - x + 1;
             const std::size_t last_y = std::min<std::uint64_t>(x - 1, quotient / x);
-            for(std::size_t y = 2; y <= last_y; ++y){
-                const std::uint64_t product = static_cast<std::uint64_t>(x) * y;
-                const std::size_t begin = product <= root
-                    ? static_cast<std::size_t>(product) : count - quotient / y + 1;
-                add_interval(begin, last, cross(current, small_terms[y]));
+            if constexpr(!Reverse && telescope_lower_bounds){
+                if(last_y >= 2){
+                    const std::size_t last_small_y = std::min(last_y, root / x);
+                    for(std::size_t y = 2; y <= last_small_y; ++y){
+                        result[x * y] += cross(current, small_terms[y]);
+                    }
+                    const auto scatter_large = [&](auto value){
+                        using Quotient = decltype(value);
+                        for(std::size_t y = std::max<std::size_t>(2, last_small_y + 1); y <= last_y; ++y){
+                            const std::size_t begin = count - value / static_cast<Quotient>(y) + 1;
+                            result[begin] += cross(current, small_terms[y]);
+                        }
+                    };
+                    if(quotient <= std::numeric_limits<std::uint32_t>::max()){
+                        scatter_large(static_cast<std::uint32_t>(quotient));
+                    }else{
+                        scatter_large(quotient);
+                    }
+                }
+            }else{
+                for(std::size_t y = 2; y <= last_y; ++y){
+                    const std::uint64_t product = static_cast<std::uint64_t>(x) * y;
+                    const std::size_t begin = product <= root
+                        ? static_cast<std::size_t>(product) : count - quotient / y + 1;
+                    result[begin] += cross(current, small_terms[y]);
+                }
+            }
+            if(last_y >= 2){
+                // All these intervals end at last, so their coefficients telescope.
+                result[last + 1] -= cross(current, coefficients(2, last_y));
             }
             add_interval(index.ordinal(static_cast<std::uint64_t>(x) * x), count,
                          current.first * current.second);

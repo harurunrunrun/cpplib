@@ -234,18 +234,28 @@ std::vector<Modint<MOD>> multivariate_truncated_convolution(
     if((MOD - 1) % length != 0){
         throw std::runtime_error("library assertion fault: transform size is too large (number_theoretic_transform).");
     }
+    if(dimensions == 1){
+        auto result = [&]{
+            if constexpr(montgomery) return fast_convolution_ntt<MOD>(a, b);
+            else return convolution_ntt<MOD>(a, b);
+        }();
+        result.resize(size);
+        return result;
+    }
     const auto value = [](const Ring& coefficient){
-        if constexpr(montgomery) return static_cast<std::uint64_t>(coefficient.value());
-        else return static_cast<std::uint64_t>(coefficient.val());
+        if constexpr(montgomery) return coefficient.value();
+        else return static_cast<std::uint32_t>(coefficient.val());
     };
-    std::vector<std::vector<Ring>> left(dimensions, std::vector<Ring>(length)), right = left;
+    const bool square = &a == &b;
+    std::vector<std::vector<Ring>> left(dimensions, std::vector<Ring>(length)), right;
+    if(!square) right = left;
     std::vector<unsigned char> color(size);
     std::vector<int> digit(dimensions);
     std::size_t current_color = 0;
     for(std::size_t i = 0; i < size; ++i){
         color[i] = static_cast<unsigned char>(current_color);
         left[current_color][i] = Ring(a[i].val());
-        right[current_color][i] = Ring(b[i].val());
+        if(!square) right[current_color][i] = Ring(b[i].val());
         // 色の変化は、混合基数で添字を増やしたときの桁上がりの数。
         for(std::size_t axis = 0; axis < dimensions; ++axis){
             if(++digit[axis] < shape[axis]) break;
@@ -255,28 +265,48 @@ std::vector<Modint<MOD>> multivariate_truncated_convolution(
     }
     for(std::size_t row = 0; row < dimensions; ++row){
         convolution_internal::radix_four_transform<MOD>(left[row], false);
-        convolution_internal::radix_four_transform<MOD>(right[row], false);
+        if(!square) convolution_internal::radix_four_transform<MOD>(right[row], false);
     }
 
     constexpr std::uint64_t maximum = MOD - 1;
     constexpr auto block = (std::numeric_limits<std::uint64_t>::max() - maximum) / (maximum * maximum);
-    constexpr auto array_size = std::numeric_limits<std::size_t>::digits;
-    std::array<std::uint64_t, array_size> temporary, right_values;
-    for(std::size_t i = 0; i < length; ++i){
-        for(std::size_t row = 0; row < dimensions; ++row) right_values[row] = value(right[row][i]);
-        std::fill_n(temporary.begin(), dimensions, std::uint64_t{0});
+    constexpr std::size_t tile = 32;
+    std::vector<std::array<std::uint32_t, tile>> left_values(dimensions), right_values(dimensions);
+    std::vector<std::array<std::uint64_t, tile>> temporary(dimensions);
+    for(std::size_t start = 0; start < length; start += tile){
+        const std::size_t count = std::min(tile, length - start);
+        for(std::size_t row = 0; row < dimensions; ++row){
+            const auto& other = square ? left[row] : right[row];
+            for(std::size_t i = 0; i < count; ++i){
+                left_values[row][i] = value(left[row][start + i]);
+                right_values[row][i] = value(other[start + i]);
+                temporary[row][i] = 0;
+            }
+        }
         std::uint64_t pending = 0;
         for(std::size_t x = 0; x < dimensions; ++x){
-            const auto scale = value(left[x][i]);
-            const std::size_t split = dimensions - x;
-            for(std::size_t y = 0; y < split; ++y) temporary[x + y] += scale * right_values[y];
-            for(std::size_t y = split; y < dimensions; ++y) temporary[y - split] += scale * right_values[y];
+            const auto& scale = left_values[x];
+            std::size_t destination = x;
+            for(std::size_t y = 0; y < dimensions; ++y){
+                auto& sums = temporary[destination];
+                const auto& coefficients = right_values[y];
+                for(std::size_t i = 0; i < count; ++i){
+                    sums[i] += std::uint64_t(scale[i]) * coefficients[i];
+                }
+                if(++destination == dimensions) destination = 0;
+            }
             if(++pending == block){
-                for(std::size_t row = 0; row < dimensions; ++row) temporary[row] %= MOD;
+                for(auto& sums: temporary){
+                    for(std::size_t i = 0; i < count; ++i) sums[i] %= MOD;
+                }
                 pending = 0;
             }
         }
-        for(std::size_t row = 0; row < dimensions; ++row) left[row][i] = Ring(temporary[row] % MOD);
+        for(std::size_t row = 0; row < dimensions; ++row){
+            for(std::size_t i = 0; i < count; ++i){
+                left[row][start + i] = Ring(temporary[row][i] % MOD);
+            }
+        }
     }
     for(auto& row: left) convolution_internal::radix_four_transform<MOD>(row, true);
     std::vector<Mint> result(size);

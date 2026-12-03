@@ -40,10 +40,12 @@ struct DisjointSparseTable{
         if(MAX_SIZE < _n)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (constructor).");
         }
-        data.fill(Monoid.e());
-        for(int i = 0; i < _n; i++){
-            table(0, i) = v[i];
+        const S identity = Monoid.e();
+        for(int k = 0; k < LOG; ++k){
+            const auto row = data.begin() + static_cast<std::size_t>(k) * MAX_SIZE;
+            std::fill(row + _n, row + MAX_SIZE, identity);
         }
+        std::copy(v.begin(), v.end(), data.begin());
         for(int k = 1; k < LOG; k++){
             const std::size_t half = std::size_t(1) << (k - 1);
             const std::size_t block = half * 2;

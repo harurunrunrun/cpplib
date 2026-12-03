@@ -14,6 +14,10 @@
 #include <vector>
 #include "top_tree_internal.hpp"
 
+namespace dynamic_forest_vertex_add_path_sum_internal{
+template<class Backend, class Value, int Capacity> class Structure;
+}
+
 template<auto Monoid, int MAX_SIZE = -1>
 struct TopTree{
     static_assert(MAX_SIZE == -1 || MAX_SIZE > 0);
@@ -29,6 +33,9 @@ struct TopTree{
     };
 
 private:
+    template<class Backend, class Value, int Capacity>
+    friend class dynamic_forest_vertex_add_path_sum_internal::Structure;
+
     struct Traits{
         using S = TopTree::S;
         using T = bool;
@@ -42,7 +49,7 @@ private:
         static bool id(){ return false; }
     };
 
-    using Engine = top_tree_internal::SelfAdjustingTopTree<Traits, MAX_SIZE>;
+    using Engine = top_tree_internal::SelfAdjustingTopTree<Traits, MAX_SIZE, false>;
     using Vertex = typename Engine::Vertex;
 
     struct State{
@@ -75,6 +82,13 @@ private:
         if(!state->engine.connected(state->vertex[left], state->vertex[right]))[[unlikely]]{
             throw std::runtime_error(message);
         }
+    }
+
+    S path_prod_checked(int left, int right, const char* range_error, const char* disconnected_error){
+        check_vertex(left, range_error);
+        check_vertex(right, range_error);
+        require_connected(left, right, disconnected_error);
+        return state->engine.path_product(state->vertex[left], state->vertex[right]);
     }
 
 public:
@@ -166,10 +180,8 @@ public:
     }
 
     S path_prod(int left, int right){
-        check_vertex(left, "library assertion fault: range violation (path_prod).");
-        check_vertex(right, "library assertion fault: range violation (path_prod).");
-        require_connected(left, right, "library assertion fault: disconnected path (path_prod).");
-        return state->engine.path_product(state->vertex[left], state->vertex[right]);
+        return path_prod_checked(left, right, "library assertion fault: range violation (path_prod).",
+            "library assertion fault: disconnected path (path_prod).");
     }
 
     ClusterStatistics cluster_statistics(int vertex){

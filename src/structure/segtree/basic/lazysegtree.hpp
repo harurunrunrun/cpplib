@@ -2,11 +2,29 @@
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_BASIC_LAZYSEGTREE_HPP_INCLUDED
 #include "../../array/static_or_vector.hpp"
 #include <array>
+#include <bit>
 #include <vector>
 #include <stdexcept>
 #include <type_traits>
 #include <functional>
+#include <utility>
 #include "../../types/monoid/monoid_act.hpp"
+
+namespace lazy_segtree_internal{
+
+template<class Action>
+inline constexpr bool uses_segment_length = false;
+
+template<auto Action, class F, class S>
+decltype(auto) apply_mapping(const F& function, S&& value, int node, int base){
+    if constexpr(uses_segment_length<std::remove_cvref_t<decltype(Action)>>){
+        // An applied node covers a complete block of leaves inside the range.
+        const int length = base >> (std::bit_width(static_cast<unsigned>(node)) - 1);
+        return Action.mapping(function, std::forward<S>(value), length);
+    }else return Action.mapping(function, std::forward<S>(value));
+}
+
+} // namespace lazy_segtree_internal
 
 template<auto Monoid_act, int MAX_SIZE = -1>
 struct LazySegtree{
@@ -43,7 +61,7 @@ struct LazySegtree{
             data[k] = Monoid_act.op(data[2 * k], data[2 * k + 1]);
         }
         void all_apply(int k, const T& f){
-            data[k] = Monoid_act.mapping(f, data[k]);
+            data[k] = lazy_segtree_internal::apply_mapping<Monoid_act>(f, data[k], k, sz);
             if(k < sz){
                 if(pending[k]) lazy[k] = Monoid_act.composition(f, lazy[k]);
                 else{
@@ -150,7 +168,7 @@ struct LazySegtree{
             for(int i = height; i > 0; i--){
                 push(k >> i);
             }
-            data[k] = Monoid_act.mapping(f, data[k]);
+            data[k] = lazy_segtree_internal::apply_mapping<Monoid_act>(f, data[k], k, sz);
             while(k >>= 1){
                 update(k);
             }
@@ -295,7 +313,7 @@ struct LazySegtree<Monoid_act, -1>{
             data[k] = Monoid_act.op(data[2 * k], data[2 * k + 1]);
         }
         void all_apply(int k, const T& f){
-            data[k] = Monoid_act.mapping(f, data[k]);
+            data[k] = lazy_segtree_internal::apply_mapping<Monoid_act>(f, data[k], k, sz);
             if(k < sz){
                 if(pending[k]) lazy[k] = Monoid_act.composition(f, lazy[k]);
                 else{
@@ -404,7 +422,7 @@ struct LazySegtree<Monoid_act, -1>{
             for(int i = height; i > 0; i--){
                 push(k >> i);
             }
-            data[k] = Monoid_act.mapping(f, data[k]);
+            data[k] = lazy_segtree_internal::apply_mapping<Monoid_act>(f, data[k], k, sz);
             while(k >>= 1){
                 update(k);
             }

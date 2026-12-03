@@ -1,6 +1,10 @@
 #ifndef CPPLIB_SRC_STRUCTURE_IO_FASTIO_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_IO_FASTIO_HPP_INCLUDED
 
+#include <array>
+#include <bit>
+#include <cstdint>
+#include <cstring>
 #include <limits>
 #include <stdio.h>
 
@@ -16,13 +20,16 @@ private:
   char write_data[write_size];
   int write_pos = 0;
 
-  int getch() {
+  bool input_ready() {
     if (read_pos == read_len) {
       read_len = fread(read_data, 1, read_size, stdin);
       read_pos = 0;
-      if (read_len == 0) return EOF;
     }
-    return read_data[read_pos++];
+    return read_pos != read_len;
+  }
+
+  int getch() {
+    return input_ready() ? read_data[read_pos++] : EOF;
   }
 
   void ungetch() {
@@ -48,6 +55,103 @@ private:
     }
   }
 
+  static bool read_eight_digits(const char* input, std::uint32_t& value) {
+    constexpr auto digit = std::uint64_t{0x3030303030303030};
+    constexpr auto upper = std::uint64_t{0xf0f0f0f0f0f0f0f0};
+    std::uint64_t bytes;
+    std::memcpy(&bytes, input, sizeof(bytes));
+    if ((bytes & upper) != digit || ((bytes + 0x0606060606060606ULL) & upper) != digit) {
+      return false;
+    }
+    bytes ^= digit;
+    // Combine neighboring digits into pairs, groups of four, and the result.
+    const auto pairs = (bytes * 10 + (bytes >> 8)) & 0x00ff00ff00ff00ffULL;
+    const auto groups = (pairs * 100 + (pairs >> 16)) & 0x0000ffff0000ffffULL;
+    value = static_cast<std::uint32_t>(groups * 10000 + (groups >> 32));
+    return true;
+  }
+
+  template<class Unsigned>
+  Unsigned read_magnitude(bool& negative) {
+    negative = false;
+    do {
+      if (!input_ready()) return 0;
+      const char* next = read_data + read_pos;
+      const char* end = read_data + read_len;
+      while (next != end && (*next == ' ' || *next == '\n' || *next == '\r' || *next == '\t')) {
+        ++next;
+      }
+      read_pos = static_cast<int>(next - read_data);
+    } while (read_pos == read_len);
+    if (read_data[read_pos] == '-') {
+      negative = true;
+      ++read_pos;
+    }
+    if (read_len - read_pos >= 2 && static_cast<unsigned int>(read_data[read_pos + 1] - '0') > 9) {
+      const auto digit = static_cast<unsigned int>(read_data[read_pos] - '0');
+      if (digit <= 9) {
+        ++read_pos;
+        return digit;
+      }
+    }
+    Unsigned value = 0;
+    while (input_ready()) {
+      const char* next = read_data + read_pos;
+      const char* end = read_data + read_len;
+      if constexpr (std::endian::native == std::endian::little && sizeof(Unsigned) >= 8) {
+        std::uint32_t digits;
+        while (end - next >= 8 && static_cast<unsigned int>(next[1] - '0') <= 9
+            && read_eight_digits(next, digits)) {
+          value = value * 100000000 + digits;
+          next += 8;
+        }
+      }
+      while (next != end && '0' <= *next && *next <= '9') {
+        value = value * 10 + static_cast<unsigned int>(*next - '0');
+        ++next;
+      }
+      read_pos = static_cast<int>(next - read_data);
+      if (next != end) break;
+    }
+    return value;
+  }
+
+  static constexpr auto digit_pairs = [] {
+    std::array<char, 200> result{};
+    for (int i = 0; i < 100; ++i) {
+      result[2 * i] = static_cast<char>('0' + i / 10);
+      result[2 * i + 1] = static_cast<char>('0' + i % 10);
+    }
+    return result;
+  }();
+
+  template<class Unsigned>
+  void write_magnitude(Unsigned value) {
+    if (value < 10) {
+      write(static_cast<char>('0' + value));
+      return;
+    }
+    char digits[40];
+    char* const end = digits + sizeof(digits);
+    char* current = end;
+    while (value >= 100) {
+      const auto pair = 2 * static_cast<unsigned>(value % 100);
+      current -= 2;
+      std::memcpy(current, digit_pairs.data() + pair, 2);
+      value /= 100;
+    }
+    if (value < 10) {
+      *--current = static_cast<char>('0' + value);
+    } else {
+      current -= 2;
+      std::memcpy(current, digit_pairs.data() + 2 * static_cast<unsigned>(value), 2);
+    }
+    const int count = static_cast<int>(end - current);
+    if (count > write_size - write_pos) flush();
+    std::memcpy(write_data + write_pos, current, count);
+    write_pos += count;
+  }
+
 public:
   fastio() {}
 
@@ -56,23 +160,8 @@ public:
   }
 
   void readint(int &x) {
-    readspeoln();
-
-    int c = getch();
-    bool negative = false;
-    unsigned int value = 0;
-
-    if (c == '-') {
-      negative = true;
-      c = getch();
-    }
-
-    while ('0' <= c && c <= '9') {
-      value = value * 10U + static_cast<unsigned int>(c & 15);
-      c = getch();
-    }
-
-    if (c != EOF) ungetch();
+    bool negative;
+    const auto value = read_magnitude<unsigned int>(negative);
 
     if (negative && value == static_cast<unsigned int>(
         std::numeric_limits<int>::max()) + 1U) {
@@ -83,23 +172,8 @@ public:
   }
 
   void readll(long long &x) {
-    readspeoln();
-
-    int c = getch();
-    bool negative = false;
-    unsigned long long value = 0;
-
-    if (c == '-') {
-      negative = true;
-      c = getch();
-    }
-
-    while ('0' <= c && c <= '9') {
-      value = value * 10ULL + static_cast<unsigned long long>(c & 15);
-      c = getch();
-    }
-
-    if (c != EOF) ungetch();
+    bool negative;
+    const auto value = read_magnitude<unsigned long long>(negative);
 
     if (negative && value == static_cast<unsigned long long>(
         std::numeric_limits<long long>::max()) + 1ULL) {
@@ -110,16 +184,8 @@ public:
   }
 
   void readi128(__int128 &x) {
-    readspeoln();
-    int c = getch();
-    const bool negative = c == '-';
-    if (negative) c = getch();
-    __uint128_t value = 0;
-    while ('0' <= c && c <= '9') {
-      value = value * 10 + static_cast<unsigned int>(c & 15);
-      c = getch();
-    }
-    if (c != EOF) ungetch();
+    bool negative;
+    const auto value = read_magnitude<__uint128_t>(negative);
     const __uint128_t sign_bit = __uint128_t(1) << 127;
     if (negative && value == sign_bit) {
       x = -static_cast<__int128>(sign_bit - 1) - 1;
@@ -155,53 +221,21 @@ public:
   }
 
   void writeint(int x) {
-    if (x == 0) {
-      write('0');
-      return;
-    }
-
-    unsigned int value;
+    auto value = static_cast<unsigned int>(x);
     if (x < 0) {
       write('-');
-      value = 0U - static_cast<unsigned int>(x);
-    } else {
-      value = static_cast<unsigned int>(x);
+      value = 0U - value;
     }
-
-    char s[20];
-    int n = 0;
-
-    while (value > 0) {
-      s[n++] = char('0' + value % 10U);
-      value /= 10U;
-    }
-
-    while (n--) write(s[n]);
+    write_magnitude(value);
   }
 
   void writell(long long x) {
-    if (x == 0) {
-      write('0');
-      return;
-    }
-
-    unsigned long long value;
+    auto value = static_cast<unsigned long long>(x);
     if (x < 0) {
       write('-');
-      value = 0ULL - static_cast<unsigned long long>(x);
-    } else {
-      value = static_cast<unsigned long long>(x);
+      value = 0ULL - value;
     }
-
-    char s[30];
-    int n = 0;
-
-    while (value > 0) {
-      s[n++] = char('0' + value % 10ULL);
-      value /= 10ULL;
-    }
-
-    while (n--) write(s[n]);
+    write_magnitude(value);
   }
 
   void writei128(__int128 x) {
@@ -210,13 +244,7 @@ public:
       write('-');
       value = __uint128_t(0) - value;
     }
-    char digits[40];
-    int count = 0;
-    do {
-      digits[count++] = char('0' + value % 10);
-      value /= 10;
-    } while (value != 0);
-    while (count != 0) write(digits[--count]);
+    write_magnitude(value);
   }
 };
 

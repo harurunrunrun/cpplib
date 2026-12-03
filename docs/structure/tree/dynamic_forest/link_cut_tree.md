@@ -5,6 +5,8 @@ documentation_of: ../../../../src/structure/tree/dynamic_forest/link_cut_tree.hp
 
 動的な森に対して、辺の追加・削除、連結判定、パス上のモノイド積の取得を行う。
 
+splay の二重回転では、続く回転で再計算するノードの集約を最後に更新する。
+
 ## テンプレート引数
 
 ```cpp
@@ -15,6 +17,9 @@ LinkCutTree<Monoid, MAX_SIZE>
 - `MAX_SIZE`: 頂点数の上限。省略するとデフォルト値 `-1` の可変長版になる
 
 `Monoid` は `S op(S, S)` と `S e()` を持つ。非可換モノイドにも対応する。
+整数型、`Modint`、`FastModint` の `AddMonoid` では、パスの集約値を片方向分だけ持つ。
+`Modint` と `FastModint` の `AffineCompositionMonoid` では、パスの両方向で傾きの積を共有し、定数項だけを向きごとに保持する。
+最初の非単位元が設定されるまでは、構造の更新時に和の再計算を省く。
 
 ## コンストラクタ
 

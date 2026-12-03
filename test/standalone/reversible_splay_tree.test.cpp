@@ -154,6 +154,7 @@ int main(){
         thrown = true;
     }
     assert(thrown);
+    assert(tiny.size() == 2 && tiny.get(0) == 2 && tiny.get(1) == 1);
     thrown = false;
     try{
         (void)tiny.get(2);

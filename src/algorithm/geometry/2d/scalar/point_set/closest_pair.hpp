@@ -19,42 +19,58 @@ inline long double closest_pair(std::vector<Point> points){
             return left.y < right.y;
         }
     );
-    std::vector<Point> buffer(static_cast<std::size_t>(size));
-    const auto solve = [&](auto&& self, int left, int right) -> long double {
+    if(points.front().x == points.back().x && std::isfinite(points.front().x)
+        && std::isfinite(points.front().y) && std::isfinite(points.back().y)){
+        long double closest = std::numeric_limits<long double>::infinity();
+        for(int i = 1; i < size; ++i){
+            closest = std::min(closest, std::abs(points[i].y - points[i - 1].y));
+        }
+        return closest;
+    }
+    const auto duplicate = std::adjacent_find(points.begin(), points.end(),
+        [](const Point& left, const Point& right){
+            return left.x == right.x && left.y == right.y
+                && std::isfinite(left.x) && std::isfinite(left.y);
+        });
+    if(duplicate != points.end()) return 0;
+    std::vector<Point> buffer = points;
+    const auto by_y = [](const Point& first, const Point& second){
+        if(first.y != second.y) return first.y < second.y;
+        return first.x < second.x;
+    };
+    const auto solve = [&](auto&& self, std::vector<Point>& source,
+                           std::vector<Point>& destination, int left, int right) -> long double {
         if(right - left <= 1){
             return std::numeric_limits<long double>::infinity();
         }
-        const int middle = (left + right) / 2;
-        const long double middle_x =
-            points[static_cast<std::size_t>(middle)].x;
+        const int middle = left + (right - left) / 2;
+        const long double middle_x = source[static_cast<std::size_t>(middle)].x;
+        // The children write y-sorted runs into source, ready for this merge.
         long double result = std::min(
-            self(self, left, middle),
-            self(self, middle, right)
+            self(self, destination, source, left, middle),
+            self(self, destination, source, middle, right)
         );
-        std::inplace_merge(
-            points.begin() + left,
-            points.begin() + middle,
-            points.begin() + right,
-            [](const Point& first, const Point& second){
-                if(first.y != second.y) return first.y < second.y;
-                return first.x < second.x;
-            }
+        std::merge(
+            source.begin() + left, source.begin() + middle,
+            source.begin() + middle, source.begin() + right,
+            destination.begin() + left, by_y
         );
         int count = 0;
+        // After the merge, the source slice can hold the strip candidates.
         for(int index = left; index < right; ++index){
-            const Point& point = points[static_cast<std::size_t>(index)];
+            const Point& point = destination[static_cast<std::size_t>(index)];
             if(std::abs(point.x - middle_x) >= result) continue;
             for(int candidate = count - 1; candidate >= 0; --candidate){
                 const Point difference = point -
-                    buffer[static_cast<std::size_t>(candidate)];
+                    source[static_cast<std::size_t>(left + candidate)];
                 if(difference.y >= result) break;
                 result = std::min(result, abs(difference));
             }
-            buffer[static_cast<std::size_t>(count++)] = point;
+            source[static_cast<std::size_t>(left + count++)] = point;
         }
         return result;
     };
-    return solve(solve, 0, size);
+    return solve(solve, points, buffer, 0, size);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GEOMETRY_2D_SCALAR_POINT_SET_CLOSEST_PAIR_HPP_INCLUDED

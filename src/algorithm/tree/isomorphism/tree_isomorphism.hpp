@@ -10,81 +10,62 @@
 
 namespace tree_isomorphism_detail{
 
-inline void validate_tree(
+struct TreeTraversal{
+    std::vector<int> parent;
+    std::vector<int> order;
+};
+
+inline TreeTraversal traverse_tree(
     const std::vector<std::vector<int>>& graph,
+    int root,
     const char* message
 ){
     const std::size_t vertex_count = graph.size();
-    if(vertex_count >
-       static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+    if(vertex_count > static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+       root < 0 || static_cast<std::size_t>(root) >= vertex_count)[[unlikely]]{
         throw std::runtime_error(message);
     }
-    if(vertex_count == 0){
-        return;
-    }
-
     const int n = static_cast<int>(vertex_count);
-    const std::size_t expected_arc_count = 2 * (vertex_count - 1);
-    std::size_t arc_count = 0;
-    std::vector<int> seen_neighbor(vertex_count, -1);
-    for(int v = 0; v < n; ++v){
-        const auto& adjacency = graph[static_cast<std::size_t>(v)];
-        if(adjacency.size() > expected_arc_count - arc_count)[[unlikely]]{
-            throw std::runtime_error(message);
-        }
-        arc_count += adjacency.size();
-        for(int to: adjacency){
-            if(to < 0 || n <= to)[[unlikely]]{
-                throw std::runtime_error(message);
-            }
-            if(to == v ||
-               seen_neighbor[static_cast<std::size_t>(to)] == v)[[unlikely]]{
-                throw std::runtime_error(message);
-            }
-            seen_neighbor[static_cast<std::size_t>(to)] = v;
-        }
-    }
-    if(arc_count != expected_arc_count)[[unlikely]]{
-        throw std::runtime_error(message);
-    }
-
     // Every non-parent arc must discover a new vertex. Requiring the reverse
-    // parent arc then proves one-to-one symmetry without sorting or hashing.
-
-    std::vector<int> parent(vertex_count, -1);
-    std::vector<int> stack = {0};
-    parent[0] = -2;
-    std::size_t visited_count = 0;
-    while(!stack.empty()){
-        const int v = stack.back();
-        stack.pop_back();
-        ++visited_count;
-        bool has_reverse_arc = (v == 0);
-        for(int to: graph[static_cast<std::size_t>(v)]){
-            if(to == parent[static_cast<std::size_t>(v)]){
+    // parent arc exactly once ensures each edge is present in both directions.
+    TreeTraversal traversal;
+    traversal.parent.assign(vertex_count, -1);
+    traversal.order.reserve(vertex_count);
+    traversal.order.push_back(root);
+    traversal.parent[root] = -2;
+    for(std::size_t i = 0; i < traversal.order.size(); ++i){
+        const int v = traversal.order[i];
+        const int parent = traversal.parent[v];
+        bool has_reverse_arc = (v == root);
+        for(int to: graph[v]){
+            if(to < 0 || to >= n)[[unlikely]]{
+                throw std::runtime_error(message);
+            }
+            if(to == parent){
+                if(has_reverse_arc)[[unlikely]] throw std::runtime_error(message);
                 has_reverse_arc = true;
                 continue;
             }
-            if(parent[static_cast<std::size_t>(to)] != -1)[[unlikely]]{
+            if(traversal.parent[to] != -1)[[unlikely]]{
                 throw std::runtime_error(message);
             }
-            parent[static_cast<std::size_t>(to)] = v;
-            stack.push_back(to);
+            traversal.parent[to] = v;
+            traversal.order.push_back(to);
         }
         if(!has_reverse_arc)[[unlikely]]{
             throw std::runtime_error(message);
         }
     }
-    if(visited_count != vertex_count)[[unlikely]]{
+    if(traversal.order.size() != vertex_count)[[unlikely]]{
         throw std::runtime_error(message);
     }
+    traversal.parent[root] = -1;
+    return traversal;
 }
 
 struct RootedTreeInfo{
-    std::vector<std::vector<int>> children;
     std::vector<int> parent;
     std::vector<int> height;
-    std::vector<int> order;
     int max_height = 0;
 };
 
@@ -93,41 +74,16 @@ inline RootedTreeInfo build_rooted_tree(
     int root,
     const char* message
 ){
-    validate_tree(graph, message);
-    const int n = static_cast<int>(graph.size());
-    if(root < 0 || n <= root)[[unlikely]]{
-        throw std::runtime_error(message);
-    }
-
+    auto traversal = traverse_tree(graph, root, message);
     RootedTreeInfo info;
-    info.children.assign(n, {});
-    info.parent.assign(n, -1);
-    info.height.assign(n, 0);
-    info.order.reserve(n);
-
-    std::vector<int> stack = {root};
-    info.parent[root] = -2;
-    while(!stack.empty()){
-        int v = stack.back();
-        stack.pop_back();
-        info.order.push_back(v);
-        for(int to: graph[v]){
-            if(to == info.parent[v]){
-                continue;
-            }
-            info.parent[to] = v;
-            info.children[v].push_back(to);
-            stack.push_back(to);
-        }
-    }
-    info.parent[root] = -1;
-    for(auto it = info.order.rbegin(); it != info.order.rend(); ++it){
+    info.parent = std::move(traversal.parent);
+    info.height.resize(graph.size());
+    for(auto it = traversal.order.rbegin(); it != traversal.order.rend(); ++it){
         const int v = *it;
-        for(int to: info.children[v]){
-            info.height[v] = std::max(info.height[v], info.height[to] + 1);
-        }
-        info.max_height = std::max(info.max_height, info.height[v]);
+        const int parent = info.parent[v];
+        if(parent != -1) info.height[parent] = std::max(info.height[parent], info.height[v] + 1);
     }
+    info.max_height = info.height[root];
     return info;
 }
 
@@ -141,7 +97,7 @@ inline std::vector<int> rooted_labels_from_forest(
     int n = 0;
     int max_height = 0;
     for(const RootedTreeInfo* info: forest){
-        const std::size_t size = info->children.size();
+        const std::size_t size = info->parent.size();
         if(size > static_cast<std::size_t>(std::numeric_limits<int>::max() - n))[[unlikely]]{
             throw std::length_error(
                 "library assertion fault: too many vertices "
@@ -155,12 +111,14 @@ inline std::vector<int> rooted_labels_from_forest(
         return {};
     }
 
-    std::vector<int> parent(n, -1), height(n, 0);
+    std::vector<int> parent(n, -1), block(n), block_size(n, 0);
     int offset = 0;
     for(const RootedTreeInfo* info: forest){
-        const int size = static_cast<int>(info->children.size());
+        const int size = static_cast<int>(info->parent.size());
         for(int v = 0; v < size; ++v){
-            height[offset + v] = info->height[v];
+            const int height = info->height[v];
+            block[offset + v] = height;
+            ++block_size[height];
             if(info->parent[v] != -1){
                 parent[offset + v] = offset + info->parent[v];
             }
@@ -168,27 +126,32 @@ inline std::vector<int> rooted_labels_from_forest(
         offset += size;
     }
 
-    std::vector<std::vector<int>> by_height(max_height + 1);
-    std::vector<int> block(n), block_size(n, 0);
-    for(int v = 0; v < n; ++v){
-        by_height[height[v]].push_back(v);
-        block[v] = height[v];
-        ++block_size[block[v]];
+    std::vector<int> by_height(n);
+    std::vector<int> height_offsets(static_cast<std::size_t>(max_height) + 2);
+    int end = 0;
+    for(int height = 0; height <= max_height; ++height){
+        end += block_size[height];
+        height_offsets[height] = end;
+    }
+    height_offsets.back() = n;
+    for(int v = n; v-- > 0;){
+        by_height[--height_offsets[block[v]]] = v;
     }
     int next_block = max_height + 1;
 
     std::vector<int> label(n, 0);
-    int next_label = 1;
+    int next_label = 0;
 
     std::vector<int> member_head(n, -1), member_next(n, -1);
     std::vector<int> touched_head(n, -1), touched_next(n, -1);
     std::vector<int> multiplicity(n, 0), count_next(n, -1);
-    std::vector<int> count_head(n + 1, -1);
+    std::vector<int> count_head(static_cast<std::size_t>(n) + 1, -1);
     std::vector<int> active_classes, touched_parents, active_blocks;
 
     for(int current_height = 0; current_height <= max_height; ++current_height){
         active_classes.clear();
-        for(int v: by_height[current_height]){
+        for(int i = height_offsets[current_height]; i < height_offsets[current_height + 1]; ++i){
+            const int v = by_height[i];
             const int b = block[v];
             if(member_head[b] == -1){
                 active_classes.push_back(b);
@@ -198,6 +161,7 @@ inline std::vector<int> rooted_labels_from_forest(
         }
 
         for(int child_class: active_classes){
+            ++next_label;
             touched_parents.clear();
             for(int v = member_head[child_class]; v != -1; v = member_next[v]){
                 label[v] = next_label;
@@ -210,8 +174,6 @@ inline std::vector<int> rooted_labels_from_forest(
                 }
                 ++multiplicity[p];
             }
-            ++next_label;
-
             active_blocks.clear();
             for(int p: touched_parents){
                 const int b = block[p];
@@ -290,7 +252,7 @@ inline std::pair<std::vector<int>, std::vector<int>> rooted_labels_pair(
     const RootedTreeInfo& b
 ){
     const std::vector<int> labels = rooted_labels_from_forest({&a, &b});
-    const int size_a = static_cast<int>(a.children.size());
+    const int size_a = static_cast<int>(a.parent.size());
     return {
         std::vector<int>(labels.begin(), labels.begin() + size_a),
         std::vector<int>(labels.begin() + size_a, labels.end())
@@ -300,13 +262,12 @@ inline std::pair<std::vector<int>, std::vector<int>> rooted_labels_pair(
 }
 
 inline std::vector<int> tree_centers(const std::vector<std::vector<int>>& graph){
-    tree_isomorphism_detail::validate_tree(
+    if(graph.empty()) return {};
+    tree_isomorphism_detail::traverse_tree(
         graph,
+        0,
         "library assertion fault: graph is not a tree (tree_centers)."
     );
-    if(graph.empty()){
-        return {};
-    }
     const int n = static_cast<int>(graph.size());
     if(n <= 2){
         std::vector<int> res(n);
@@ -328,20 +289,22 @@ inline std::vector<int> tree_centers(const std::vector<std::vector<int>>& graph)
     }
 
     int remain = n;
+    std::size_t first = 0;
     while(remain > 2){
-        remain -= static_cast<int>(leaves.size());
-        std::vector<int> next;
-        for(int v: leaves){
+        const std::size_t last = leaves.size();
+        remain -= static_cast<int>(last - first);
+        for(; first < last; ++first){
+            const int v = leaves[first];
             for(int to: graph[v]){
                 if(--degree[to] == 1){
-                    next.push_back(to);
+                    leaves.push_back(to);
                 }
             }
         }
-        leaves.swap(next);
     }
-    std::sort(leaves.begin(), leaves.end());
-    return leaves;
+    std::vector<int> centers(leaves.begin() + static_cast<std::ptrdiff_t>(first), leaves.end());
+    std::sort(centers.begin(), centers.end());
+    return centers;
 }
 
 inline std::vector<int> rooted_tree_isomorphism_labels(
