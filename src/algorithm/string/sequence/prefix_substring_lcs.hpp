@@ -70,7 +70,8 @@ inline std::vector<int> prefix_substring_lcs(
     std::iota(seaweed.begin(), seaweed.end(), 0);
     int row = 0;
     for(std::size_t begin = 0; begin < order.size();){
-        const int prefix = queries[order[begin]].prefix_length;
+        const auto& first_query = queries[order[begin]];
+        const int prefix = first_query.left == first_query.right ? 0 : first_query.prefix_length;
         if(prefix == 0){
             ++begin;
             continue;
