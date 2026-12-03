@@ -28,6 +28,14 @@ void visit_partial_ancestors(int size, int left, int right, Visit visit){
     }
 }
 
+template<class Visit>
+void visit_range_nodes(int left, int right, Visit visit){
+    for(; left < right; left >>= 1, right >>= 1){
+        if(left & 1) visit(left++);
+        if(right & 1) visit(--right);
+    }
+}
+
 template<bool Minimum, class Nodes, class Push>
 auto range_extreme(const Nodes& data, int size, int left, int right, Push push){
     using T = decltype(data[0].min_value);
@@ -40,11 +48,21 @@ auto range_extreme(const Nodes& data, int size, int left, int right, Push push){
         if constexpr(Minimum) result = std::min(result, data[k].min_value);
         else result = std::max(result, data[k].max_value);
     };
-    for(; left < right; left >>= 1, right >>= 1){
-        if(left & 1) include(left++);
-        if(right & 1) include(--right);
-    }
+    visit_range_nodes(left, right, include);
     return result;
+}
+
+template<class Nodes, class Push>
+auto range_sum(const Nodes& data, int size, int left, int right, Push push){
+    using T = decltype(data[0].sum);
+    using Accumulator = std::make_unsigned_t<T>;
+    left += size;
+    right += size;
+    visit_partial_ancestors<true>(size, left, right, push);
+    Accumulator result = 0;
+    // Keep partial sums well-defined even when the signed result only fits after cancellation.
+    visit_range_nodes(left, right, [&](int k){ result += static_cast<Accumulator>(data[k].sum); });
+    return static_cast<T>(result);
 }
 
 template<class Apply, class Push, class Pull>
@@ -52,10 +70,7 @@ void range_add(int size, int left, int right, Apply apply, Push push, Pull pull)
     left += size;
     right += size;
     visit_partial_ancestors<true>(size, left, right, push);
-    for(int l = left, r = right; l < r; l >>= 1, r >>= 1){
-        if(l & 1) apply(l++);
-        if(r & 1) apply(--r);
-    }
+    visit_range_nodes(left, right, apply);
     visit_partial_ancestors<false>(size, left, right, pull);
 }
 
@@ -526,7 +541,11 @@ public:
         if(l == r){
             return T{};
         }
-        return range_sum_impl(l, r, 1, 0, sz);
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            return segtree_beats_detail::range_sum(data, sz, l, r, [this](int k){ push(k); });
+        }else{
+            return range_sum_impl(l, r, 1, 0, sz);
+        }
     }
 
     T range_min(int l, int r){
@@ -1072,7 +1091,11 @@ public:
         if(l == r){
             return T{};
         }
-        return range_sum_impl(l, r, 1, 0, sz);
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            return segtree_beats_detail::range_sum(data, sz, l, r, [this](int k){ push(k); });
+        }else{
+            return range_sum_impl(l, r, 1, 0, sz);
+        }
     }
 
     T range_min(int l, int r){
