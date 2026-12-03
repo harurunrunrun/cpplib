@@ -92,8 +92,12 @@ private:
         mint sum;
 
         void subtract(const PrimePrefixPair& other){
-            count -= other.count;
-            sum -= other.sum;
+            const auto difference = [](mint a, mint b){
+                const int value = a.val() - b.val();
+                return mint::raw(value + ((value >> std::numeric_limits<int>::digits) & MOD));
+            };
+            count = difference(count, other.count);
+            sum = difference(sum, other.sum);
         }
     };
 
@@ -308,6 +312,16 @@ private:
             if constexpr(both) prefix.subtract(decrease);
             else prefix -= decrease;
         };
+        const auto subtract_range = [&](std::vector<Prefix>& table, std::size_t begin,
+                                        std::size_t end, const Prefix& decrease){
+            if constexpr(both){
+                for(; begin + 1 < end; begin += 2){
+                    subtract(table[begin], decrease);
+                    subtract(table[begin + 1], decrease);
+                }
+            }
+            for(; begin < end; ++begin) subtract(table[begin], decrease);
+        };
 
         std::vector<Prefix> high(high_length_);
         for(std::size_t index = 1; index < high_length_; ++index){
@@ -359,17 +373,20 @@ private:
                 const std::size_t source = odd_index(divided / index);
                 const std::uint64_t last = std::min(high_end, divided / (2 * source + 1));
                 const Prefix decrease = removed(low[source]);
-                for(; index <= last; ++index) subtract(high[index], decrease);
+                subtract_range(high, index, last + 1, decrease);
+                index = last + 1;
             }
 
+            if(square > square_root_) continue;
             const std::size_t square_index = odd_index(square);
-            std::size_t low_index = low.size() - 1;
-            while(low_index >= square_index){
-                const std::size_t source = odd_index((2 * low_index + 1) / prime);
-                const std::size_t first = std::max(square_index,
-                    odd_index((2 * source + 1) * prime));
+            std::size_t end = low.size();
+            std::size_t source = odd_index((2 * end - 1) / prime);
+            // Successive groups start prime positions earlier and end at the group for p².
+            for(auto first = odd_index((2 * source + 1) * prime);
+                first >= square_index; first -= prime, --source){
                 const Prefix decrease = removed(low[source]);
-                for(; low_index >= first; --low_index) subtract(low[low_index], decrease);
+                subtract_range(low, first, end, decrease);
+                end = first;
             }
         }
 
