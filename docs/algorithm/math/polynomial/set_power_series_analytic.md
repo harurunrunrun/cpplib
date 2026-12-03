@@ -27,6 +27,7 @@ std::vector<T> set_power_series_logarithm(const std::vector<T>& series);
 ```
 
 `series[0] == 1` である集合冪級数 $\mathtt{series}$ に対し、$\log(\mathtt{series})$ を返す。
+`T` が `Modint` の場合は、漸化式に現れる係数の積を、64 ビットに収まる項数ごとにまとめてから剰余を取る。
 
 - 時間計算量: $O(n^2 2^n)$
 - 空間計算量: $O(n 2^n)$
