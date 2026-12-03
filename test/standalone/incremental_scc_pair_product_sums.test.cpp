@@ -1,5 +1,6 @@
 // competitive-verifier: STANDALONE
 
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <random>
@@ -179,6 +180,26 @@ void test_boundaries(){
     assert(thrown);
 }
 
+void test_large_functional_graph(){
+    constexpr int n = 8192;
+    std::vector<std::pair<int, int>> edges{
+        {0, 1}, {1, 2}, {3, 4}, {4, 3}, {1, 1}, {2, 1}, {5, 3}, {6, 6}
+    };
+    for(int vertex = 6; vertex + 1 < n; ++vertex){
+        edges.emplace_back(vertex, vertex + 1);
+    }
+    const auto check_times = [&]{
+        const int never = static_cast<int>(edges.size()) + 1;
+        const int early_times[] = {never, 6, 4, 4, 5, 6, never, 8};
+        std::vector<int> expected(edges.size(), never);
+        std::copy_n(early_times, 8, expected.begin());
+        assert(incremental_scc(n, edges) == expected);
+    };
+    check_times();
+    edges.emplace_back(0, 1);
+    check_times();
+}
+
 int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
@@ -187,6 +208,7 @@ int main(){
     if(!(std::cin >> n >> m)){
         test_random();
         test_boundaries();
+        test_large_functional_graph();
         return 0;
     }
     std::vector<FastModint998244353> weights(static_cast<std::size_t>(n));
