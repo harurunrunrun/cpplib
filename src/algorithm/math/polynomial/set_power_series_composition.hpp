@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_MATH_POLYNOMIAL_SET_POWER_SERIES_COMPOSITION_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +32,23 @@ void add_rank_convolution(Modint<MOD>* target, const Modint<MOD>* left,
         constexpr std::uint64_t maximum = MOD - 1;
         constexpr std::uint64_t block =
             (std::numeric_limits<std::uint64_t>::max() - maximum) / (maximum * maximum);
+        if(left_rank < block){
+            // The right rank is bounded by the bit count of a subset index.
+            std::array<std::uint64_t, std::numeric_limits<std::size_t>::digits> sums;
+            for(std::size_t rank = 0; rank <= right_rank; ++rank){
+                sums[rank] = target[rank + 1].val();
+            }
+            for(std::size_t i = 0; i <= left_rank; ++i){
+                const auto coefficient = static_cast<std::uint64_t>(left[i].val());
+                for(std::size_t j = 0; i + j <= right_rank; ++j){
+                    sums[i + j] += coefficient * right[j].val();
+                }
+            }
+            for(std::size_t rank = 0; rank <= right_rank; ++rank){
+                target[rank + 1] = Modint<MOD>::raw(static_cast<int>(sums[rank] % MOD));
+            }
+            return;
+        }
         for(std::size_t rank = 0; rank <= right_rank; ++rank){
             std::uint64_t value = target[rank + 1].val();
             const auto length = std::min(rank, left_rank) + 1;

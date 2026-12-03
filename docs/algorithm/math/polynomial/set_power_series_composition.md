@@ -17,7 +17,8 @@ std::vector<T> compose_exponential_generating_function_set_power_series(
 ```
 
 `series[0] == 0` かつ `exponential_coefficients.size() == N + 1` のとき、$e_k$ を `exponential_coefficients[k]`、$s$ を `series` として、$\sum_{k=0}^{N} e_k s^k/k!$ を返す。
-次元を1つずつ追加し、各部分集合のランク付き係数を連続した領域で更新する。有効なランクに処理を絞り、`Modint` の積は64ビットに収まる範囲でまとめて剰余を取る。
+次元を1つずつ追加し、各部分集合のランク付き係数を連続した領域で更新する。有効なランクに処理を絞る。
+`Modint` では積和が 64 ビットに収まる場合、左の係数ごとに右の係数を連続して読み、ランクごとの和をまとめて剰余に戻す。
 
 ## 一変数多項式の合成
 
