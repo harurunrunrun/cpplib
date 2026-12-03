@@ -28,6 +28,7 @@ std::vector<Modint<MOD>> overlap_add(
     using Residue = montgomery_ntt_internal::Residue<MOD>;
     const std::size_t block_size = transform_size - shorter.size() + 1;
     std::vector<Residue> kernel(transform_size), block(transform_size);
+    const auto scale = montgomery_ntt_internal::inverse_transform_scale<MOD>(transform_size);
     for(std::size_t i = 0; i < shorter.size(); ++i) kernel[i] = Residue(shorter[i].val());
     montgomery_ntt_internal::forward_bit_reversed<MOD>(kernel);
     std::vector<Modint<MOD>> result(longer.size() + shorter.size() - 1);
@@ -44,9 +45,9 @@ std::vector<Modint<MOD>> overlap_add(
         std::fill(block.begin() + length, block.end(), Residue{});
         montgomery_ntt_internal::forward_bit_reversed<MOD>(block);
         for(std::size_t i = 0; i < transform_size; ++i) block[i] *= kernel[i];
-        montgomery_ntt_internal::inverse_bit_reversed<MOD>(block);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD, false>(block);
         for(std::size_t i = 0; i < product_size; ++i){
-            result[offset + i] += Modint<MOD>::raw(block[i].value());
+            result[offset + i] += Modint<MOD>::raw(block[i].scaled_value(scale));
         }
     }
     return result;
@@ -116,10 +117,11 @@ std::vector<Modint<MOD>> strided_convolution(
     }else{
         combine.template operator()<false>(prepare(b));
     }
-    for(auto& group: left) montgomery_ntt_internal::inverse_bit_reversed<MOD>(group);
+    for(auto& group: left) montgomery_ntt_internal::inverse_bit_reversed<MOD, false>(group);
+    const auto scale = montgomery_ntt_internal::inverse_transform_scale<MOD>(transform_size);
     std::vector<Modint<MOD>> result(a.size() + b.size() - 1);
     for(std::size_t i = 0; i < result.size(); ++i){
-        result[i] = Modint<MOD>::raw(left[i % Stride][i / Stride].value());
+        result[i] = Modint<MOD>::raw(left[i % Stride][i / Stride].scaled_value(scale));
     }
     return result;
 }
@@ -179,6 +181,7 @@ std::vector<Modint<MOD>> large_convolution_ntt(
     const auto& right_blocks = square ? left : right;
     std::vector<Modint<MOD>> result(result_size);
     std::vector<residue> diagonal(maximum_transform_size);
+    const auto scale = montgomery_ntt_internal::inverse_transform_scale<MOD>(maximum_transform_size);
     for(std::size_t sum=0;sum<left_count+right_count-1;++sum){
         const std::size_t first=sum>=right_count?sum-right_count+1:0;
         const std::size_t last = square ? sum / 2 + 1 : std::min(sum+1,left_count);
@@ -198,10 +201,10 @@ std::vector<Modint<MOD>> large_convolution_ntt(
                 diagonal[j] += double_pair ? value + value : value;
             }
         }
-        montgomery_ntt_internal::inverse_bit_reversed<MOD>(diagonal);
+        montgomery_ntt_internal::inverse_bit_reversed<MOD, false>(diagonal);
         const std::size_t offset=sum*block_size;
         for(std::size_t j=0;j<std::min(maximum_transform_size,result.size()-offset);++j)
-            result[offset+j]+=Modint<MOD>::raw(diagonal[j].value());
+            result[offset+j]+=Modint<MOD>::raw(diagonal[j].scaled_value(scale));
     }
     return result;
 }

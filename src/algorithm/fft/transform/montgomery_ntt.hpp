@@ -95,18 +95,24 @@ void forward_bit_reversed(std::vector<Residue<MOD>>& values){
     }
 }
 
-template<int MOD>
+template<int MOD, bool Normalize = true>
 void inverse_bit_reversed(std::vector<Residue<MOD>>& values){
     validate_transform_size<MOD>(values.size());
-    convolution_internal::radix_four_from_bit_reversed<MOD>(values, true);
+    convolution_internal::radix_four_from_bit_reversed<MOD, Normalize>(values, true);
 }
 
 template<int MOD>
+std::uint32_t inverse_transform_scale(std::size_t size){
+    static const Residue<MOD> inverse_two = Residue<MOD>(2).inv();
+    return inverse_two.pow(std::countr_zero(size)).value();
+}
+
+template<int MOD, bool Normalize = true>
 void convolve(std::vector<Residue<MOD>>& left, std::vector<Residue<MOD>>& right){
     forward_bit_reversed<MOD>(left);
     if(&left != &right) forward_bit_reversed<MOD>(right);
     for(std::size_t i = 0; i < left.size(); ++i) left[i] *= right[i];
-    inverse_bit_reversed<MOD>(left);
+    inverse_bit_reversed<MOD, Normalize>(left);
 }
 
 } // namespace montgomery_ntt_internal
@@ -126,14 +132,15 @@ std::vector<Modint<MOD>> fast_convolution_ntt(
     std::vector<residue> left(size);
     for(std::size_t i=0;i<a.size();++i) left[i]=residue(a[i].val());
     if(&a == &b){
-        montgomery_ntt_internal::convolve<MOD>(left, left);
+        montgomery_ntt_internal::convolve<MOD, false>(left, left);
     }else{
         std::vector<residue> right(size);
         for(std::size_t i=0;i<b.size();++i) right[i]=residue(b[i].val());
-        montgomery_ntt_internal::convolve<MOD>(left, right);
+        montgomery_ntt_internal::convolve<MOD, false>(left, right);
     }
     std::vector<Modint<MOD>> result(length);
-    for(std::size_t i=0;i<length;++i) result[i]=Modint<MOD>::raw(left[i].value());
+    const auto scale = montgomery_ntt_internal::inverse_transform_scale<MOD>(size);
+    for(std::size_t i = 0; i < length; ++i) result[i] = Modint<MOD>::raw(left[i].scaled_value(scale));
     return result;
 }
 

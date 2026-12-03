@@ -38,6 +38,11 @@ public:
         const auto value=reduce(value_);
         return value>=MOD?value-MOD:value;
     }
+    // The scale is a canonical residue. One reduction scales and decodes.
+    std::uint32_t scaled_value(std::uint32_t scale) const{
+        const auto value = reduce(static_cast<std::uint64_t>(value_) * scale);
+        return value >= MOD ? value - MOD : value;
+    }
     Residue& operator+=(Residue other){
         value_+=other.value_;
         if(value_>=2U*MOD) value_-=2U*MOD;
@@ -186,7 +191,7 @@ const auto& transform_roots(){
     return table;
 }
 
-template<int MOD, class Ring>
+template<int MOD, bool Normalize = true, class Ring>
 void radix_four_from_bit_reversed(std::vector<Ring>& values, bool inverse){
     const std::size_t size = values.size();
     if(size <= 1) return;
@@ -256,7 +261,7 @@ void radix_four_from_bit_reversed(std::vector<Ring>& values, bool inverse){
             }
         }
     }
-    if(inverse){
+    if(Normalize && inverse){
         static const Ring inverse_two = Ring(2).inv();
         const Ring scale = inverse_two.pow(levels);
         for(auto& value: values) value *= scale;
