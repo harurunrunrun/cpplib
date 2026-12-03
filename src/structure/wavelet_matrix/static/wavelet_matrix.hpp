@@ -60,8 +60,8 @@ private:
         int result = 0;
         for(int bit = bit_count - 1; bit >= 0 && l != r; --bit){
             const auto& dictionary = *state->matrix[bit];
-            const int left_l = dictionary.rank(false, l);
-            const int left_r = dictionary.rank(false, r);
+            const int left_l = dictionary.rank_unchecked(false, l);
+            const int left_r = dictionary.rank_unchecked(false, r);
             if((upper >> bit) & 1){
                 result += left_r - left_l;
                 l = state->middle[bit] + (l - left_l);
@@ -80,8 +80,8 @@ private:
             const bool value = (key >> bit) & 1;
             const int offset = value ? state->middle[bit] : 0;
             const auto& dictionary = *state->matrix[bit];
-            l = offset + dictionary.rank(value, l);
-            r = offset + dictionary.rank(value, r);
+            l = offset + dictionary.rank_unchecked(value, l);
+            r = offset + dictionary.rank_unchecked(value, r);
         }
         return {l, r};
     }

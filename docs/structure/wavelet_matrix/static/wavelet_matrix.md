@@ -48,6 +48,7 @@ int select(T value, int k) const
 ```
 
 `rank` は区間 $[0, r)$ または $[l, r)$ にある `value` の個数を返す。`select` は `value` が `k` 回目（0-indexed）に現れる位置を返し、存在しない場合は `size()` を返す。
+頻度計算では、問い合わせの最初に区間を検査し、各層では辞書内の位置を直接使う。
 
 ## k 番目の値
 

@@ -74,6 +74,15 @@ private:
         }
     }
 
+    int rank_unchecked(bool value, int r) const{
+        const int word = r >> 6;
+        int ones = prefix[word];
+        if((r & 63) != 0){
+            ones += count_ones(bit[word] & ((std::uint64_t{1} << (r & 63)) - 1));
+        }
+        return value ? ones : r - ones;
+    }
+
 public:
     explicit FullyIndexableDictionary(int n = 0){
         if(n < 0 || (MAX_SIZE >= 0 && MAX_SIZE < n))[[unlikely]]{
@@ -117,12 +126,7 @@ public:
 
     int rank(bool value, int r) const{
         check_position(r, "library assertion fault: range violation (rank).");
-        int word = r >> 6;
-        int ones = prefix[word];
-        if((r & 63) != 0){
-            ones += count_ones(bit[word] & ((std::uint64_t{1} << (r & 63)) - 1));
-        }
-        return value ? ones : r - ones;
+        return rank_unchecked(value, r);
     }
 
     int rank(bool value, int l, int r) const{
