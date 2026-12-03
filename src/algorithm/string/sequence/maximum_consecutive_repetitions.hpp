@@ -91,7 +91,7 @@ public:
                 suffixes[static_cast<std::size_t>(index)]
             )] = index;
         }
-        minimum_.build(lcp_array(text, suffixes));
+        minimum_.build(suffix_array_internal::lcp_array_from_ranks(text, suffixes, rank_));
     }
 
     const std::vector<int>& ranks() const{

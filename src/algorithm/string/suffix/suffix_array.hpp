@@ -511,21 +511,13 @@ std::vector<int> suffix_array(const std::vector<T>& s){
     return suffix_array_internal::build_general(std::move(rank), upper + 1);
 }
 
+namespace suffix_array_internal{
+
+// The suffix order and its inverse are already available to the caller.
 template<class Sequence>
-std::vector<int> lcp_array(const Sequence& s, const std::vector<int>& sa){
-    const int n = (int)s.size();
-    if((int)sa.size() != n)[[unlikely]]{
-        throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
-    }
-
-    std::vector<int> rank(n, -1);
-    for(int i = 0; i < n; i++){
-        if(sa[i] < 0 || n <= sa[i] || rank[sa[i]] != -1)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
-        }
-        rank[sa[i]] = i;
-    }
-
+std::vector<int> lcp_array_from_ranks(const Sequence& s, const std::vector<int>& sa,
+                                      const std::vector<int>& rank){
+    const int n = static_cast<int>(s.size());
     std::vector<int> lcp(std::max(0, n - 1));
     int h = 0;
     for(int i = 0; i < n; i++){
@@ -544,6 +536,25 @@ std::vector<int> lcp_array(const Sequence& s, const std::vector<int>& sa){
         }
     }
     return lcp;
+}
+
+} // namespace suffix_array_internal
+
+template<class Sequence>
+std::vector<int> lcp_array(const Sequence& s, const std::vector<int>& sa){
+    const int n = (int)s.size();
+    if((int)sa.size() != n)[[unlikely]]{
+        throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
+    }
+
+    std::vector<int> rank(n, -1);
+    for(int i = 0; i < n; i++){
+        if(sa[i] < 0 || n <= sa[i] || rank[sa[i]] != -1)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
+        }
+        rank[sa[i]] = i;
+    }
+    return suffix_array_internal::lcp_array_from_ranks(s, sa, rank);
 }
 
 template<class Sequence>
