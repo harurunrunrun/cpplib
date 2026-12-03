@@ -18,6 +18,7 @@ LinkCutTree<Monoid, MAX_SIZE>
 
 `Monoid` は `S op(S, S)` と `S e()` を持つ。非可換モノイドにも対応する。
 整数型、`Modint`、`FastModint` の `AddMonoid` では、パスの集約値を片方向分だけ持つ。
+最初の非単位元が設定されるまでは、構造の更新時に和の再計算を省く。
 
 ## コンストラクタ
 

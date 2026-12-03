@@ -56,6 +56,12 @@ private:
     using MonoidType = std::remove_cvref_t<decltype(Monoid)>;
     static constexpr bool stores_reverse = link_cut_tree_internal::stores_reverse_aggregate<MonoidType>;
     static constexpr bool stores_path_size = link_cut_tree_internal::stores_path_size<MonoidType>;
+    static constexpr bool skip_identity_aggregates = []{
+        if constexpr(std::is_integral_v<S> || common_monoid_internal::is_static_modint<S>){
+            return std::is_same_v<MonoidType, AddMonoid<S>>;
+        }
+        return false;
+    }();
     struct EmptyStorage{};
     using IndexStorage = cpplib_detail::StaticOrVector<int,
         (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))>;
@@ -84,6 +90,7 @@ private:
     };
 
     int _n = 0;
+    bool has_nonidentity_value = false;
     std::unique_ptr<State> state;
     std::vector<int> ancestors;
 
@@ -103,9 +110,15 @@ private:
         int p = state->parent[v];
         return p == -1 || (state->left[p] != v && state->right[p] != v);
     }
+    void track_value(const S& value){
+        if constexpr(skip_identity_aggregates) has_nonidentity_value |= value != Monoid.e();
+    }
     void pull(int v){
         if constexpr(stores_path_size){
             state->size[v] = size_or_zero(state->left[v]) + 1 + size_or_zero(state->right[v]);
+        }
+        if constexpr(skip_identity_aggregates){
+            if(!has_nonidentity_value) return;
         }
         state->aggregate[v] = Monoid.op(
             aggregate_or_e(state->left[v]),
@@ -227,11 +240,13 @@ private:
         check_vertex(v, "library assertion fault: range violation (get).");
         access(v);
         state->value[v] = S(state->value[v]) + delta;
+        track_value(state->value[v]);
         pull(v);
     }
     void link_through_isolated_vertex(int first, int middle, int second, const S& value){
         make_root_unchecked(first);
         state->value[middle] = state->aggregate[middle] = value;
+        track_value(value);
         if constexpr(stores_reverse) state->rev_aggregate[middle] = value;
         state->parent[first] = middle;
         state->parent[middle] = second;
@@ -246,6 +261,7 @@ private:
         state->parent[middle] = second;
         if constexpr(stores_path_size) state->size[middle] = 1;
         state->value[middle] = state->aggregate[middle] = value;
+        track_value(value);
         if constexpr(stores_reverse) state->rev_aggregate[middle] = value;
         return true;
     }
@@ -289,6 +305,7 @@ public:
             state->value[k] = values[static_cast<std::size_t>(k)];
             state->aggregate[k] = state->value[k];
             if constexpr(stores_reverse) state->rev_aggregate[k] = state->value[k];
+            track_value(state->value[k]);
         }
     }
 
@@ -313,6 +330,7 @@ public:
         if constexpr(stores_path_size) state->size[vertex] = 1;
         state->reversed[vertex] = false;
         state->value[vertex] = state->aggregate[vertex] = initial;
+        track_value(initial);
         if constexpr(stores_reverse) state->rev_aggregate[vertex] = initial;
         _n = next_size;
         return vertex;
@@ -358,6 +376,7 @@ public:
         check_vertex(v, "library assertion fault: range violation (set).");
         access(v);
         state->value[v] = x;
+        track_value(x);
         pull(v);
     }
     S get(int v){
