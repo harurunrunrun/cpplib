@@ -65,6 +65,23 @@ def main():
                 operations.append(random_query(rng))
         cases.append((initial, operations))
 
+    low, high = -(1 << 63), (1 << 63) - 1
+    stride = 1 << 47
+    sparse_y = []
+    for i in range(18000):
+        offset = (i + 1) * stride
+        y = low + offset if i % 2 == 0 else high - offset
+        sparse_y.append((i % 103 - 51, y, i % 29 - 14))
+    cases.append((sparse_y, [
+        (1, -28, low, 30, high),
+        (1, -51, low + stride, -50, low + stride + 1),
+        (1, -28, -8000, 30, 8000),
+        (0, 0, 0, 9),
+        (1, -28, -8000, 30, 8000),
+        (1, -16, -1, 21, high),
+        (1, -20, low + 8 * stride, 13, -1),
+    ]))
+
     for index, (initial, operations) in enumerate(cases):
         write_case(out_dir, index, initial, operations)
 
