@@ -3,7 +3,7 @@ title: Bipartite Graph Test (二部グラフ判定) [BUGLIFE]
 documentation_of: ../../../../../src/algorithm/graph/constraints/coloring/is_bipartite.hpp
 ---
 
-無向グラフを矛盾なく 2 色で彩色できるかを、BFS で判定する。
+無向グラフを矛盾なく 2 色で彩色できるかを、BFS で判定する。辺は頂点ごとの範囲を持つ連続領域に格納する。
 
 ## is_bipartite
 
