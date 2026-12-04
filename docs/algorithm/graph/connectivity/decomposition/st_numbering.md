@@ -3,7 +3,7 @@ title: st-numbering (st番号付け) [st_numbering]
 documentation_of: ../../../../../src/algorithm/graph/connectivity/decomposition/st_numbering.hpp
 ---
 
-無向多重グラフの頂点を、指定した 2 頂点を両端とする双極向き付け（bipolar orientation）になる順に並べる。DFS の Lowlink から Even--Tarjan の挿入順を構成する。再帰を使わないため、深いグラフにも使える。
+無向多重グラフの頂点を、指定した 2 頂点を両端とする双極向き付け（bipolar orientation）になる順に並べる。DFS の Lowlink から Even--Tarjan の挿入順を構成する。再帰を使わず、隣接辺は頂点ごとの範囲を持つ連続領域に格納する。
 
 ## 結果
 
