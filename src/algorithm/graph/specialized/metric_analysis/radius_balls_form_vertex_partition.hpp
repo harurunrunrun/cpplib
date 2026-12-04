@@ -1,8 +1,10 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_METRIC_ANALYSIS_RADIUS_BALLS_FORM_VERTEX_PARTITION_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_METRIC_ANALYSIS_RADIUS_BALLS_FORM_VERTEX_PARTITION_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <numeric>
 #include <queue>
 #include <stdexcept>
 #include <utility>
@@ -31,19 +33,25 @@ inline bool radius_balls_form_vertex_partition(
         );
     }
 
-    std::vector<std::vector<int>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
-    for(const auto [left, right]: undirected_edges){
+    std::vector<std::size_t> offset(static_cast<std::size_t>(vertex_count) + 1);
+    for(const auto& [left, right]: undirected_edges){
         if(left < 0 || vertex_count <= left ||
            right < 0 || vertex_count <= right)[[unlikely]]{
             throw std::out_of_range(
                 "radius_balls_form_vertex_partition edge is out of range"
             );
         }
-        graph[static_cast<std::size_t>(left)].push_back(right);
-        graph[static_cast<std::size_t>(right)].push_back(left);
+        ++offset[static_cast<std::size_t>(left) + 1];
+        ++offset[static_cast<std::size_t>(right) + 1];
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> graph(offset.back());
+    for(const auto& [left, right]: undirected_edges){
+        graph[offset[static_cast<std::size_t>(left)]++] = right;
+        graph[offset[static_cast<std::size_t>(right)]++] = left;
+    }
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
 
     struct SearchState{
         int vertex;
@@ -75,7 +83,9 @@ inline bool radius_balls_form_vertex_partition(
         const auto [vertex, remaining_radius, ball_id] = queue.front();
         queue.pop();
         if(remaining_radius == 0) continue;
-        for(const int next: graph[static_cast<std::size_t>(vertex)]){
+        for(std::size_t edge = offset[static_cast<std::size_t>(vertex)];
+            edge < offset[static_cast<std::size_t>(vertex) + 1]; ++edge){
+            const int next = graph[edge];
             int& next_owner = owner[static_cast<std::size_t>(next)];
             if(next_owner == ball_id) continue;
             if(next_owner != -1) return false;
