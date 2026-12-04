@@ -1,8 +1,9 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_CONSTRAINTS_LOGICAL_HORN_SAT_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONSTRAINTS_LOGICAL_HORN_SAT_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
-#include <deque>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -29,8 +30,8 @@ inline HornSatResult horn_sat(
         );
     }
 
-    std::vector<std::vector<std::size_t>> containing(
-        static_cast<std::size_t>(variable_count)
+    std::vector<std::size_t> offset(
+        static_cast<std::size_t>(variable_count) + 1
     );
     std::vector<std::size_t> remaining(clauses.size());
     for(std::size_t clause_index = 0;
@@ -51,12 +52,24 @@ inline HornSatResult horn_sat(
                     "library assertion fault: range violation (horn_sat)."
                 );
             }
-            containing[static_cast<std::size_t>(variable)].push_back(clause_index);
+            ++offset[static_cast<std::size_t>(variable) + 1];
         }
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<std::size_t> containing(offset.back());
+    for(std::size_t clause_index = 0;
+        clause_index < clauses.size(); ++clause_index){
+        for(int variable: clauses[clause_index].negative_variables){
+            containing[offset[static_cast<std::size_t>(variable)]++] =
+                clause_index;
+        }
+    }
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
 
     std::vector<char> model(static_cast<std::size_t>(variable_count), 0);
-    std::deque<int> queue;
+    std::vector<int> queue;
+    queue.reserve(static_cast<std::size_t>(variable_count));
     const auto force = [&](int variable) -> void {
         char& value = model[static_cast<std::size_t>(variable)];
         if(value == 0){
@@ -75,12 +88,12 @@ inline HornSatResult horn_sat(
         force(positive);
     }
 
-    while(!queue.empty()){
-        const int variable = queue.front();
-        queue.pop_front();
-        for(std::size_t clause_index:
-            containing[static_cast<std::size_t>(variable)]
-        ){
+    for(std::size_t head = 0; head < queue.size(); ++head){
+        const int variable = queue[head];
+        for(std::size_t occurrence = offset[static_cast<std::size_t>(variable)];
+            occurrence < offset[static_cast<std::size_t>(variable) + 1];
+            ++occurrence){
+            const std::size_t clause_index = containing[occurrence];
             std::size_t& count = remaining[clause_index];
             --count;
             if(count != 0) continue;

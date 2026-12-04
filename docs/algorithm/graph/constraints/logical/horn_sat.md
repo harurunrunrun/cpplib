@@ -3,7 +3,7 @@ title: Horn SAT (Horn充足可能性)
 documentation_of: ../../../../../src/algorithm/graph/constraints/logical/horn_sat.hpp
 ---
 
-各節に正リテラルが高々 1 個しか現れない Horn CNF の充足可能性を判定し、充足可能なら成分ごとに最小のモデルを返す。
+各節に正リテラルが高々 1 個しか現れない Horn CNF の充足可能性を判定し、充足可能なら成分ごとに最小のモデルを返す。変数ごとの節番号と伝播キューを連続領域に格納する。
 
 ## 節の表現
 
