@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_TRAVERSAL_DEGENERACY_ORDERING_HPP_INCLUDED
 
 #include <algorithm>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -21,10 +22,8 @@ inline DegeneracyOrderingResult degeneracy_ordering(
             "(degeneracy_ordering)."
         );
     }
-    std::vector<std::vector<int>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
-    for(const auto [from, to]: edges){
+    std::vector<std::size_t> offset(static_cast<std::size_t>(vertex_count) + 1);
+    for(const auto& [from, to]: edges){
         if(from < 0 || from >= vertex_count
             || to < 0 || to >= vertex_count)[[unlikely]]{
             throw std::runtime_error(
@@ -33,15 +32,25 @@ inline DegeneracyOrderingResult degeneracy_ordering(
             );
         }
         if(from == to) continue;
-        graph[static_cast<std::size_t>(from)].push_back(to);
-        graph[static_cast<std::size_t>(to)].push_back(from);
+        ++offset[static_cast<std::size_t>(from) + 1];
+        ++offset[static_cast<std::size_t>(to) + 1];
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> graph(offset.back());
+    for(const auto& [from, to]: edges){
+        if(from == to) continue;
+        graph[offset[static_cast<std::size_t>(from)]++] = to;
+        graph[offset[static_cast<std::size_t>(to)]++] = from;
+    }
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
 
     std::vector<int> degree(static_cast<std::size_t>(vertex_count));
     int maximum_degree = 0;
     for(int vertex = 0; vertex < vertex_count; ++vertex){
         degree[static_cast<std::size_t>(vertex)] = static_cast<int>(
-            graph[static_cast<std::size_t>(vertex)].size()
+            offset[static_cast<std::size_t>(vertex) + 1] -
+            offset[static_cast<std::size_t>(vertex)]
         );
         maximum_degree = std::max(
             maximum_degree, degree[static_cast<std::size_t>(vertex)]
@@ -93,7 +102,9 @@ inline DegeneracyOrderingResult degeneracy_ordering(
         removed[static_cast<std::size_t>(vertex)] = 1;
         result.order.push_back(vertex);
         result.degeneracy = std::max(result.degeneracy, minimum_degree);
-        for(int to: graph[static_cast<std::size_t>(vertex)]){
+        for(std::size_t edge = offset[static_cast<std::size_t>(vertex)];
+            edge < offset[static_cast<std::size_t>(vertex) + 1]; ++edge){
+            const int to = graph[edge];
             if(removed[static_cast<std::size_t>(to)] != 0) continue;
             const int old_degree = degree[static_cast<std::size_t>(to)];
             unlink(to, old_degree);
