@@ -19,20 +19,47 @@ public:
             throw std::invalid_argument("FractionalCascading: catalog is not sorted");
         merged_.resize(catalogs_.size());
         for(int layer = static_cast<int>(catalogs_.size()) - 1; layer >= 0; --layer){
-            std::vector<T> values = catalogs_[layer];
-            if(layer + 1 < static_cast<int>(catalogs_.size()))
-                for(std::size_t i = 1; i < merged_[layer + 1].size(); i += 2) values.push_back(merged_[layer + 1][i].value);
-            std::sort(values.begin(), values.end());
+            const auto& catalog = catalogs_[layer];
+            const std::vector<Entry>* next =
+                layer + 1 < static_cast<int>(catalogs_.size())
+                    ? &merged_[layer + 1] : nullptr;
+            std::vector<T> values;
+            values.reserve(
+                catalog.size() + (next == nullptr ? 0 : next->size() / 2)
+            );
+            std::size_t current = 0;
+            std::size_t sampled = 1;
+            while(current < catalog.size() ||
+                  (next != nullptr && sampled < next->size())){
+                if(next == nullptr || sampled >= next->size() ||
+                   (current < catalog.size() &&
+                    !((*next)[sampled].value < catalog[current]))){
+                    values.push_back(catalog[current++]);
+                }else{
+                    values.push_back((*next)[sampled].value);
+                    sampled += 2;
+                }
+            }
             values.erase(std::unique(values.begin(), values.end()), values.end());
             auto& output = merged_[layer];
             output.reserve(values.size());
+            std::size_t current_position = 0;
+            std::size_t next_position = 0;
             for(const T& value: values){
-                output.push_back({value,
-                    static_cast<int>(std::lower_bound(catalogs_[layer].begin(), catalogs_[layer].end(), value)
-                                     - catalogs_[layer].begin()),
-                    layer + 1 == static_cast<int>(catalogs_.size()) ? 0 :
-                    static_cast<int>(std::lower_bound(merged_[layer + 1].begin(), merged_[layer + 1].end(), value,
-                        [](const Entry& entry, const T& target){ return entry.value < target; }) - merged_[layer + 1].begin())});
+                while(current_position < catalog.size() &&
+                      catalog[current_position] < value){
+                    ++current_position;
+                }
+                while(next != nullptr && next_position < next->size() &&
+                      (*next)[next_position].value < value){
+                    ++next_position;
+                }
+                output.push_back({
+                    value,
+                    static_cast<int>(current_position),
+                    layer + 1 == static_cast<int>(catalogs_.size())
+                        ? 0 : static_cast<int>(next_position)
+                });
             }
         }
     }
