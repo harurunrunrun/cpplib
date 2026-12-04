@@ -2,9 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_MATCHING_GENERAL_STABLE_ROOMMATES_HPP_INCLUDED
 
 #include <cstddef>
-#include <list>
 #include <optional>
-#include <queue>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -15,10 +13,14 @@ inline std::optional<std::vector<int>> stable_roommates(
     const int count = static_cast<int>(preferences.size());
     if((count & 1) != 0) return std::nullopt;
     if(count == 0) return std::vector<int>{};
-    std::vector<std::vector<int>> rank(
-        static_cast<std::size_t>(count),
-        std::vector<int>(static_cast<std::size_t>(count), -1)
-    );
+    const std::size_t matrix_size =
+        static_cast<std::size_t>(count) * static_cast<std::size_t>(count);
+    const auto index = [count](int person, int other){
+        return static_cast<std::size_t>(person)
+            * static_cast<std::size_t>(count)
+            + static_cast<std::size_t>(other);
+    };
+    std::vector<int> rank(matrix_size, -1);
     for(int person = 0; person < count; ++person){
         const auto& row = preferences[static_cast<std::size_t>(person)];
         if(static_cast<int>(row.size()) != count - 1)[[unlikely]]{
@@ -30,82 +32,75 @@ inline std::optional<std::vector<int>> stable_roommates(
         for(int position = 0; position < count - 1; ++position){
             const int other = row[static_cast<std::size_t>(position)];
             if(other < 0 || count <= other || other == person
-                || rank[static_cast<std::size_t>(person)]
-                    [static_cast<std::size_t>(other)] != -1)[[unlikely]]{
+                || rank[index(person, other)] != -1)[[unlikely]]{
                 throw std::runtime_error(
                     "library assertion fault: invalid preference list "
                     "(stable_roommates)."
                 );
             }
-            rank[static_cast<std::size_t>(person)]
-                [static_cast<std::size_t>(other)] = position;
+            rank[index(person, other)] = position;
         }
     }
 
-    using Iterator = std::list<int>::iterator;
-    std::vector<std::list<int>> lists(static_cast<std::size_t>(count));
-    std::vector<std::vector<Iterator>> iterator(
-        static_cast<std::size_t>(count),
-        std::vector<Iterator>(static_cast<std::size_t>(count))
-    );
-    std::vector<std::vector<unsigned char>> active(
-        static_cast<std::size_t>(count),
-        std::vector<unsigned char>(static_cast<std::size_t>(count), 0)
+    constexpr int inactive = -2;
+    std::vector<int> previous(matrix_size, inactive);
+    std::vector<int> next(matrix_size, inactive);
+    std::vector<int> head(static_cast<std::size_t>(count));
+    std::vector<int> tail(static_cast<std::size_t>(count));
+    std::vector<int> list_size(
+        static_cast<std::size_t>(count), count - 1
     );
     for(int person = 0; person < count; ++person){
-        auto& list = lists[static_cast<std::size_t>(person)];
-        for(int other: preferences[static_cast<std::size_t>(person)]){
-            list.push_back(other);
-            auto position = list.end();
-            --position;
-            iterator[static_cast<std::size_t>(person)]
-                [static_cast<std::size_t>(other)] = position;
-            active[static_cast<std::size_t>(person)]
-                [static_cast<std::size_t>(other)] = 1;
+        const auto& row = preferences[static_cast<std::size_t>(person)];
+        head[static_cast<std::size_t>(person)] = row.front();
+        tail[static_cast<std::size_t>(person)] = row.back();
+        for(int position = 0; position < count - 1; ++position){
+            const int other = row[static_cast<std::size_t>(position)];
+            previous[index(person, other)] = position == 0
+                ? -1 : row[static_cast<std::size_t>(position - 1)];
+            next[index(person, other)] = position + 1 == count - 1
+                ? -1 : row[static_cast<std::size_t>(position + 1)];
         }
     }
     auto erase_pair = [&](int first, int second){
-        if(active[static_cast<std::size_t>(first)]
-            [static_cast<std::size_t>(second)] == 0) return;
-        lists[static_cast<std::size_t>(first)].erase(
-            iterator[static_cast<std::size_t>(first)]
-                [static_cast<std::size_t>(second)]
-        );
-        lists[static_cast<std::size_t>(second)].erase(
-            iterator[static_cast<std::size_t>(second)]
-                [static_cast<std::size_t>(first)]
-        );
-        active[static_cast<std::size_t>(first)]
-            [static_cast<std::size_t>(second)] = 0;
-        active[static_cast<std::size_t>(second)]
-            [static_cast<std::size_t>(first)] = 0;
+        if(next[index(first, second)] == inactive) return;
+        const auto erase_one = [&](int person, int other){
+            const std::size_t entry = index(person, other);
+            const int before = previous[entry];
+            const int after = next[entry];
+            if(before == -1) head[static_cast<std::size_t>(person)] = after;
+            else next[index(person, before)] = after;
+            if(after == -1) tail[static_cast<std::size_t>(person)] = before;
+            else previous[index(person, after)] = before;
+            next[entry] = inactive;
+            --list_size[static_cast<std::size_t>(person)];
+        };
+        erase_one(first, second);
+        erase_one(second, first);
     };
 
     std::vector<int> holder(static_cast<std::size_t>(count), -1);
-    std::queue<int> free;
-    for(int person = 0; person < count; ++person) free.push(person);
-    while(!free.empty()){
-        const int proposer = free.front();
-        free.pop();
+    std::vector<int> free;
+    free.reserve(static_cast<std::size_t>(count));
+    for(int person = 0; person < count; ++person) free.push_back(person);
+    for(std::size_t free_head = 0; free_head < free.size(); ++free_head){
+        const int proposer = free[free_head];
         while(true){
-            if(lists[static_cast<std::size_t>(proposer)].empty()){
+            if(list_size[static_cast<std::size_t>(proposer)] == 0){
                 return std::nullopt;
             }
-            const int recipient =
-                lists[static_cast<std::size_t>(proposer)].front();
+            const int recipient = head[static_cast<std::size_t>(proposer)];
             const int previous =
                 holder[static_cast<std::size_t>(recipient)];
             if(previous == -1){
                 holder[static_cast<std::size_t>(recipient)] = proposer;
                 break;
             }
-            if(rank[static_cast<std::size_t>(recipient)]
-                    [static_cast<std::size_t>(proposer)]
-                < rank[static_cast<std::size_t>(recipient)]
-                    [static_cast<std::size_t>(previous)]){
+            if(rank[index(recipient, proposer)]
+                < rank[index(recipient, previous)]){
                 erase_pair(previous, recipient);
                 holder[static_cast<std::size_t>(recipient)] = proposer;
-                free.push(previous);
+                free.push_back(previous);
                 break;
             }
             erase_pair(proposer, recipient);
@@ -113,23 +108,21 @@ inline std::optional<std::vector<int>> stable_roommates(
     }
     for(int recipient = 0; recipient < count; ++recipient){
         const int proposal = holder[static_cast<std::size_t>(recipient)];
-        auto position = iterator[static_cast<std::size_t>(recipient)]
-            [static_cast<std::size_t>(proposal)];
-        ++position;
-        while(position != lists[static_cast<std::size_t>(recipient)].end()){
-            const int rejected = *position;
-            ++position;
+        int rejected = next[index(recipient, proposal)];
+        while(rejected != -1){
+            const int following = next[index(recipient, rejected)];
             erase_pair(recipient, rejected);
+            rejected = following;
         }
     }
 
     while(true){
         int start_person = -1;
         for(int person = 0; person < count; ++person){
-            if(lists[static_cast<std::size_t>(person)].empty()){
+            if(list_size[static_cast<std::size_t>(person)] == 0){
                 return std::nullopt;
             }
-            if(lists[static_cast<std::size_t>(person)].size() > 1){
+            if(list_size[static_cast<std::size_t>(person)] > 1){
                 start_person = person;
                 break;
             }
@@ -143,33 +136,34 @@ inline std::optional<std::vector<int>> stable_roommates(
             position[static_cast<std::size_t>(person)] =
                 static_cast<int>(people.size());
             people.push_back(person);
-            const auto& list = lists[static_cast<std::size_t>(person)];
-            if(list.size() < 2) return std::nullopt;
-            auto choice = list.begin();
-            ++choice;
-            const int second = *choice;
-            second_choices.push_back(second);
-            if(lists[static_cast<std::size_t>(second)].empty()){
+            if(list_size[static_cast<std::size_t>(person)] < 2){
                 return std::nullopt;
             }
-            person = lists[static_cast<std::size_t>(second)].back();
+            const int second = next[index(
+                person, head[static_cast<std::size_t>(person)]
+            )];
+            second_choices.push_back(second);
+            if(list_size[static_cast<std::size_t>(second)] == 0){
+                return std::nullopt;
+            }
+            person = tail[static_cast<std::size_t>(second)];
         }
         const int cycle_start =
             position[static_cast<std::size_t>(person)];
         const int cycle_end = static_cast<int>(people.size());
         std::vector<std::pair<int, int>> deletions;
-        for(int index = cycle_start; index < cycle_end; ++index){
-            const int proposer = people[static_cast<std::size_t>(index)];
+        for(int cycle_index = cycle_start;
+            cycle_index < cycle_end; ++cycle_index){
+            const int proposer = people[
+                static_cast<std::size_t>(cycle_index)
+            ];
             const int recipient =
-                second_choices[static_cast<std::size_t>(index)];
-            auto rejected = iterator[static_cast<std::size_t>(recipient)]
-                [static_cast<std::size_t>(proposer)];
-            ++rejected;
-            while(rejected
-                != lists[static_cast<std::size_t>(recipient)].end()){
-                const int other = *rejected;
-                ++rejected;
+                second_choices[static_cast<std::size_t>(cycle_index)];
+            int other = next[index(recipient, proposer)];
+            while(other != -1){
+                const int following = next[index(recipient, other)];
                 deletions.emplace_back(recipient, other);
+                other = following;
             }
         }
         for(auto [first, second]: deletions){
@@ -179,11 +173,11 @@ inline std::optional<std::vector<int>> stable_roommates(
 
     std::vector<int> match(static_cast<std::size_t>(count), -1);
     for(int person = 0; person < count; ++person){
-        if(lists[static_cast<std::size_t>(person)].size() != 1){
+        if(list_size[static_cast<std::size_t>(person)] != 1){
             return std::nullopt;
         }
         match[static_cast<std::size_t>(person)] =
-            lists[static_cast<std::size_t>(person)].front();
+            head[static_cast<std::size_t>(person)];
     }
     for(int person = 0; person < count; ++person){
         const int other = match[static_cast<std::size_t>(person)];
