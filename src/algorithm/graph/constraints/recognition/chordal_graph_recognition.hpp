@@ -2,7 +2,9 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONSTRAINTS_RECOGNITION_CHORDAL_GRAPH_RECOGNITION_HPP_INCLUDED
 
 #include <algorithm>
-#include <queue>
+#include <cstddef>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -13,6 +15,66 @@ struct ChordalGraphRecognitionResult{
     std::vector<int> induced_cycle;
 };
 
+namespace chordal_graph_recognition_detail{
+
+class Adjacency{
+    std::vector<std::size_t> offset_;
+    std::vector<int> vertices_;
+
+public:
+    Adjacency(
+        int vertex_count,
+        const std::vector<std::pair<int, int>>& edges,
+        const char* error_message
+    ): offset_(static_cast<std::size_t>(vertex_count) + 1){
+        for(const auto& [left, right]: edges){
+            if(left < 0 || vertex_count <= left ||
+               right < 0 || vertex_count <= right || left == right)[[unlikely]]{
+                throw std::runtime_error(error_message);
+            }
+            ++offset_[static_cast<std::size_t>(left) + 1];
+            ++offset_[static_cast<std::size_t>(right) + 1];
+        }
+        std::partial_sum(offset_.begin(), offset_.end(), offset_.begin());
+        vertices_.resize(offset_.back());
+        for(const auto& [left, right]: edges){
+            vertices_[offset_[static_cast<std::size_t>(left)]++] = right;
+            vertices_[offset_[static_cast<std::size_t>(right)]++] = left;
+        }
+        std::move_backward(offset_.begin(), offset_.end() - 1, offset_.end());
+        offset_.front() = 0;
+        // Compact each sorted row in place while removing duplicate edges.
+        std::size_t write = 0;
+        for(std::size_t vertex = 0;
+            vertex < static_cast<std::size_t>(vertex_count); ++vertex){
+            const std::size_t begin = offset_[vertex];
+            const std::size_t end = offset_[vertex + 1];
+            std::sort(
+                vertices_.begin() + static_cast<std::ptrdiff_t>(begin),
+                vertices_.begin() + static_cast<std::ptrdiff_t>(end)
+            );
+            offset_[vertex] = write;
+            for(std::size_t read = begin; read < end; ++read){
+                if(read != begin && vertices_[read] == vertices_[read - 1]){
+                    continue;
+                }
+                vertices_[write++] = vertices_[read];
+            }
+        }
+        offset_.back() = write;
+        vertices_.resize(write);
+    }
+
+    std::span<const int> operator[](std::size_t vertex) const{
+        const std::size_t begin = offset_[vertex];
+        return std::span<const int>(vertices_).subspan(
+            begin, offset_[vertex + 1] - begin
+        );
+    }
+};
+
+}  // namespace chordal_graph_recognition_detail
+
 inline ChordalGraphRecognitionResult chordal_graph_recognition(
     int vertex_count,
     const std::vector<std::pair<int, int>>& edges
@@ -21,23 +83,9 @@ inline ChordalGraphRecognitionResult chordal_graph_recognition(
         "library assertion fault: range violation "
         "(chordal_graph_recognition).";
     if(vertex_count < 0)[[unlikely]] throw std::runtime_error(message);
-    std::vector<std::vector<int>> graph(
-        static_cast<std::size_t>(vertex_count)
+    const chordal_graph_recognition_detail::Adjacency graph(
+        vertex_count, edges, message
     );
-    for(const auto& [left, right]: edges){
-        if(left < 0 || vertex_count <= left ||
-           right < 0 || vertex_count <= right || left == right)[[unlikely]]{
-            throw std::runtime_error(message);
-        }
-        graph[static_cast<std::size_t>(left)].push_back(right);
-        graph[static_cast<std::size_t>(right)].push_back(left);
-    }
-    for(auto& adjacent: graph){
-        std::sort(adjacent.begin(), adjacent.end());
-        adjacent.erase(
-            std::unique(adjacent.begin(), adjacent.end()), adjacent.end()
-        );
-    }
 
     std::vector<int> weight(static_cast<std::size_t>(vertex_count));
     std::vector<int> index(static_cast<std::size_t>(vertex_count), -1);
@@ -143,13 +191,14 @@ inline ChordalGraphRecognitionResult chordal_graph_recognition(
         if(conflicting == -1) continue;
 
         std::vector<int> parent(static_cast<std::size_t>(vertex_count), -1);
-        std::queue<int> bfs;
+        std::vector<int> bfs;
+        bfs.reserve(static_cast<std::size_t>(vertex_count));
         parent[static_cast<std::size_t>(conflicting)] = conflicting;
-        bfs.push(conflicting);
-        while(!bfs.empty() &&
-              parent[static_cast<std::size_t>(predecessor)] == -1){
-            const int current = bfs.front();
-            bfs.pop();
+        bfs.push_back(conflicting);
+        for(std::size_t head = 0;
+            head < bfs.size() &&
+            parent[static_cast<std::size_t>(predecessor)] == -1; ++head){
+            const int current = bfs[head];
             for(int to: graph[static_cast<std::size_t>(current)]){
                 if(to == vertex ||
                    (to != predecessor && adjacent(vertex, to)) ||
@@ -157,7 +206,7 @@ inline ChordalGraphRecognitionResult chordal_graph_recognition(
                     continue;
                 }
                 parent[static_cast<std::size_t>(to)] = current;
-                bfs.push(to);
+                bfs.push_back(to);
             }
         }
         if(parent[static_cast<std::size_t>(predecessor)] == -1){

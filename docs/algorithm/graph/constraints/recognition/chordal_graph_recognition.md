@@ -3,7 +3,7 @@ title: Chordal Graph Recognition (弦グラフ判定) [chordal_graph_recognition
 documentation_of: ../../../../../src/algorithm/graph/constraints/recognition/chordal_graph_recognition.hpp
 ---
 
-単純無向グラフが弦グラフ（chordal graph）かどうかを Maximum Cardinality Search (MCS) で判定し、判定結果の証拠（certificate）を返す。
+単純無向グラフが弦グラフ（chordal graph）かどうかを Maximum Cardinality Search (MCS) で判定し、判定結果の証拠（certificate）を返す。入力辺から、整列済みの連続隣接領域を構築する。
 
 ## 結果
 
