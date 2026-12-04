@@ -1,9 +1,11 @@
 #ifndef CPPLIB_SRC_ALGORITHM_STRING_AUTOMATA_DFA_MINIMIZATION_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_STRING_AUTOMATA_DFA_MINIMIZATION_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <deque>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -134,31 +136,54 @@ inline Partition hopcroft_partition(
     const std::size_t inverse_size =
         static_cast<std::size_t>(alphabet_size) *
         static_cast<std::size_t>(active_count);
-    std::vector<std::vector<int>> inverse(inverse_size);
+    std::vector<std::size_t> inverse_offsets(inverse_size + 1);
     for(int state = 0; state < state_count; state++){
         if(!active[static_cast<std::size_t>(state)]) continue;
         for(int symbol = 0; symbol < alphabet_size; symbol++){
             const int to = transition[static_cast<std::size_t>(state)]
                                      [static_cast<std::size_t>(symbol)];
-            inverse[
+            ++inverse_offsets[
                 static_cast<std::size_t>(symbol) *
                     static_cast<std::size_t>(active_count) +
                 static_cast<std::size_t>(
                     active_index[static_cast<std::size_t>(to)]
-                )
-            ].push_back(state);
+                ) + 1
+            ];
         }
     }
+    std::partial_sum(
+        inverse_offsets.begin(), inverse_offsets.end(),
+        inverse_offsets.begin()
+    );
+    std::vector<int> inverse_sources(inverse_offsets.back());
+    for(int state = 0; state < state_count; state++){
+        if(!active[static_cast<std::size_t>(state)]) continue;
+        for(int symbol = 0; symbol < alphabet_size; symbol++){
+            const int to = transition[static_cast<std::size_t>(state)]
+                                     [static_cast<std::size_t>(symbol)];
+            const std::size_t index =
+                static_cast<std::size_t>(symbol) *
+                    static_cast<std::size_t>(active_count) +
+                static_cast<std::size_t>(
+                    active_index[static_cast<std::size_t>(to)]
+                );
+            inverse_sources[inverse_offsets[index]++] = state;
+        }
+    }
+    std::move_backward(
+        inverse_offsets.begin(), inverse_offsets.end() - 1,
+        inverse_offsets.end()
+    );
+    inverse_offsets.front() = 0;
 
     std::deque<std::pair<int, int>> work;
-    std::vector<std::vector<char>> queued(
-        result.blocks.size(),
-        std::vector<char>(static_cast<std::size_t>(alphabet_size))
+    std::vector<char> queued(
+        result.blocks.size() * alphabet_size
     );
-    queued.reserve(static_cast<std::size_t>(active_count));
     const auto enqueue = [&](int block, int symbol){
-        char& flag = queued[static_cast<std::size_t>(block)]
-                           [static_cast<std::size_t>(symbol)];
+        char& flag = queued[
+            static_cast<std::size_t>(block) * alphabet_size + symbol
+        ];
         if(flag) return;
         flag = 1;
         work.emplace_back(block, symbol);
@@ -183,20 +208,22 @@ inline Partition hopcroft_partition(
     while(!work.empty()){
         const auto [splitter, symbol] = work.front();
         work.pop_front();
-        queued[static_cast<std::size_t>(splitter)]
-              [static_cast<std::size_t>(symbol)] = 0;
+        queued[
+            static_cast<std::size_t>(splitter) * alphabet_size + symbol
+        ] = 0;
 
         std::vector<int> preimage;
         std::vector<int> affected_blocks;
         for(int state: result.blocks[static_cast<std::size_t>(splitter)]){
-            const auto& predecessors = inverse[
+            const std::size_t index =
                 static_cast<std::size_t>(symbol) *
                     static_cast<std::size_t>(active_count) +
                 static_cast<std::size_t>(
                     active_index[static_cast<std::size_t>(state)]
-                )
-            ];
-            for(int predecessor: predecessors){
+                );
+            for(std::size_t position = inverse_offsets[index];
+                position < inverse_offsets[index + 1]; ++position){
+                const int predecessor = inverse_sources[position];
                 char& marked =
                     in_preimage[static_cast<std::size_t>(predecessor)];
                 if(marked) continue;
@@ -228,10 +255,7 @@ inline Partition hopcroft_partition(
                 static_cast<int>(result.blocks.size());
             result.blocks.emplace_back();
             result.blocks.back().reserve(intersection.size());
-            queued.emplace_back(
-                static_cast<std::size_t>(alphabet_size),
-                0
-            );
+            queued.resize(result.blocks.size() * alphabet_size);
             intersections.emplace_back();
 
             for(int state: intersection){
@@ -253,9 +277,10 @@ inline Partition hopcroft_partition(
                 next_symbol < alphabet_size;
                 next_symbol++
             ){
-                if(queued[static_cast<std::size_t>(block)]
-                         [static_cast<std::size_t>(next_symbol)]
-                ){
+                if(queued[
+                    static_cast<std::size_t>(block) * alphabet_size +
+                    next_symbol
+                ]){
                     enqueue(new_block, next_symbol);
                 }else if(old_block.size() <=
                     result.blocks[static_cast<std::size_t>(new_block)].size()

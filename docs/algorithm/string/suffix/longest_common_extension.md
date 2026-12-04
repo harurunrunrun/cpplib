@@ -4,6 +4,7 @@ documentation_of: ../../../../src/algorithm/string/suffix/longest_common_extensi
 ---
 
 接尾辞配列と、LCP 配列上の Sparse Table による RMQ を用いて、任意の 2 つの接尾辞の最長共通接頭辞長を求める。
+LCP 配列の構築では接尾辞の逆順位を再利用し、問い合わせでは区間長の最上位ビットから参照する段を求める。
 
 ## API
 

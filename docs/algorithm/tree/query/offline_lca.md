@@ -5,6 +5,7 @@ documentation_of: ../../../../src/algorithm/tree/query/offline_lca.hpp
 
 Tarjan のオフライン LCA アルゴリズムを用いる。
 クエリ列をまとめて与え、各クエリの LCA を入力順に返す。
+根付き木の行きがけ順を逆にたどり、クエリを連続領域に置いて処理する。
 
 ## API
 

@@ -3,7 +3,7 @@ title: Sprague-Grundy Numbers on DAG (DAG上のスプレイグ・グランディ
 documentation_of: ../../../../../src/algorithm/graph/specialized/structural_analysis/sprague_grundy.hpp
 ---
 
-有限かつ非巡回な不偏ゲームを有向グラフで表し、各状態の Grundy 数を、遷移先の Grundy 数の mex として求める。
+有限かつ非巡回な不偏ゲームを有向グラフで表し、各状態の Grundy 数を、遷移先の Grundy 数の mex として求める。トポロジカル順序の格納領域を幅優先探索のキューとしても使う。
 
 ## `dag_grundy_numbers`
 

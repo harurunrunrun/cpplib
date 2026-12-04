@@ -33,7 +33,8 @@ AhoCorasickRepresentation aho_corasick_representation(
 
 文字範囲 `[OFFSET, OFFSET + ALPHABET)` のパターン列から表現を構築する。
 同じパターンを複数回指定した場合、対応する終端状態は同じになる。
-`MAX_NODES` を省略（`-1`）すると可変長版の `AhoCorasick` を使う。
+`MAX_NODES` を指定すると、根を含む状態数の上限になる。省略時の上限は `int` の最大値である。
+トライには作成した辺を保持し、幅優先探索で失敗リンクを求める。
 
 ```cpp
 auto result = aho_corasick_representation<26>(patterns);
@@ -42,17 +43,16 @@ auto fixed = aho_corasick_representation<26, 100000>(patterns);
 
 ## 時間計算量
 
-全パターンの長さの合計を $P$、使用状態数を $V$、$\Sigma$ を `ALPHABET` とする。
+全パターンの長さの合計を $P$、パターン数を $K$、$\Sigma$ を `ALPHABET` とする。
 
 - `node_count()`: $O(1)$
-- `aho_corasick_representation`: 固定長版 $O(\texttt{MAX_NODES}\cdot\Sigma+P+V\Sigma)$、可変長版 $O(P+V\Sigma)$
+- `aho_corasick_representation`: $O(P\Sigma+K+\Sigma)$
 
-新規状態の遷移表の初期化を含む。既存の経路だけを通る文字は 1 文字 $O(1)$ である。
+根と子の多い状態は文字から直接参照する。他の状態では追加された辺を調べる。
 
 ## 空間計算量
 
-構築中のオートマトンが固定長版で $O(\texttt{MAX_NODES}\cdot\Sigma)$、可変長版で $O(V\Sigma)$、戻り値が $O(V+K)$ である。
-ここで $K$ はパターン数である。オートマトン本体はヒープ上に確保する。
+使用状態数を $V$ として、構築中に使う領域は $O(V+K+\Sigma)$、戻り値は $O(V+K)$ である。
 
 ## 注意点
 

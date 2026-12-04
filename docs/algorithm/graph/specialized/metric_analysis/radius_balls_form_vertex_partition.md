@@ -3,7 +3,7 @@ title: Radius Balls Form Vertex Partition (距離球による頂点分割判定)
 documentation_of: ../../../../../src/algorithm/graph/specialized/metric_analysis/radius_balls_form_vertex_partition.hpp
 ---
 
-無向グラフ上の複数の閉距離球が、頂点集合を重複も漏れもなく分割するかを判定する。
+無向グラフ上の複数の閉距離球が、頂点集合を重複も漏れもなく分割するかを判定する。隣接辺は頂点ごとの範囲を持つ連続領域に格納する。
 
 ## API
 

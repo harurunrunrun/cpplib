@@ -5,6 +5,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numeric>
 #include <tuple>
 #include <utility>
@@ -14,10 +15,10 @@
 
 namespace euclidean_mst_detail{
 
-template<std::integral Coordinate>
+template<class Arithmetic>
 struct Point{
-    __int128_t x{};
-    __int128_t y{};
+    Arithmetic x{};
+    Arithmetic y{};
 
     Point operator-(const Point& other) const{
         return {
@@ -31,28 +32,24 @@ struct Point{
     }
 };
 
-template<std::integral Coordinate>
-__int128_t cross(const Point<Coordinate>& first, const Point<Coordinate>& second){
-    return static_cast<__int128_t>(first.x) * static_cast<__int128_t>(second.y)
-        - static_cast<__int128_t>(first.y) * static_cast<__int128_t>(second.x);
+template<class Arithmetic>
+Arithmetic cross(const Point<Arithmetic>& first, const Point<Arithmetic>& second){
+    return first.x * second.y - first.y * second.x;
 }
 
-template<std::integral Coordinate>
-__int128_t norm(const Point<Coordinate>& point){
-    return static_cast<__int128_t>(point.x) * static_cast<__int128_t>(point.x)
-        + static_cast<__int128_t>(point.y) * static_cast<__int128_t>(point.y);
+template<class Arithmetic>
+Arithmetic norm(const Point<Arithmetic>& point){
+    return point.x * point.x + point.y * point.y;
 }
 
-template<std::integral Coordinate>
+template<class Arithmetic>
 class DelaunayTriangulation{
-    using GeometryPoint = Point<Coordinate>;
+    using GeometryPoint = Point<Arithmetic>;
 
     struct DirectedEdge{
-        int to = 0;
+        int to = -1;
         int counterclockwise = 0;
         int clockwise = 0;
-        int reverse = 0;
-        bool enabled = false;
     };
 
 public:
@@ -63,13 +60,11 @@ public:
 
     std::vector<std::pair<int, int>> edges() const{
         std::vector<std::pair<int, int>> result;
-        for(int edge = 0; edge < static_cast<int>(edges_.size()); ++edge){
-            if(!edges_[static_cast<std::size_t>(edge)].enabled) continue;
-            const int reverse = edges_[static_cast<std::size_t>(edge)].reverse;
-            if(edge < reverse) continue;
+        for(int edge = 1; edge < static_cast<int>(edges_.size()); edge += 2){
+            if(edges_[static_cast<std::size_t>(edge)].to < 0) continue;
             result.push_back({
                 edges_[static_cast<std::size_t>(edge)].to,
-                edges_[static_cast<std::size_t>(reverse)].to
+                edges_[static_cast<std::size_t>(edge ^ 1)].to
             });
         }
         for(int vertex = 0; vertex < static_cast<int>(duplicate_to_.size()); ++vertex){
@@ -90,29 +85,31 @@ private:
         first = first - query;
         second = second - query;
         third = third - query;
-        const __int128_t value = cross(second, third) * norm(first)
+        const Arithmetic value = cross(second, third) * norm(first)
             + cross(third, first) * norm(second)
             + cross(first, second) * norm(third);
         return value > 0;
     }
 
-    int allocate_edge(){
-        if(free_edges_.empty()){
-            edges_.push_back({});
-            return static_cast<int>(edges_.size()) - 1;
+    int allocate_edge_pair(){
+        if(free_pairs_.empty()){
+            const int forward = static_cast<int>(edges_.size());
+            edges_.resize(edges_.size() + 2);
+            return forward;
         }
-        const int result = free_edges_.back();
-        free_edges_.pop_back();
+        const int result = free_pairs_.back();
+        free_pairs_.pop_back();
         return result;
     }
 
     std::pair<int, int> add_edge(int first, int second){
-        const int forward = allocate_edge();
-        const int backward = allocate_edge();
+        const int forward = allocate_edge_pair();
+        // Opposite directions are stored in consecutive slots.
+        const int backward = forward ^ 1;
         DirectedEdge& first_edge = edges_[static_cast<std::size_t>(forward)];
         DirectedEdge& second_edge = edges_[static_cast<std::size_t>(backward)];
-        first_edge = {second, forward, forward, backward, true};
-        second_edge = {first, backward, backward, forward, true};
+        first_edge = {second, forward, forward};
+        second_edge = {first, backward, backward};
         return {forward, backward};
     }
 
@@ -122,15 +119,14 @@ private:
             current.clockwise;
         edges_[static_cast<std::size_t>(current.clockwise)].counterclockwise =
             current.counterclockwise;
-        current.enabled = false;
+        current.to = -1;
     }
 
     void erase_edge(int edge){
-        const int reverse = edges_[static_cast<std::size_t>(edge)].reverse;
+        const int reverse = edge ^ 1;
         erase_directed_edge(edge);
         erase_directed_edge(reverse);
-        free_edges_.push_back(edge);
-        free_edges_.push_back(reverse);
+        free_pairs_.push_back(reverse);
     }
 
     void insert_counterclockwise_after(int edge, int after){
@@ -150,7 +146,7 @@ private:
     }
 
     int orientation(int first, int second, int third) const{
-        const __int128_t value = cross(
+        const Arithmetic value = cross(
             positions_[static_cast<std::size_t>(second)]
                 - positions_[static_cast<std::size_t>(first)],
             positions_[static_cast<std::size_t>(third)]
@@ -163,9 +159,7 @@ private:
 
     std::pair<int, int> next_vertex(int edge) const{
         const int vertex = edges_[static_cast<std::size_t>(edge)].to;
-        const int next = edges_[static_cast<std::size_t>(
-            edges_[static_cast<std::size_t>(edge)].reverse
-        )].counterclockwise;
+        const int next = edges_[static_cast<std::size_t>(edge ^ 1)].counterclockwise;
         return {vertex, next};
     }
 
@@ -173,7 +167,7 @@ private:
         const int previous_edge = edges_[static_cast<std::size_t>(edge)].clockwise;
         return {
             edges_[static_cast<std::size_t>(previous_edge)].to,
-            edges_[static_cast<std::size_t>(previous_edge)].reverse
+            previous_edge ^ 1
         };
     }
 
@@ -300,9 +294,7 @@ private:
             }
 
             if(choose_first){
-                next_first_edge = edges_[static_cast<std::size_t>(
-                    edges_[static_cast<std::size_t>(current_first_edge)].reverse
-                )].counterclockwise;
+                next_first_edge = edges_[static_cast<std::size_t>(current_first_edge ^ 1)].counterclockwise;
                 const auto [forward, backward] = add_edge(
                     next_first_vertex, second_vertex
                 );
@@ -311,9 +303,7 @@ private:
                 current_first_edge = next_first_edge;
                 first_vertex = next_first_vertex;
             }else{
-                next_second_edge = edges_[static_cast<std::size_t>(
-                    edges_[static_cast<std::size_t>(current_second_edge)].reverse
-                )].clockwise;
+                next_second_edge = edges_[static_cast<std::size_t>(current_second_edge ^ 1)].clockwise;
                 const auto [backward, forward] = add_edge(
                     next_second_vertex, first_vertex
                 );
@@ -398,13 +388,12 @@ private:
         }
 
         if(unique_count >= 2) static_cast<void>(solve_range(0, unique_count));
-        positions_ = original_positions;
         for(DirectedEdge& edge: edges_){
-            edge.to = permutation[static_cast<std::size_t>(edge.to)];
+            if(edge.to >= 0) edge.to = permutation[static_cast<std::size_t>(edge.to)];
         }
     }
 
-    std::vector<int> free_edges_;
+    std::vector<int> free_pairs_;
     std::vector<GeometryPoint> positions_;
     std::vector<DirectedEdge> edges_;
     std::vector<int> duplicate_to_;
@@ -457,48 +446,121 @@ __uint128_t squared_distance(
     return abs_dx * abs_dx + abs_dy * abs_dy;
 }
 
+template<class Arithmetic, std::integral Coordinate>
+std::vector<std::pair<int, int>> candidate_edges(
+    const std::vector<std::pair<Coordinate, Coordinate>>& points,
+    __int128_t origin_x = 0,
+    __int128_t origin_y = 0
+){
+    using GeometryPoint = Point<Arithmetic>;
+    std::vector<GeometryPoint> geometry_points;
+    geometry_points.reserve(points.size());
+    for(const auto& [x, y]: points){
+        geometry_points.push_back({
+            static_cast<Arithmetic>(static_cast<__int128_t>(x) - origin_x),
+            static_cast<Arithmetic>(static_cast<__int128_t>(y) - origin_y)});
+    }
+    return DelaunayTriangulation<Arithmetic>(std::move(geometry_points)).edges();
+}
+
+struct CoordinateBounds{
+    __int128_t origin_x;
+    __int128_t origin_y;
+    __uint128_t width;
+    __uint128_t height;
+
+    __uint128_t squared_distance_bound() const{
+        // A larger component span already requires a 128-bit weight.
+        constexpr auto narrow_span = std::numeric_limits<std::uint32_t>::max();
+        if(width <= narrow_span && height <= narrow_span) return width * width + height * height;
+        return std::numeric_limits<__uint128_t>::max();
+    }
+};
+
+template<std::integral Coordinate>
+CoordinateBounds coordinate_bounds(const std::vector<std::pair<Coordinate, Coordinate>>& points){
+    if constexpr(sizeof(Coordinate) <= sizeof(std::uint64_t)){
+        auto [min_x, min_y] = points.front();
+        auto [max_x, max_y] = points.front();
+        for(const auto& [x, y]: points){
+            min_x = std::min(min_x, x);
+            max_x = std::max(max_x, x);
+            min_y = std::min(min_y, y);
+            max_y = std::max(max_y, y);
+        }
+        const __int128_t origin_x = min_x, origin_y = min_y;
+        return {origin_x, origin_y,
+            static_cast<__uint128_t>(static_cast<__int128_t>(max_x) - origin_x),
+            static_cast<__uint128_t>(static_cast<__int128_t>(max_y) - origin_y)};
+    }
+    constexpr auto widest = std::numeric_limits<__uint128_t>::max();
+    return {0, 0, widest, widest};
+}
+
+template<class Weight, std::integral Coordinate>
+EuclideanMstResult kruskal(
+    const std::vector<std::pair<Coordinate, Coordinate>>& points,
+    std::vector<std::pair<int, int>> candidates
+){
+    struct WeightedEdge{
+        int from;
+        int to;
+        Weight weight;
+    };
+    std::vector<WeightedEdge> edges;
+    edges.reserve(candidates.size());
+    for(const auto& [from, to]: candidates){
+        edges.push_back({from, to, static_cast<Weight>(squared_distance(points[from], points[to]))});
+    }
+    std::vector<std::pair<int, int>>().swap(candidates);
+    std::sort(edges.begin(), edges.end(), [](const auto& left, const auto& right){
+        return std::tie(left.weight, left.from, left.to) < std::tie(right.weight, right.from, right.to);
+    });
+
+    Dsu dsu(points.size());
+    EuclideanMstResult result;
+    result.edges.reserve(points.size() - 1);
+    for(const auto& edge: edges){
+        const auto first = static_cast<std::size_t>(edge.from);
+        const auto second = static_cast<std::size_t>(edge.to);
+        if(!dsu.merge(first, second)) continue;
+        result.edges.push_back({first, second, edge.weight});
+        if(result.edges.size() == points.size() - 1) break;
+    }
+    return result;
+}
+
 }  // namespace euclidean_mst_detail
 
 template<std::integral Coordinate>
 EuclideanMstResult euclidean_mst(
     const std::vector<std::pair<Coordinate, Coordinate>>& points
 ){
-    using GeometryPoint = euclidean_mst_detail::Point<Coordinate>;
-    std::vector<GeometryPoint> geometry_points;
-    geometry_points.reserve(points.size());
-    for(const auto& [x, y]: points) geometry_points.push_back({x, y});
-
-    euclidean_mst_detail::DelaunayTriangulation<Coordinate> triangulation(
-        std::move(geometry_points)
-    );
-    std::vector<std::pair<int, int>> candidates = triangulation.edges();
-    std::sort(candidates.begin(), candidates.end(), [&](const auto& left, const auto& right){
-        const __uint128_t left_distance = euclidean_mst_detail::squared_distance(
-            points[static_cast<std::size_t>(left.first)],
-            points[static_cast<std::size_t>(left.second)]
-        );
-        const __uint128_t right_distance = euclidean_mst_detail::squared_distance(
-            points[static_cast<std::size_t>(right.first)],
-            points[static_cast<std::size_t>(right.second)]
-        );
-        if(left_distance != right_distance) return left_distance < right_distance;
-        return left < right;
-    });
-
-    euclidean_mst_detail::Dsu dsu(points.size());
-    EuclideanMstResult result;
-    if(!points.empty()) result.edges.reserve(points.size() - 1);
-    for(const auto& [first_value, second_value]: candidates){
-        const std::size_t first = static_cast<std::size_t>(first_value);
-        const std::size_t second = static_cast<std::size_t>(second_value);
-        if(!dsu.merge(first, second)) continue;
-        result.edges.push_back({
-            first,
-            second,
-            euclidean_mst_detail::squared_distance(points[first], points[second])
-        });
+    if(points.size() <= 1) return {};
+    const auto bounds = euclidean_mst_detail::coordinate_bounds(points);
+    if(bounds.width == 0 && bounds.height == 0){
+        EuclideanMstResult result;
+        result.edges.reserve(points.size() - 1);
+        for(std::size_t vertex = 1; vertex < points.size(); ++vertex){
+            result.edges.push_back({vertex, 0, 0});
+        }
+        return result;
     }
-    return result;
+    constexpr __uint128_t narrow_span = 28000;
+    // Each incircle term is bounded by four times the fourth power of the span.
+    static_assert(12 * narrow_span * narrow_span * narrow_span * narrow_span
+        <= static_cast<__uint128_t>(std::numeric_limits<std::int64_t>::max()));
+    auto candidates = bounds.width <= narrow_span && bounds.height <= narrow_span
+        ? euclidean_mst_detail::candidate_edges<std::int64_t>(points, bounds.origin_x, bounds.origin_y)
+        : euclidean_mst_detail::candidate_edges<__int128_t>(points);
+    const auto bound = bounds.squared_distance_bound();
+    if(bound <= std::numeric_limits<std::uint32_t>::max()){
+        return euclidean_mst_detail::kruskal<std::uint32_t>(points, std::move(candidates));
+    }
+    if(bound <= std::numeric_limits<std::uint64_t>::max()){
+        return euclidean_mst_detail::kruskal<std::uint64_t>(points, std::move(candidates));
+    }
+    return euclidean_mst_detail::kruskal<__uint128_t>(points, std::move(candidates));
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GEOMETRY_2D_RESULT_POINT_SET_EUCLIDEAN_MST_POINTS_HPP_INCLUDED

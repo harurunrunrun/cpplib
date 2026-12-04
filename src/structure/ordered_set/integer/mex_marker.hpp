@@ -3,13 +3,14 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
 
 class MexMarker{
-    std::vector<std::size_t> stamp_;
-    std::size_t token_ = 1;
+    std::vector<std::uint32_t> stamp_;
+    std::uint32_t token_ = 1;
 
 public:
     explicit MexMarker(std::size_t universe): stamp_(universe, 0){}
@@ -17,7 +18,7 @@ public:
     std::size_t universe() const noexcept{ return stamp_.size(); }
 
     void clear() noexcept{
-        if(token_ == std::numeric_limits<std::size_t>::max()){
+        if(token_ == std::numeric_limits<std::uint32_t>::max()){
             std::fill(stamp_.begin(), stamp_.end(), 0);
             token_ = 1;
         }else{

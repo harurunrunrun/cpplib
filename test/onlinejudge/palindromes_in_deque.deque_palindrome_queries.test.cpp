@@ -5,6 +5,9 @@
 #include "../../src/algorithm/string/palindrome/deque_palindrome_queries.hpp"
 
 int main(){
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
     int query_count;
     std::cin >> query_count;
 

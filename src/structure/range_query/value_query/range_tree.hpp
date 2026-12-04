@@ -14,29 +14,48 @@ public:
 
 private:
     std::vector<Point> points_;
-    std::vector<std::vector<std::pair<Coordinate, int>>> tree_;
+    std::vector<std::pair<Coordinate, int>> tree_;
+    std::vector<std::size_t> tree_begin_;
+
+    std::size_t storage_size(int left, int right) const {
+        if(right - left == 1) return 1;
+        const int middle = left + (right - left) / 2;
+        return static_cast<std::size_t>(right - left) +
+            storage_size(left, middle) + storage_size(middle, right);
+    }
 
     void build(int node, int left, int right){
         if(right - left == 1){
-            tree_[node] = {{points_[left].y, left}};
+            tree_begin_[node] = tree_.size();
+            tree_.emplace_back(points_[left].y, left);
             return;
         }
         const int middle = left + (right - left) / 2;
         build(node * 2, left, middle);
         build(node * 2 + 1, middle, right);
-        std::merge(tree_[node * 2].begin(), tree_[node * 2].end(),
-                   tree_[node * 2 + 1].begin(), tree_[node * 2 + 1].end(),
-                   std::back_inserter(tree_[node]));
+        tree_begin_[node] = tree_.size();
+        const auto left_begin = tree_.begin() + tree_begin_[node * 2];
+        const auto left_end = left_begin + (middle - left);
+        const auto right_begin = tree_.begin() + tree_begin_[node * 2 + 1];
+        const auto right_end = right_begin + (right - middle);
+        std::merge(
+            left_begin, left_end, right_begin, right_end,
+            std::back_inserter(tree_)
+        );
     }
     void report(int node, int left, int right, int query_left, int query_right,
                 const Coordinate& lower_y, const Coordinate& upper_y,
                 std::vector<Payload>& result) const {
         if(query_right <= left || right <= query_left) return;
         if(query_left <= left && right <= query_right){
-            const auto begin = std::lower_bound(tree_[node].begin(), tree_[node].end(),
-                                                std::pair<Coordinate, int>{lower_y, -1});
-            const auto end = std::lower_bound(tree_[node].begin(), tree_[node].end(),
-                                              std::pair<Coordinate, int>{upper_y, -1});
+            const auto node_begin = tree_.begin() + tree_begin_[node];
+            const auto node_end = node_begin + (right - left);
+            const auto begin = std::lower_bound(
+                node_begin, node_end, std::pair<Coordinate, int>{lower_y, -1}
+            );
+            const auto end = std::lower_bound(
+                node_begin, node_end, std::pair<Coordinate, int>{upper_y, -1}
+            );
             for(auto it = begin; it != end; ++it) result.push_back(points_[it->second].payload);
             return;
         }
@@ -53,7 +72,8 @@ public:
             return a.y < b.y;
         });
         if(!points_.empty()){
-            tree_.resize(points_.size() * 4);
+            tree_begin_.resize(points_.size() * 4);
+            tree_.reserve(storage_size(0, static_cast<int>(points_.size())));
             build(1, 0, static_cast<int>(points_.size()));
         }
     }

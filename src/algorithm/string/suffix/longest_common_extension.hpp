@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "suffix_array.hpp"
@@ -26,18 +27,18 @@ struct LongestCommonExtension{
                 suffixes[static_cast<std::size_t>(index)]
             )] = index;
         }
-        const std::vector<int> lcp = lcp_array(text, suffixes);
-        logarithm.assign(lcp.size() + 1, 0);
+        auto lcp = suffix_array_internal::lcp_array_from_ranks(text, suffixes, rank);
+        const auto lcp_size = lcp.size();
+        logarithm.assign(lcp_size + 1, 0);
         for(std::size_t length = 2; length < logarithm.size(); ++length){
             logarithm[length] = logarithm[length / 2] + 1;
         }
-        const int levels = lcp.empty()
-            ? 0 : logarithm[lcp.size()] + 1;
+        const int levels = lcp_size == 0 ? 0 : logarithm[lcp_size] + 1;
         sparse_table.resize(static_cast<std::size_t>(levels));
-        if(!lcp.empty()) sparse_table[0] = lcp;
+        if(lcp_size != 0) sparse_table[0] = std::move(lcp);
         for(int level = 1; level < levels; ++level){
             const std::size_t length =
-                lcp.size() - (std::size_t{1} << level) + 1;
+                lcp_size - (std::size_t{1} << level) + 1;
             sparse_table[static_cast<std::size_t>(level)]
                 .resize(length);
             for(std::size_t index = 0; index < length; ++index){
@@ -66,7 +67,7 @@ struct LongestCommonExtension{
         int right = rank[static_cast<std::size_t>(second)];
         if(left > right) std::swap(left, right);
         const int length = right - left;
-        const int level = logarithm[static_cast<std::size_t>(length)];
+        const int level = std::bit_width(static_cast<unsigned>(length)) - 1;
         return std::min(
             sparse_table[static_cast<std::size_t>(level)]
                 [static_cast<std::size_t>(left)],

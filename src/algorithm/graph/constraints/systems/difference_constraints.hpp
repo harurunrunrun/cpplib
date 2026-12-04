@@ -1,8 +1,10 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_CONSTRAINTS_SYSTEMS_DIFFERENCE_CONSTRAINTS_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONSTRAINTS_SYSTEMS_DIFFERENCE_CONSTRAINTS_HPP_INCLUDED
 
+#include <algorithm>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <queue>
 #include <stdexcept>
 #include <type_traits>
@@ -164,13 +166,29 @@ DifferenceConstraintsResult<T> solve_difference_constraints(
         result.maximum[static_cast<std::size_t>(reference)] = T(0);
         result.bounded[static_cast<std::size_t>(reference)] = 1;
 
-        std::vector<std::vector<std::size_t>> adjacency(
-            static_cast<std::size_t>(n)
+        std::vector<std::size_t> adjacency_offsets(
+            static_cast<std::size_t>(n) + 1
         );
         for(std::size_t index = 0; index < constraints.size(); ++index){
-            adjacency[static_cast<std::size_t>(constraints[index].from)]
-                .push_back(index);
+            ++adjacency_offsets[
+                static_cast<std::size_t>(constraints[index].from) + 1
+            ];
         }
+        std::partial_sum(
+            adjacency_offsets.begin(), adjacency_offsets.end(),
+            adjacency_offsets.begin()
+        );
+        std::vector<std::size_t> adjacency(constraints.size());
+        for(std::size_t index = 0; index < constraints.size(); ++index){
+            const std::size_t from =
+                static_cast<std::size_t>(constraints[index].from);
+            adjacency[adjacency_offsets[from]++] = index;
+        }
+        std::move_backward(
+            adjacency_offsets.begin(), adjacency_offsets.end() - 1,
+            adjacency_offsets.end()
+        );
+        adjacency_offsets.front() = 0;
 
         using State = std::pair<T, int>;
         std::priority_queue<State, std::vector<State>, std::greater<State>>
@@ -182,8 +200,14 @@ DifferenceConstraintsResult<T> solve_difference_constraints(
             if(result.maximum[static_cast<std::size_t>(vertex)] < distance){
                 continue;
             }
-            for(const std::size_t index:
-                adjacency[static_cast<std::size_t>(vertex)]){
+            const std::size_t begin = adjacency_offsets[
+                static_cast<std::size_t>(vertex)
+            ];
+            const std::size_t end = adjacency_offsets[
+                static_cast<std::size_t>(vertex) + 1
+            ];
+            for(std::size_t position = begin; position < end; ++position){
+                const std::size_t index = adjacency[position];
                 const auto& edge = constraints[index];
                 const T candidate =
                     difference_constraints_detail::checked_add(

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -12,6 +13,42 @@ struct CycleDetectionResult{
     std::vector<int> edges;
 };
 
+namespace cycle_detection_detail{
+
+struct EdgeAdjacency{
+    std::vector<std::size_t> offset;
+    std::vector<int> edge_ids;
+
+    EdgeAdjacency(
+        int vertex_count,
+        const std::vector<std::pair<int, int>>& edges,
+        bool undirected,
+        const char* error_message
+    ): offset(static_cast<std::size_t>(vertex_count) + 1){
+        for(const auto& [from, to]: edges){
+            if(from < 0 || vertex_count <= from ||
+               to < 0 || vertex_count <= to)[[unlikely]]{
+                throw std::runtime_error(error_message);
+            }
+            ++offset[static_cast<std::size_t>(from) + 1];
+            if(undirected) ++offset[static_cast<std::size_t>(to) + 1];
+        }
+        std::partial_sum(offset.begin(), offset.end(), offset.begin());
+        edge_ids.resize(offset.back());
+        for(int id = 0; id < static_cast<int>(edges.size()); ++id){
+            const auto [from, to] = edges[static_cast<std::size_t>(id)];
+            edge_ids[offset[static_cast<std::size_t>(from)]++] = id;
+            if(undirected){
+                edge_ids[offset[static_cast<std::size_t>(to)]++] = id;
+            }
+        }
+        std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+        offset.front() = 0;
+    }
+};
+
+}  // namespace cycle_detection_detail
+
 inline CycleDetectionResult directed_cycle_with_edges(
     int n,
     const std::vector<std::pair<int, int>>& edges
@@ -19,19 +56,15 @@ inline CycleDetectionResult directed_cycle_with_edges(
     if(n < 0 || edges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
         throw std::runtime_error("library assertion fault: range violation (directed_cycle_with_edges).");
     }
-    std::vector<std::vector<int>> graph(static_cast<std::size_t>(n));
-    for(int id = 0; id < static_cast<int>(edges.size()); ++id){
-        const auto [from, to] = edges[static_cast<std::size_t>(id)];
-        if(from < 0 || n <= from || to < 0 || n <= to)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: range violation (directed_cycle_with_edges).");
-        }
-        graph[static_cast<std::size_t>(from)].push_back(id);
-    }
+    const cycle_detection_detail::EdgeAdjacency graph(
+        n, edges, false,
+        "library assertion fault: range violation (directed_cycle_with_edges)."
+    );
 
     std::vector<char> color(static_cast<std::size_t>(n), 0);
     std::vector<int> parent(static_cast<std::size_t>(n), -1);
     std::vector<int> parent_edge(static_cast<std::size_t>(n), -1);
-    std::vector<std::size_t> next_edge(static_cast<std::size_t>(n), 0);
+    std::vector<std::size_t> next_edge = graph.offset;
     std::vector<int> stack;
     CycleDetectionResult result;
     for(int root = 0; root < n && result.edges.empty(); ++root){
@@ -41,12 +74,12 @@ inline CycleDetectionResult directed_cycle_with_edges(
         while(!stack.empty() && result.edges.empty()){
             const int vertex = stack.back();
             auto& index = next_edge[static_cast<std::size_t>(vertex)];
-            if(index == graph[static_cast<std::size_t>(vertex)].size()){
+            if(index == graph.offset[static_cast<std::size_t>(vertex) + 1]){
                 color[static_cast<std::size_t>(vertex)] = 2;
                 stack.pop_back();
                 continue;
             }
-            const int id = graph[static_cast<std::size_t>(vertex)][index++];
+            const int id = graph.edge_ids[index++];
             const int to = edges[static_cast<std::size_t>(id)].second;
             if(color[static_cast<std::size_t>(to)] == 0){
                 parent[static_cast<std::size_t>(to)] = vertex;
@@ -101,20 +134,15 @@ inline CycleDetectionResult undirected_cycle_with_edges(
     if(n < 0 || edges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
         throw std::runtime_error("library assertion fault: range violation (undirected_cycle_with_edges).");
     }
-    std::vector<std::vector<std::pair<int, int>>> graph(static_cast<std::size_t>(n));
-    for(int id = 0; id < static_cast<int>(edges.size()); ++id){
-        const auto [from, to] = edges[static_cast<std::size_t>(id)];
-        if(from < 0 || n <= from || to < 0 || n <= to)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: range violation (undirected_cycle_with_edges).");
-        }
-        graph[static_cast<std::size_t>(from)].push_back({to, id});
-        graph[static_cast<std::size_t>(to)].push_back({from, id});
-    }
+    const cycle_detection_detail::EdgeAdjacency graph(
+        n, edges, true,
+        "library assertion fault: range violation (undirected_cycle_with_edges)."
+    );
 
     std::vector<char> color(static_cast<std::size_t>(n), 0);
     std::vector<int> parent(static_cast<std::size_t>(n), -1);
     std::vector<int> parent_edge(static_cast<std::size_t>(n), -1);
-    std::vector<std::size_t> next_edge(static_cast<std::size_t>(n), 0);
+    std::vector<std::size_t> next_edge = graph.offset;
     std::vector<int> stack;
     CycleDetectionResult result;
     for(int root = 0; root < n && result.edges.empty(); ++root){
@@ -124,12 +152,14 @@ inline CycleDetectionResult undirected_cycle_with_edges(
         while(!stack.empty() && result.edges.empty()){
             const int vertex = stack.back();
             auto& index = next_edge[static_cast<std::size_t>(vertex)];
-            if(index == graph[static_cast<std::size_t>(vertex)].size()){
+            if(index == graph.offset[static_cast<std::size_t>(vertex) + 1]){
                 color[static_cast<std::size_t>(vertex)] = 2;
                 stack.pop_back();
                 continue;
             }
-            const auto [to, id] = graph[static_cast<std::size_t>(vertex)][index++];
+            const int id = graph.edge_ids[index++];
+            const auto [from, other] = edges[static_cast<std::size_t>(id)];
+            const int to = from == vertex ? other : from;
             if(id == parent_edge[static_cast<std::size_t>(vertex)]) continue;
             if(color[static_cast<std::size_t>(to)] == 0){
                 parent[static_cast<std::size_t>(to)] = vertex;

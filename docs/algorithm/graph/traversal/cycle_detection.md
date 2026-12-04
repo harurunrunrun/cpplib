@@ -3,7 +3,7 @@ title: Cycle Detection (閉路検出) [cycle_detection] [GRL_4_A]
 documentation_of: ../../../../src/algorithm/graph/traversal/cycle_detection.hpp
 ---
 
-有向グラフ・無向グラフから閉路を 1 つ検出する。探索は非再帰の DFS で行うため、長い一本道でも再帰のスタックを消費しない。
+有向グラフ・無向グラフから閉路を 1 つ検出する。探索は非再帰の DFS で行うため、長い一本道でも再帰のスタックを消費しない。辺番号付きの隣接情報は頂点ごとの範囲を持つ連続領域に格納する。
 
 ## 型
 

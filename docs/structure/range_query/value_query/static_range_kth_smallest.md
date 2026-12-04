@@ -21,6 +21,7 @@ explicit StaticRangeKthSmallest(const vector<Value>& values)
 ```
 
 `values` から索引を構築する。
+大きな整数配列では、32 ビット以下の値と元の添字をまとめて整列し、各要素の順位を求める。値域の大きさが配列長以下の場合は、値域内の位置を添字として順位を求める。
 
 時間計算量は、配列の長さを $N$ として $O(\texttt{MAX_SIZE}\log(\texttt{MAX_SIZE}+1)+N\log(N+1))$（容量省略時は $O(N\log(N+1))$）である。
 

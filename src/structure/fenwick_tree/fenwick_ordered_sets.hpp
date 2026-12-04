@@ -4,21 +4,31 @@
 #include <algorithm>
 #include <cstddef>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 template<class Value>
 class FenwickOrderedSets{
     int n_;
-    std::vector<std::vector<Value>> coordinates_;
-    std::vector<std::vector<int>> bit_;
+    std::vector<Value> coordinates_;
+    std::vector<std::size_t> coordinate_offsets_;
+    std::vector<int> bit_;
+    std::vector<std::size_t> bit_offsets_;
 
-    static void add_bit(std::vector<int>& bit, int position, int delta){
-        for(++position; position < static_cast<int>(bit.size()); position += position & -position) bit[position] += delta;
+    void add_bit(int node, std::size_t position, int delta){
+        const std::size_t begin = bit_offsets_[node];
+        const std::size_t size = bit_offsets_[node + 1] - begin;
+        for(++position; position < size; position += position & -position){
+            bit_[begin + position] += delta;
+        }
     }
-    static int sum_bit(const std::vector<int>& bit, int right){
+    int sum_bit(int node, std::size_t right) const {
+        const std::size_t begin = bit_offsets_[node];
         int result = 0;
-        for(; right > 0; right -= right & -right) result += bit[right];
+        for(; right > 0; right -= right & -right){
+            result += bit_[begin + right];
+        }
         return result;
     }
 
@@ -26,36 +36,122 @@ public:
     FenwickOrderedSets(int n, const std::vector<std::pair<int, Value>>& possible_updates)
         : n_(n){
         if(n < 0) throw std::invalid_argument("FenwickOrderedSets: negative size");
-        coordinates_.resize(static_cast<std::size_t>(n) + 1);
-        bit_.resize(static_cast<std::size_t>(n) + 1);
+        std::vector<std::size_t> counts(static_cast<std::size_t>(n) + 1);
         for(const auto& [position, value]: possible_updates){
             if(position < 0 || position >= n_) throw std::out_of_range("FenwickOrderedSets: invalid position");
-            for(int p = position + 1; p <= n_; p += p & -p) coordinates_[p].push_back(value);
+            for(int p = position + 1; p <= n_; p += p & -p){
+                ++counts[p];
+            }
         }
+        coordinate_offsets_.assign(static_cast<std::size_t>(n_) + 2, 0);
+        for(int p = 0; p <= n_; ++p){
+            coordinate_offsets_[p + 1] = coordinate_offsets_[p] + counts[p];
+        }
+        if constexpr(std::is_default_constructible_v<Value>){
+            coordinates_.resize(coordinate_offsets_.back());
+            std::vector<std::size_t> cursor = coordinate_offsets_;
+            for(const auto& [position, value]: possible_updates){
+                for(int p = position + 1; p <= n_; p += p & -p){
+                    coordinates_[cursor[p]++] = value;
+                }
+            }
+
+            std::vector<std::size_t> compact_offsets(
+                static_cast<std::size_t>(n_) + 2
+            );
+            std::size_t source = 0;
+            std::size_t write = 0;
+            for(int p = 0; p <= n_; ++p){
+                compact_offsets[p] = write;
+                const std::size_t end = source + counts[p];
+                std::sort(
+                    coordinates_.begin() + source, coordinates_.begin() + end
+                );
+                const auto unique_end = std::unique(
+                    coordinates_.begin() + source, coordinates_.begin() + end
+                );
+                const std::size_t unique_position = static_cast<std::size_t>(
+                    unique_end - coordinates_.begin()
+                );
+                for(std::size_t read = source; read < unique_position; ++read){
+                    if(write != read){
+                        coordinates_[write] = std::move(coordinates_[read]);
+                    }
+                    ++write;
+                }
+                source = end;
+            }
+            compact_offsets[n_ + 1] = write;
+            coordinates_.resize(write);
+            coordinate_offsets_ = std::move(compact_offsets);
+        }else{
+            std::vector<std::size_t> update_indices(
+                coordinate_offsets_.back()
+            );
+            std::vector<std::size_t> cursor = coordinate_offsets_;
+            for(std::size_t index = 0;
+                index < possible_updates.size(); ++index){
+                const int position = possible_updates[index].first;
+                for(int p = position + 1; p <= n_; p += p & -p){
+                    update_indices[cursor[p]++] = index;
+                }
+            }
+            std::vector<std::size_t> compact_offsets(
+                static_cast<std::size_t>(n_) + 2
+            );
+            coordinates_.reserve(update_indices.size());
+            for(int p = 0; p <= n_; ++p){
+                compact_offsets[p] = coordinates_.size();
+                const std::size_t begin = coordinate_offsets_[p];
+                const std::size_t end = coordinate_offsets_[p + 1];
+                for(std::size_t position = begin; position < end; ++position){
+                    coordinates_.push_back(
+                        possible_updates[update_indices[position]].second
+                    );
+                }
+                auto group_begin = coordinates_.begin() + compact_offsets[p];
+                std::sort(group_begin, coordinates_.end());
+                coordinates_.erase(
+                    std::unique(group_begin, coordinates_.end()),
+                    coordinates_.end()
+                );
+            }
+            compact_offsets[n_ + 1] = coordinates_.size();
+            coordinate_offsets_ = std::move(compact_offsets);
+        }
+
+        bit_offsets_.assign(static_cast<std::size_t>(n_) + 2, 0);
+        std::size_t bit_size = 0;
         for(int p = 1; p <= n_; ++p){
-            auto& values = coordinates_[p];
-            std::sort(values.begin(), values.end());
-            values.erase(std::unique(values.begin(), values.end()), values.end());
-            bit_[p].assign(values.size() + 1, 0);
+            bit_offsets_[p] = bit_size;
+            bit_size += coordinate_offsets_[p + 1] -
+                coordinate_offsets_[p] + 1;
         }
+        bit_offsets_[n_ + 1] = bit_size;
+        bit_.assign(bit_size, 0);
     }
     int size() const noexcept { return n_; }
     void add(int position, const Value& value, int delta = 1){
         if(position < 0 || position >= n_) throw std::out_of_range("FenwickOrderedSets: invalid position");
         for(int p = position + 1; p <= n_; p += p & -p){
-            const auto it = std::lower_bound(coordinates_[p].begin(), coordinates_[p].end(), value);
-            if(it == coordinates_[p].end() || *it != value)
+            const auto begin = coordinates_.begin() + coordinate_offsets_[p];
+            const auto end = coordinates_.begin() + coordinate_offsets_[p + 1];
+            const auto it = std::lower_bound(begin, end, value);
+            if(it == end || *it != value)
                 throw std::invalid_argument("FenwickOrderedSets: value was not registered");
-            add_bit(bit_[p], static_cast<int>(it - coordinates_[p].begin()), delta);
+            add_bit(p, static_cast<std::size_t>(it - begin), delta);
         }
     }
     int prefix_count_less(int right, const Value& value) const {
         if(right < 0 || right > n_) throw std::out_of_range("FenwickOrderedSets: invalid range");
         int result = 0;
         for(int p = right; p > 0; p -= p & -p){
-            const int count = static_cast<int>(std::lower_bound(coordinates_[p].begin(), coordinates_[p].end(), value)
-                                               - coordinates_[p].begin());
-            result += sum_bit(bit_[p], count);
+            const auto begin = coordinates_.begin() + coordinate_offsets_[p];
+            const auto end = coordinates_.begin() + coordinate_offsets_[p + 1];
+            const std::size_t count = static_cast<std::size_t>(
+                std::lower_bound(begin, end, value) - begin
+            );
+            result += sum_bit(p, count);
         }
         return result;
     }

@@ -1,27 +1,12 @@
 #ifndef CPPLIB_SRC_ALGORITHM_STRING_SUFFIX_COUNT_DISTINCT_SUBSTRINGS_OF_LENGTH_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_STRING_SUFFIX_COUNT_DISTINCT_SUBSTRINGS_OF_LENGTH_HPP_INCLUDED
 
+#include <array>
 #include <cstddef>
 #include <string>
 
 #include "suffix_array.hpp"
 #include "suffix_automaton.hpp"
-
-inline long long count_distinct_substrings_of_length(
-    const std::string& sequence,
-    int length
-){
-    if(length <= 0 ||
-       sequence.size() < static_cast<std::size_t>(length)) return 0;
-    const suffix_automaton_internal::ByteSuffixAutomaton automaton(sequence);
-    long long result = 0;
-    for(int state = 1; state < automaton.size(); ++state){
-        const auto& current = automaton[state];
-        if(automaton[current.link].length < length &&
-           length <= current.length) ++result;
-    }
-    return result;
-}
 
 template<class Sequence>
 long long count_distinct_substrings_of_length(
@@ -44,6 +29,26 @@ long long count_distinct_substrings_of_length(
         previous_suffix_is_long_enough = long_enough;
     }
     return result;
+}
+
+inline long long count_distinct_substrings_of_length(
+    const std::string& sequence,
+    int length
+){
+    if(length <= 0 || sequence.size() < static_cast<std::size_t>(length)) return 0;
+    (void)suffix_automaton_internal::checked_byte_suffix_automaton_state_capacity(sequence.size());
+    if(sequence.size() == static_cast<std::size_t>(length)) return 1;
+    if(length == 1){
+        std::array<bool, 256> used{};
+        int result = 0;
+        for(unsigned char byte: sequence){
+            if(used[byte]) continue;
+            used[byte] = true;
+            if(++result == 256) break;
+        }
+        return result;
+    }
+    return count_distinct_substrings_of_length<std::string>(sequence, length);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_STRING_SUFFIX_COUNT_DISTINCT_SUBSTRINGS_OF_LENGTH_HPP_INCLUDED

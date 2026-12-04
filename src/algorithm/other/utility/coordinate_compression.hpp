@@ -6,10 +6,54 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+
+namespace cpplib_detail{
+
+template<class T>
+inline constexpr bool supports_packed_coordinate_indices = std::is_integral_v<T>
+    && sizeof(T) <= sizeof(std::uint32_t) && !std::is_same_v<T, bool>;
+
+template<class T>
+bool compress_dense_integral_coordinates(
+    const std::vector<T>& source, std::int64_t minimum, std::uint64_t range,
+    std::vector<T>& values, std::vector<unsigned>& ids
+){
+    static_assert(supports_packed_coordinate_indices<T>);
+    if(range > source.size()) return false;
+    const auto offset = [minimum](T value){
+        return static_cast<std::size_t>(static_cast<std::int64_t>(value) - minimum);
+    };
+    std::vector<int> code(static_cast<std::size_t>(range), -1);
+    for(T value: source) code[offset(value)] = 0;
+    for(std::size_t i = 0; i < code.size(); ++i){
+        if(code[i] == -1) continue;
+        code[i] = static_cast<int>(values.size());
+        values.push_back(static_cast<T>(minimum + static_cast<std::int64_t>(i)));
+    }
+    for(std::size_t i = 0; i < source.size(); ++i) ids[i] = static_cast<unsigned>(code[offset(source[i])]);
+    return true;
+}
+
+template<class T>
+std::vector<std::uint64_t> order_packed_coordinate_indices(
+    const std::vector<T>& source, std::int64_t minimum
+){
+    static_assert(supports_packed_coordinate_indices<T>);
+    std::vector<std::uint64_t> ordered(source.size());
+    for(std::size_t i = 0; i < source.size(); ++i){
+        const auto offset = static_cast<std::uint64_t>(static_cast<std::int64_t>(source[i]) - minimum);
+        ordered[i] = (offset << 32) | static_cast<std::uint32_t>(i);
+    }
+    std::sort(ordered.begin(), ordered.end());
+    return ordered;
+}
+
+} // namespace cpplib_detail
 
 template<class T, int MAX_SIZE = -1>
 struct CoordinateCompression{

@@ -50,11 +50,11 @@ inline std::uint64_t integer_square_root(std::uint64_t value){
 
 struct MobiusPrefix{
     std::vector<std::int8_t> odd_mobius;
-    std::vector<std::int32_t> mertens;
+    std::vector<std::int32_t> mertens_values;
 
     explicit MobiusPrefix(std::size_t limit):
         odd_mobius((limit + 1) / 2, 1),
-        mertens(limit + 1)
+        mertens_values(limit - limit / 4 + 1)
     {
         std::vector<bool> composite(odd_mobius.size(), false);
         for(std::size_t prime = 3; prime <= limit; prime += 2){
@@ -84,13 +84,24 @@ struct MobiusPrefix{
         }
 
         std::int32_t sum = 0;
+        std::size_t value = 1, output = 1;
         // For odd d, mu(2d) = -mu(d), and every multiple of four has mu = 0.
-        for(std::size_t value = 1; value <= limit; ++value){
-            if(value & 1U) sum += odd_mobius[value / 2];
-            else if(value & 2U) sum -= odd_mobius[value / 4];
-            mertens[value] = sum;
+        for(; value + 2 <= limit; value += 4){
+            sum += odd_mobius[value / 2];
+            mertens_values[output++] = sum;
+            sum -= odd_mobius[value / 4];
+            mertens_values[output++] = sum;
+            sum += odd_mobius[value / 2 + 1];
+            mertens_values[output++] = sum;
         }
+        if(value <= limit){
+            sum += odd_mobius[value / 2];
+            mertens_values[output++] = sum;
+        }
+        if(value + 1 <= limit) mertens_values[output] = sum - odd_mobius[value / 4];
     }
+
+    std::int32_t mertens(std::size_t value) const{ return mertens_values[value - value / 4]; }
 };
 
 } // namespace counting_squarefrees_internal
@@ -108,13 +119,36 @@ inline std::uint64_t count_squarefree_numbers(std::uint64_t n){
     const std::uint64_t sieve_limit = integer_square_root(n / split_count);
     MobiusPrefix prefix(static_cast<std::size_t>(sieve_limit));
 
+    std::uint64_t direct_limit = sieve_limit;
+    if(sieve_limit >= 4096){
+        direct_limit = std::min(sieve_limit,
+            2 * static_cast<std::uint64_t>(std::cbrt(static_cast<double>(n))));
+    }
     std::int64_t small_part = 0;
-    for(std::uint64_t divisor = 1; divisor <= sieve_limit; divisor += 2){
+    for(std::uint64_t divisor = 1; divisor <= direct_limit; divisor += 2){
         const auto sign = prefix.odd_mobius[divisor / 2];
         if(sign == 0) continue;
         const std::uint64_t quotient = n / (divisor * divisor);
-        const std::uint64_t twice_quotient = divisor <= sieve_limit / 2 ? quotient / 4 : 0;
+        const std::uint64_t twice_quotient = divisor <= direct_limit / 2 ? quotient / 4 : 0;
         small_part += sign * static_cast<std::int64_t>(quotient - twice_quotient);
+    }
+    if(direct_limit < sieve_limit){
+        // Near the end of the sieve, many consecutive divisors have the same quotient.
+        std::uint64_t previous = direct_limit;
+        const std::uint64_t start = direct_limit + 1;
+        const std::uint64_t last_quotient = n / (sieve_limit * sieve_limit);
+        for(std::uint64_t quotient = n / (start * start); quotient > last_quotient; --quotient){
+            const std::uint64_t limit = n / quotient;
+            auto right = static_cast<std::uint64_t>(std::sqrt(static_cast<double>(limit)));
+            // Products fit in 64 bits because limit is at most n <= 10^18.
+            while((right + 1) * (right + 1) <= limit) ++right;
+            while(right * right > limit) --right;
+            small_part += static_cast<std::int64_t>(prefix.mertens(right) - prefix.mertens(previous))
+                * static_cast<std::int64_t>(quotient);
+            previous = right;
+        }
+        small_part += static_cast<std::int64_t>(prefix.mertens(sieve_limit) - prefix.mertens(previous))
+            * static_cast<std::int64_t>(last_quotient);
     }
 
     std::vector<std::int64_t> large_mertens(
@@ -128,7 +162,7 @@ inline std::uint64_t count_squarefree_numbers(std::uint64_t n){
         for(std::uint32_t left = 2; left <= root; ++left){
             const std::uint32_t quotient = value / left;
             if(quotient <= sieve_limit){
-                mertens_value -= prefix.mertens[quotient];
+                mertens_value -= prefix.mertens(quotient);
             }else{
                 const std::uint64_t mapped_index = index * left * left;
                 if(mapped_index >= split_count)[[unlikely]]{
@@ -141,7 +175,7 @@ inline std::uint64_t count_squarefree_numbers(std::uint64_t n){
         std::uint32_t previous = root;
         for(std::uint32_t quotient = value / (root + 1); quotient != 0; --quotient){
             const std::uint32_t right = value / quotient;
-            mertens_value -= static_cast<std::int64_t>(right - previous) * prefix.mertens[quotient];
+            mertens_value -= static_cast<std::int64_t>(right - previous) * prefix.mertens(quotient);
             previous = right;
         }
         large_mertens[index] = mertens_value;
@@ -150,7 +184,7 @@ inline std::uint64_t count_squarefree_numbers(std::uint64_t n){
 
     const std::int64_t large_part = large_mertens_sum -
         static_cast<std::int64_t>(split_count - 1) *
-        prefix.mertens[sieve_limit];
+        prefix.mertens(sieve_limit);
     const std::int64_t answer = small_part + large_part;
     if(answer < 0 || static_cast<std::uint64_t>(answer) > n)[[unlikely]]{
         throw std::logic_error("invalid squarefree count");

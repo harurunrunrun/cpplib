@@ -1,21 +1,65 @@
 #ifndef CPPLIB_SRC_ALGORITHM_MATH_NUMBER_THEORY_MODULAR_TETRATION_MOD_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_MATH_NUMBER_THEORY_MODULAR_TETRATION_MOD_HPP_INCLUDED
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 
 namespace tetration_mod_internal{
 
+inline constexpr std::uint32_t trial_prime_limit = std::uint32_t{1} << 16;
+inline constexpr auto odd_composite_flags = []{
+    struct {
+        bool odd[trial_prime_limit / 2]{};
+    } composite;
+    for(std::uint32_t prime = 3; prime * prime < trial_prime_limit; prime += 2){
+        if(composite.odd[prime / 2]) continue;
+        // The odd number 2 * i + 1 is represented at index i.
+        for(std::uint32_t index = prime * prime / 2;
+            index < trial_prime_limit / 2; index += prime){
+            composite.odd[index] = true;
+        }
+    }
+    return composite;
+}();
+
+inline constexpr auto odd_trial_primes = []{
+    // There are 6,542 primes below 2^16, including 2.
+    std::array<std::uint16_t, 6'541> primes{};
+    std::size_t count = 0;
+    for(std::uint32_t index = 1; index < trial_prime_limit / 2; ++index){
+        if(!odd_composite_flags.odd[index]){
+            primes[count++] = static_cast<std::uint16_t>(2 * index + 1);
+        }
+    }
+    return primes;
+}();
+static_assert(odd_trial_primes.back() != 0);
+
 inline std::uint32_t totient(std::uint32_t value){
+    if(value < 2) return value;
     std::uint32_t result = value;
     std::uint32_t remaining = value;
-    for(std::uint32_t prime = 2;
-        static_cast<std::uint64_t>(prime) * prime <= remaining; ++prime){
-        if(remaining % prime != 0) continue;
+    const auto remove_factor = [&](std::uint32_t prime){
+        if(remaining % prime != 0) return;
         result = result / prime * (prime - 1);
         do{
             remaining /= prime;
         }while(remaining % prime == 0);
+    };
+    remove_factor(2);
+
+    if(remaining < trial_prime_limit){
+        for(std::uint32_t divisor = 3; divisor * divisor <= remaining; divisor += 2){
+            remove_factor(divisor);
+        }
+    }else{
+        // No divisor below sqrt(UINT32_MAX) exceeds the 16-bit prime table.
+        for(const std::uint32_t prime: odd_trial_primes){
+            if(prime * prime > remaining) break;
+            remove_factor(prime);
+        }
     }
     if(remaining > 1) result = result / remaining * (remaining - 1);
     return result;

@@ -2,7 +2,9 @@
 #define CPPLIB_SRC_ALGORITHM_OTHER_OFFLINE_QUERY_POINT_RECTANGLE_OFFLINE_POINT_ADD_RECTANGLE_SUM_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <numeric>
 #include <stdexcept>
 #include <type_traits>
@@ -129,10 +131,43 @@ public:
         std::sort(y_coordinates.begin(), y_coordinates.end());
         y_coordinates.erase(std::unique(y_coordinates.begin(), y_coordinates.end()), y_coordinates.end());
         if(y_coordinates.size() <= 64) return solve_with_index();
+
+        constexpr bool bucket_coordinates = std::is_integral_v<Coordinate>
+            && sizeof(Coordinate) <= sizeof(std::uint64_t);
+        std::vector<std::size_t> bucket_offsets;
+        std::uint64_t y_origin = 0;
+        int y_shift = 0;
+        const auto bucket = [&](const Coordinate& y){
+            if constexpr(bucket_coordinates){
+                return static_cast<std::size_t>((static_cast<std::uint64_t>(y) - y_origin) >> y_shift);
+            }else{
+                return std::size_t(0);
+            }
+        };
+        if constexpr(bucket_coordinates){
+            if(y_coordinates.size() >= 16384){
+                y_origin = static_cast<std::uint64_t>(y_coordinates.front());
+                const auto y_span = static_cast<std::uint64_t>(y_coordinates.back()) - y_origin;
+                y_shift = std::max(0, static_cast<int>(std::bit_width(y_span)) - 11);
+                bucket_offsets.resize(bucket(y_coordinates.back()) + 2);
+                for(auto y: y_coordinates) ++bucket_offsets[bucket(y) + 1];
+                if(*std::max_element(bucket_offsets.begin(), bucket_offsets.end()) > y_coordinates.size() / 2){
+                    bucket_offsets.clear();
+                }else{
+                    std::partial_sum(bucket_offsets.begin(), bucket_offsets.end(), bucket_offsets.begin());
+                }
+            }
+        }
         const auto rank = [&](const Coordinate& y){
-            return static_cast<std::size_t>(
-                std::lower_bound(y_coordinates.begin(), y_coordinates.end(), y) - y_coordinates.begin()
-            );
+            auto first = y_coordinates.begin(), last = y_coordinates.end();
+            if(!bucket_offsets.empty()){
+                if(y < y_coordinates.front()) return std::size_t(0);
+                if(y_coordinates.back() < y) return y_coordinates.size();
+                const auto group = bucket(y);
+                first += bucket_offsets[group];
+                last = y_coordinates.begin() + bucket_offsets[group + 1];
+            }
+            return static_cast<std::size_t>(std::lower_bound(first, last, y) - y_coordinates.begin());
         };
 
         struct Event{

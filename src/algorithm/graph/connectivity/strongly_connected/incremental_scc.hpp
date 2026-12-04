@@ -17,6 +17,48 @@ struct Edge{
     int to;
 };
 
+inline bool assign_functional_merge_times(
+    int vertex_count,
+    std::span<const Edge> edges,
+    std::vector<int>& merge_time
+){
+    if(edges.size() > static_cast<std::size_t>(vertex_count)) return false;
+    std::vector<int> outgoing(vertex_count, -1);
+    for(std::size_t index = 0; index < edges.size(); ++index){
+        int& edge_index = outgoing[edges[index].from];
+        if(edge_index != -1) return false;
+        edge_index = static_cast<int>(index);
+    }
+
+    // With at most one outgoing edge, only directed cycles can merge.
+    // Mark each vertex with the start of the walk that first reached it.
+    std::vector<int> walk(vertex_count, -1);
+    for(int start = 0; start < vertex_count; ++start){
+        if(walk[start] != -1) continue;
+        int vertex = start;
+        while(vertex != -1 && walk[vertex] == -1){
+            walk[vertex] = start;
+            const int edge_index = outgoing[vertex];
+            vertex = edge_index == -1 ? -1 : edges[edge_index].to;
+        }
+        if(vertex == -1 || walk[vertex] != start) continue;
+
+        const int cycle_start = vertex;
+        int last_time = 0;
+        do{
+            const Edge& edge = edges[outgoing[vertex]];
+            last_time = std::max(last_time, edge.index + 1);
+            vertex = edge.to;
+        }while(vertex != cycle_start);
+        do{
+            const Edge& edge = edges[outgoing[vertex]];
+            merge_time[edge.index] = last_time;
+            vertex = edge.to;
+        }while(vertex != cycle_start);
+    }
+    return true;
+}
+
 inline std::vector<int> strongly_connected_components(
     int vertex_count,
     std::span<const Edge> edges,
@@ -111,6 +153,11 @@ inline std::vector<int> incremental_scc(
         else records.push_back({index, from, to});
     }
     if(records.size() >= 4096 && records.size() >= static_cast<std::size_t>(vertex_count) / 2){
+        if(incremental_scc_internal::assign_functional_merge_times(
+            vertex_count, records, merge_time
+        )){
+            return merge_time;
+        }
         // Edges between final SCCs can never be internal at an earlier time.
         const auto final_component = incremental_scc_internal::strongly_connected_components(
             vertex_count, records, edge_count);

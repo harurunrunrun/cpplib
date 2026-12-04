@@ -1,11 +1,13 @@
 #ifndef CPPLIB_SRC_STRUCTURE_HASH_PERFECT_HASH_SET_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_HASH_PERFECT_HASH_SET_HPP_INCLUDED
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -91,14 +93,22 @@ class PerfectHashSet {
         if (input.empty()) return;
         const std::size_t table_size = next_power_of_two(input.size());
         const MultiplyShift family = random_family();
-        std::vector<std::vector<std::size_t>> groups(table_size);
+        constexpr std::size_t none =
+            std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> group_first(table_size, none);
+        std::vector<std::size_t> group_last(table_size, none);
+        std::vector<std::size_t> next;
         keys.reserve(input.size());
         hashes.reserve(input.size());
+        next.reserve(input.size());
         for (const Key& key : input) {
             const std::uint64_t hash_value = base_hash(key);
-            auto& group = groups[index_with(hash_value, family, table_size)];
+            const std::size_t group = index_with(
+                hash_value, family, table_size
+            );
             bool duplicate = false;
-            for (const std::size_t index : group) {
+            for (std::size_t index = group_first[group];
+                 index != none; index = next[index]) {
                 if (hashes[index] != hash_value) continue;
                 if (!equal_(keys[index], key)) {
                     throw std::invalid_argument(
@@ -109,9 +119,16 @@ class PerfectHashSet {
                 break;
             }
             if (!duplicate) {
-                group.push_back(keys.size());
+                const std::size_t index = keys.size();
                 keys.push_back(key);
                 hashes.push_back(hash_value);
+                next.push_back(none);
+                if (group_first[group] == none) {
+                    group_first[group] = index;
+                } else {
+                    next[group_last[group]] = index;
+                }
+                group_last[group] = index;
             }
         }
     }
@@ -149,7 +166,8 @@ public:
         }
 
         const std::size_t first_size = next_power_of_two(new_size);
-        std::vector<std::vector<std::size_t>> groups;
+        std::vector<std::size_t> group_offsets(first_size + 1);
+        std::vector<std::size_t> group_indices(new_size);
         MultiplyShift first_family;
         constexpr std::size_t maximum =
             std::numeric_limits<std::size_t>::max();
@@ -157,16 +175,16 @@ public:
             new_size > maximum / 8 ? maximum : 8 * new_size;
         while (true) {
             const MultiplyShift candidate_family = random_family();
-            std::vector<std::vector<std::size_t>> candidate(first_size);
+            std::fill(group_offsets.begin(), group_offsets.end(), 0);
             for (std::size_t index = 0; index < new_size; ++index) {
-                candidate[index_with(
+                ++group_offsets[index_with(
                     hashes[index], candidate_family, first_size
-                )].push_back(index);
+                ) + 1];
             }
             std::size_t square_sum = 0;
             bool excessive = false;
-            for (const auto& group : candidate) {
-                const std::size_t count = group.size();
+            for (std::size_t i = 1; i <= first_size; ++i) {
+                const std::size_t count = group_offsets[i];
                 if (count == 0) continue;
                 if (count > maximum / count) {
                     excessive = true;
@@ -182,28 +200,46 @@ public:
             }
             if (!excessive && square_sum <= square_limit) {
                 first_family = candidate_family;
-                groups = std::move(candidate);
+                std::partial_sum(
+                    group_offsets.begin(), group_offsets.end(),
+                    group_offsets.begin()
+                );
+                for (std::size_t index = 0; index < new_size; ++index) {
+                    const std::size_t group = index_with(
+                        hashes[index], candidate_family, first_size
+                    );
+                    group_indices[group_offsets[group]++] = index;
+                }
+                std::move_backward(
+                    group_offsets.begin(), group_offsets.end() - 1,
+                    group_offsets.end()
+                );
+                group_offsets.front() = 0;
                 break;
             }
         }
 
         std::vector<Bucket> new_buckets(first_size);
         for (std::size_t i = 0; i < first_size; ++i) {
-            const auto& group = groups[i];
-            if (group.empty()) continue;
+            const std::size_t group_begin = group_offsets[i];
+            const std::size_t group_end = group_offsets[i + 1];
+            const std::size_t group_size = group_end - group_begin;
+            if (group_size == 0) continue;
             Bucket& bucket = new_buckets[i];
-            if (group.size() == 1) {
+            if (group_size == 1) {
                 bucket.slots.resize(1);
-                bucket.slots[0] = keys[group[0]];
+                bucket.slots[0] = keys[group_indices[group_begin]];
                 continue;
             }
             const std::size_t table_size =
-                second_level_size(group.size());
+                second_level_size(group_size);
             while (true) {
                 bucket.family = random_family();
                 bucket.slots.assign(table_size, std::nullopt);
                 bool collision = false;
-                for (const std::size_t key_index : group) {
+                for (std::size_t position = group_begin;
+                     position < group_end; ++position) {
+                    const std::size_t key_index = group_indices[position];
                     const std::size_t slot = index_with(
                         hashes[key_index], bucket.family, table_size
                     );

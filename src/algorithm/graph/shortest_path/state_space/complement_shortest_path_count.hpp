@@ -1,12 +1,54 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_COMPLEMENT_SHORTEST_PATH_COUNT_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_COMPLEMENT_SHORTEST_PATH_COUNT_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "complement_shortest_path.hpp"
+
+namespace complement_shortest_path_count_detail{
+
+class Adjacency{
+    std::vector<std::size_t> offset_;
+    std::vector<int> vertices_;
+
+public:
+    Adjacency(
+        int vertex_count,
+        const std::vector<std::pair<int, int>>& edges
+    ): offset_(static_cast<std::size_t>(vertex_count) + 1){
+        for(const auto& [first, second]: edges){
+            if(first == second) continue;
+            ++offset_[static_cast<std::size_t>(first) + 1];
+            ++offset_[static_cast<std::size_t>(second) + 1];
+        }
+        std::partial_sum(offset_.begin(), offset_.end(), offset_.begin());
+        vertices_.resize(offset_.back());
+        for(const auto& [first, second]: edges){
+            if(first == second) continue;
+            vertices_[offset_[static_cast<std::size_t>(first)]++] = second;
+            vertices_[offset_[static_cast<std::size_t>(second)]++] = first;
+        }
+        std::move_backward(offset_.begin(), offset_.end() - 1, offset_.end());
+        offset_.front() = 0;
+    }
+
+    std::size_t size() const noexcept{ return offset_.size() - 1; }
+
+    std::span<const int> operator[](std::size_t vertex) const{
+        const std::size_t begin = offset_[vertex];
+        return std::span<const int>(vertices_).subspan(
+            begin, offset_[vertex + 1] - begin
+        );
+    }
+};
+
+}  // namespace complement_shortest_path_count_detail
 
 inline long long complement_shortest_path_count(
     int vertex_count,
@@ -23,9 +65,6 @@ inline long long complement_shortest_path_count(
         );
     }
 
-    std::vector<std::vector<int>> excluded(
-        static_cast<std::size_t>(vertex_count)
-    );
     for(const auto& [first, second]: excluded_edges){
         if(first < 0 || vertex_count <= first ||
            second < 0 || vertex_count <= second){
@@ -34,11 +73,13 @@ inline long long complement_shortest_path_count(
                 "(complement_shortest_path_count)."
             );
         }
-        if(first == second) continue;
-        excluded[static_cast<std::size_t>(first)].push_back(second);
-        excluded[static_cast<std::size_t>(second)].push_back(first);
     }
-    const auto shortest = complement_shortest_path(excluded, source);
+    const complement_shortest_path_count_detail::Adjacency excluded(
+        vertex_count, excluded_edges
+    );
+    const auto shortest = complement_shortest_path_detail::search(
+        excluded, source
+    );
     const int target_distance = shortest.dist[static_cast<std::size_t>(target)];
     if(target_distance == -1) return -1;
     if(target_distance <= 1) return 1 % modulus;

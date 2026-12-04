@@ -5,6 +5,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -145,6 +146,61 @@ bool prefer_x_compression(const std::vector<RectangleUnionRectangle<T>>& rectang
     });
 }
 
+template<class Result, class Index = std::size_t, class T>
+Result sweep_normalized_area(const std::vector<RectangleUnionRectangle<T>>& rectangles, std::size_t rectangle_count){
+    using Length = Measure<Result>;
+    std::vector<T> ys;
+    std::vector<rectangle_union_internal::Event<T>> events;
+    {
+        std::vector<std::pair<T, Index>> endpoints;
+        endpoints.reserve(rectangle_count * 2);
+        for(std::size_t i = 0; i < rectangles.size(); ++i){
+            const auto& rect = rectangles[i];
+            if(rect.x1 == rect.x2 || rect.y1 == rect.y2) continue;
+            endpoints.emplace_back(rect.y1, static_cast<Index>(2 * i));
+            endpoints.emplace_back(rect.y2, static_cast<Index>(2 * i + 1));
+        }
+        std::sort(endpoints.begin(), endpoints.end(), [](const auto& lhs, const auto& rhs){
+            return lhs.first < rhs.first;
+        });
+        std::vector<int> ranks(2 * rectangles.size());
+        ys.reserve(endpoints.size());
+        for(const auto& [coordinate, index]: endpoints){
+            if(ys.empty() || !(ys.back() == coordinate)){
+                if(ys.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max())
+                    || ys.size() == std::numeric_limits<std::size_t>::max() / 4){
+                    throw std::length_error("too many rectangle union coordinates");
+                }
+                ys.push_back(coordinate);
+            }
+            ranks[index] = static_cast<int>(ys.size() - 1);
+        }
+        events.reserve(endpoints.size());
+        for(std::size_t i = 0; i < rectangles.size(); ++i){
+            const auto y1 = ranks[2 * i], y2 = ranks[2 * i + 1];
+            if(y1 == y2) continue;
+            events.push_back({rectangles[i].x1, y1, y2, 1});
+            events.push_back({rectangles[i].x2, y1, y2, -1});
+        }
+    }
+    std::sort(events.begin(), events.end(), [](const auto& lhs, const auto& rhs){
+        return lhs.x < rhs.x;
+    });
+    rectangle_union_internal::SegmentTree<T> seg(ys);
+    Length answer(0);
+    T previous_x = events[0].x;
+    for(std::size_t i = 0; i < events.size();){
+        T x = events[i].x;
+        answer += seg.all() * (static_cast<Length>(x) - static_cast<Length>(previous_x));
+        while(i < events.size() && events[i].x == x){
+            seg.add(events[i].y1, events[i].y2, events[i].delta);
+            i++;
+        }
+        previous_x = x;
+    }
+    return static_cast<Result>(answer);
+}
+
 template<class T>
 T sweep_area(std::vector<RectangleUnionRectangle<T>> rectangles){
     using Length = rectangle_union_internal::Measure<T>;
@@ -188,56 +244,38 @@ T sweep_area(std::vector<RectangleUnionRectangle<T>> rectangles){
         return static_cast<T>(covered * thickness);
     }
 
-    std::vector<T> ys;
-    std::vector<rectangle_union_internal::Event<T>> events;
-    {
-        std::vector<std::pair<T, std::size_t>> endpoints;
-        endpoints.reserve(rectangle_count * 2);
-        for(std::size_t i = 0; i < rectangles.size(); ++i){
-            const auto& rect = rectangles[i];
-            if(rect.x1 == rect.x2 || rect.y1 == rect.y2) continue;
-            endpoints.emplace_back(rect.y1, 2 * i);
-            endpoints.emplace_back(rect.y2, 2 * i + 1);
-        }
-        std::sort(endpoints.begin(), endpoints.end(), [](const auto& lhs, const auto& rhs){
-            return lhs.first < rhs.first;
-        });
-        std::vector<int> ranks(2 * rectangles.size());
-        ys.reserve(endpoints.size());
-        for(const auto& [coordinate, index]: endpoints){
-            if(ys.empty() || !(ys.back() == coordinate)){
-                if(ys.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max())
-                    || ys.size() == std::numeric_limits<std::size_t>::max() / 4){
-                    throw std::length_error("too many rectangle union coordinates");
-                }
-                ys.push_back(coordinate);
+    if constexpr(std::is_integral_v<T> && sizeof(T) > sizeof(std::uint32_t) && sizeof(T) <= sizeof(std::uint64_t)){
+        constexpr auto max_coordinate = std::numeric_limits<std::uint32_t>::max();
+        if(rectangle_count >= 4096 && rectangle_count <= max_coordinate / 2){
+            T min_x = first->x1, max_x = first->x2;
+            T min_y = first->y1, max_y = first->y2;
+            for(const auto& rect: rectangles){
+                if(rect.x1 == rect.x2 || rect.y1 == rect.y2) continue;
+                min_x = std::min(min_x, rect.x1);
+                max_x = std::max(max_x, rect.x2);
+                min_y = std::min(min_y, rect.y1);
+                max_y = std::max(max_y, rect.y2);
             }
-            ranks[index] = static_cast<int>(ys.size() - 1);
-        }
-        events.reserve(endpoints.size());
-        for(std::size_t i = 0; i < rectangles.size(); ++i){
-            const auto y1 = ranks[2 * i], y2 = ranks[2 * i + 1];
-            if(y1 == y2) continue;
-            events.push_back({rectangles[i].x1, y1, y2, 1});
-            events.push_back({rectangles[i].x2, y1, y2, -1});
+            const auto origin_x = static_cast<Length>(min_x), origin_y = static_cast<Length>(min_y);
+            // The shifted coordinates fit in 32 bits while differences retain the full area width.
+            if(static_cast<Length>(max_x) - origin_x <= max_coordinate
+                && static_cast<Length>(max_y) - origin_y <= max_coordinate){
+                std::vector<RectangleUnionRectangle<std::uint32_t>> compact;
+                compact.reserve(rectangle_count);
+                for(const auto& rect: rectangles){
+                    if(rect.x1 == rect.x2 || rect.y1 == rect.y2) continue;
+                    compact.push_back({
+                        static_cast<std::uint32_t>(static_cast<Length>(rect.x1) - origin_x),
+                        static_cast<std::uint32_t>(static_cast<Length>(rect.y1) - origin_y),
+                        static_cast<std::uint32_t>(static_cast<Length>(rect.x2) - origin_x),
+                        static_cast<std::uint32_t>(static_cast<Length>(rect.y2) - origin_y)});
+                }
+                std::vector<RectangleUnionRectangle<T>>().swap(rectangles);
+                return sweep_normalized_area<T, std::uint32_t>(compact, rectangle_count);
+            }
         }
     }
-    std::sort(events.begin(), events.end(), [](const auto& lhs, const auto& rhs){
-        return lhs.x < rhs.x;
-    });
-    rectangle_union_internal::SegmentTree<T> seg(ys);
-    Length answer(0);
-    T previous_x = events[0].x;
-    for(std::size_t i = 0; i < events.size();){
-        T x = events[i].x;
-        answer += seg.all() * (static_cast<Length>(x) - static_cast<Length>(previous_x));
-        while(i < events.size() && events[i].x == x){
-            seg.add(events[i].y1, events[i].y2, events[i].delta);
-            i++;
-        }
-        previous_x = x;
-    }
-    return static_cast<T>(answer);
+    return sweep_normalized_area<T>(rectangles, rectangle_count);
 }
 
 } // namespace rectangle_union_internal

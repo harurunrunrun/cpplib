@@ -112,13 +112,15 @@ void accumulate_cross_terms(
     };
     std::vector<Coefficients> small_terms(root + 1);
     constexpr bool telescope_lower_bounds = CrossSum<T>::telescope_lower_bounds;
+    // Modular division supplies the negated divisor once for all cross terms.
+    constexpr bool negate_second = Reverse && !telescope_lower_bounds;
     std::vector<T> lower_cross;
     if constexpr(telescope_lower_bounds) lower_cross.resize(root + 1);
 
     const auto coefficients = [&](std::size_t begin, std::size_t end){
         return Coefficients{
             first[end] - first[begin - 1],
-            Reverse ? second[begin - 1] - second[end] : second[end] - second[begin - 1]
+            negate_second ? second[begin - 1] - second[end] : second[end] - second[begin - 1]
         };
     };
     const auto cross = [](const Coefficients& x, const Coefficients& y){
@@ -129,7 +131,7 @@ void accumulate_cross_terms(
         }
     };
     const auto prefix = [&](std::size_t end){
-        return Coefficients{first[end], Reverse ? T{} - second[end] : second[end]};
+        return Coefficients{first[end], negate_second ? T{} - second[end] : second[end]};
     };
     const auto add_interval = [&](std::size_t begin, std::size_t end, const T& contribution){
         result[begin] += contribution;
@@ -200,7 +202,7 @@ void accumulate_cross_terms(
             const std::uint64_t quotient = maximum / x;
             const std::size_t last = count - x + 1;
             const std::size_t last_y = std::min<std::uint64_t>(x - 1, quotient / x);
-            if constexpr(!Reverse && telescope_lower_bounds){
+            if constexpr(telescope_lower_bounds){
                 if(last_y >= 2){
                     const std::size_t last_small_y = std::min(last_y, root / x);
                     for(std::size_t y = 2; y <= last_small_y; ++y){
@@ -311,9 +313,14 @@ std::vector<T> dirichlet_prefix_division(
     const std::size_t count = index.size();
     std::vector<T> result =
         dirichlet_prefix_detail::add_sentinel(dividend_prefix, count);
-    const std::vector<T> divisor =
+    std::vector<T> divisor_values =
         dirichlet_prefix_detail::add_sentinel(divisor_prefix, count);
+    const auto& divisor = divisor_values;
     const T unit_inverse = T{1} / divisor[1];
+    constexpr bool negate_divisor = dirichlet_prefix_detail::CrossSum<T>::telescope_lower_bounds;
+    if constexpr(negate_divisor){
+        for(auto& value: divisor_values) value = -value;
+    }
     for(std::size_t order = count; order >= 2; --order){
         result[order] -= result[order - 1];
     }
@@ -326,10 +333,15 @@ std::vector<T> dirichlet_prefix_division(
         result,
         divisor,
         [&](std::size_t order){
-            return unit_inverse * (
-                result[order]
-                - (divisor[order] - divisor[order - 1]) * result[1]
-            ) + result[order - 1];
+            if constexpr(negate_divisor){
+                return unit_inverse * (
+                    result[order] + (divisor[order] - divisor[order - 1]) * result[1]
+                ) + result[order - 1];
+            }else{
+                return unit_inverse * (
+                    result[order] - (divisor[order] - divisor[order - 1]) * result[1]
+                ) + result[order - 1];
+            }
         }
     );
     return dirichlet_prefix_detail::remove_sentinel(std::move(result));

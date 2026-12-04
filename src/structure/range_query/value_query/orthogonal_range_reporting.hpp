@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_RANGE_QUERY_VALUE_QUERY_ORTHOGONAL_RANGE_REPORTING_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -21,7 +22,9 @@ class OrthogonalRangeReporting{
     };
 
     std::vector<Point> points_;
-    std::vector<std::vector<YEntry>> tree_;
+    std::vector<YEntry> tree_;
+    std::vector<std::size_t> tree_begin_;
+    std::vector<int> tree_size_;
     std::size_t leaf_count_ = 1;
 
     static bool y_less(const YEntry& left, const YEntry& right){
@@ -36,15 +39,16 @@ class OrthogonalRangeReporting{
         const Coordinate& upper_y,
         std::vector<int>& result
     ) const {
-        const auto& values = tree_[node];
+        const auto begin = tree_.begin() + tree_begin_[node];
+        const auto end = begin + tree_size_[node];
         const auto first = std::lower_bound(
-            values.begin(), values.end(), lower_y,
+            begin, end, lower_y,
             [](const YEntry& entry, const Coordinate& bound){
                 return entry.y < bound;
             }
         );
         const auto last = std::lower_bound(
-            values.begin(), values.end(), upper_y,
+            begin, end, upper_y,
             [](const YEntry& entry, const Coordinate& bound){
                 return entry.y < bound;
             }
@@ -85,20 +89,31 @@ public:
             }
         );
         while(leaf_count_ < points_.size()) leaf_count_ *= 2;
-        tree_.resize(leaf_count_ * 2);
+        tree_begin_.resize(leaf_count_ * 2);
+        tree_size_.resize(leaf_count_ * 2);
+        tree_.reserve(
+            points_.size() * std::bit_width(leaf_count_)
+        );
         for(std::size_t index = 0; index < points_.size(); ++index){
-            tree_[leaf_count_ + index].push_back({
+            const std::size_t node = leaf_count_ + index;
+            tree_begin_[node] = tree_.size();
+            tree_size_[node] = 1;
+            tree_.push_back({
                 points_[index].y, points_[index].input_index
             });
         }
         for(std::size_t node = leaf_count_; node-- > 1; ){
-            auto& destination = tree_[node];
-            const auto& left = tree_[node * 2];
-            const auto& right = tree_[node * 2 + 1];
-            destination.reserve(left.size() + right.size());
+            const std::size_t left_node = node * 2;
+            const std::size_t right_node = left_node + 1;
+            const auto left = tree_.begin() + tree_begin_[left_node];
+            const auto left_end = left + tree_size_[left_node];
+            const auto right = tree_.begin() + tree_begin_[right_node];
+            const auto right_end = right + tree_size_[right_node];
+            tree_begin_[node] = tree_.size();
+            tree_size_[node] = tree_size_[left_node] + tree_size_[right_node];
             std::merge(
-                left.begin(), left.end(), right.begin(), right.end(),
-                std::back_inserter(destination), y_less
+                left, left_end, right, right_end,
+                std::back_inserter(tree_), y_less
             );
         }
     }

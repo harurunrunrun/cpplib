@@ -2,16 +2,28 @@
 #define CPPLIB_SRC_ALGORITHM_STRING_SUFFIX_SUFFIX_ARRAY_HPP_INCLUDED
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <cstdint>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "../../other/utility/coordinate_compression.hpp"
+
 namespace suffix_array_internal{
+
+template<class T>
+bool has_many_distinct_samples(const std::vector<T>& values){
+    std::array<T, 128> sample;
+    const auto stride = values.size() / sample.size();
+    for(std::size_t i = 0; i < sample.size(); ++i) sample[i] = values[i * stride];
+    std::sort(sample.begin(), sample.end());
+    return std::unique(sample.begin(), sample.end()) > sample.begin() + 3 * sample.size() / 4;
+}
 
 // sa is sorted by the first k elements of each suffix and rank[i] is the class of
 // suffix i under that order.  If few suffixes share a class with another one,
@@ -161,7 +173,8 @@ inline std::vector<int> build_from_ranks(
     return sa;
 }
 
-inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper);
+template<class Sequence>
+std::vector<int> sa_is(const Sequence& sequence, int upper);
 
 // Uses prefix doubling (cheaper for large alphabets) when a random sequence over
 // the same number of symbols would leave at most n / 64 tied suffixes within a
@@ -236,7 +249,8 @@ inline std::vector<int> build_general(std::vector<int> rank, int classes){
     return sa;
 }
 
-inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper){
+template<class Sequence>
+std::vector<int> sa_is(const Sequence& sequence, int upper){
     const int size = static_cast<int>(sequence.size());
     if(size == 0) return {};
     if(size == 1) return {0};
@@ -264,7 +278,7 @@ inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper){
     }
 
     std::vector<int> suffixes(static_cast<std::size_t>(size), -1);
-    std::vector<bool> is_s(static_cast<std::size_t>(size));
+    std::vector<unsigned char> is_s(static_cast<std::size_t>(size));
     for(int index = size - 2; index >= 0; --index){
         is_s[static_cast<std::size_t>(index)] =
             sequence[static_cast<std::size_t>(index)] ==
@@ -405,13 +419,16 @@ inline std::vector<int> sa_is(const std::vector<int>& sequence, int upper){
                 )]
             )] = reduced_upper;
         }
-        const std::vector<int> reduced_suffixes =
-            sa_is(reduced, reduced_upper);
-        for(int index = 0; index < lms_count; ++index){
-            sorted_lms[static_cast<std::size_t>(index)] =
-                lms[static_cast<std::size_t>(
-                    reduced_suffixes[static_cast<std::size_t>(index)]
-                )];
+        // Distinct LMS names already give the order of their suffixes.
+        if(reduced_upper + 1 < lms_count){
+            const std::vector<int> reduced_suffixes =
+                sa_is(reduced, reduced_upper);
+            for(int index = 0; index < lms_count; ++index){
+                sorted_lms[static_cast<std::size_t>(index)] =
+                    lms[static_cast<std::size_t>(
+                        reduced_suffixes[static_cast<std::size_t>(index)]
+                    )];
+            }
         }
         induce(sorted_lms);
     }
@@ -426,23 +443,14 @@ inline std::vector<int> suffix_array(const std::string& s){
         return {};
     }
 
-    std::array<int, 256> id;
-    id.fill(-1);
-    for(unsigned char c: s){
-        id[c] = 0;
-    }
-    int classes = 0;
-    for(int c = 0; c < 256; c++){
-        if(id[c] == 0){
-            id[c] = classes++;
-        }
+    if(std::all_of(s.begin() + 1, s.end(), [first = s.front()](char c){ return c == first; })){
+        std::vector<int> suffixes(n);
+        std::iota(suffixes.rbegin(), suffixes.rend(), 0);
+        return suffixes;
     }
 
-    std::vector<int> rank(n);
-    for(int i = 0; i < n; i++){
-        rank[i] = id[(unsigned char)s[i]];
-    }
-    return suffix_array_internal::sa_is(rank, classes - 1);
+    const auto* bytes = reinterpret_cast<const unsigned char*>(s.data());
+    return suffix_array_internal::sa_is(std::span(bytes, s.size()), 255);
 }
 
 template<class T>
@@ -466,6 +474,28 @@ std::vector<int> suffix_array(const std::vector<T>& s){
             for(int i = 0; i < n; ++i) rank[i] = static_cast<int>(distance_from_min(s[i]));
             return suffix_array_internal::sa_is(rank, static_cast<int>(span));
         }
+        if constexpr(cpplib_detail::supports_packed_coordinate_indices<T>){
+            if(n >= 4096 && suffix_array_internal::has_many_distinct_samples(s)){
+                int upper = 0;
+                {
+                    const auto order = cpplib_detail::order_packed_coordinate_indices(
+                        s, static_cast<std::int64_t>(*minimum)
+                    );
+                    auto previous = order.front() >> 32;
+                    for(const auto entry: order){
+                        const auto key = entry >> 32;
+                        upper += key != previous;
+                        rank[static_cast<std::uint32_t>(entry)] = upper;
+                        previous = key;
+                    }
+                    if(upper == n - 1){
+                        for(int i = 0; i < n; ++i) rank[i] = static_cast<std::uint32_t>(order[i]);
+                        return rank;
+                    }
+                }
+                return suffix_array_internal::build_general(std::move(rank), upper + 1);
+            }
+        }
     }
     int upper = 0;
     {
@@ -481,21 +511,13 @@ std::vector<int> suffix_array(const std::vector<T>& s){
     return suffix_array_internal::build_general(std::move(rank), upper + 1);
 }
 
+namespace suffix_array_internal{
+
+// The suffix order and its inverse are already available to the caller.
 template<class Sequence>
-std::vector<int> lcp_array(const Sequence& s, const std::vector<int>& sa){
-    const int n = (int)s.size();
-    if((int)sa.size() != n)[[unlikely]]{
-        throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
-    }
-
-    std::vector<int> rank(n, -1);
-    for(int i = 0; i < n; i++){
-        if(sa[i] < 0 || n <= sa[i] || rank[sa[i]] != -1)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
-        }
-        rank[sa[i]] = i;
-    }
-
+std::vector<int> lcp_array_from_ranks(const Sequence& s, const std::vector<int>& sa,
+                                      const std::vector<int>& rank){
+    const int n = static_cast<int>(s.size());
     std::vector<int> lcp(std::max(0, n - 1));
     int h = 0;
     for(int i = 0; i < n; i++){
@@ -514,6 +536,25 @@ std::vector<int> lcp_array(const Sequence& s, const std::vector<int>& sa){
         }
     }
     return lcp;
+}
+
+} // namespace suffix_array_internal
+
+template<class Sequence>
+std::vector<int> lcp_array(const Sequence& s, const std::vector<int>& sa){
+    const int n = (int)s.size();
+    if((int)sa.size() != n)[[unlikely]]{
+        throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
+    }
+
+    std::vector<int> rank(n, -1);
+    for(int i = 0; i < n; i++){
+        if(sa[i] < 0 || n <= sa[i] || rank[sa[i]] != -1)[[unlikely]]{
+            throw std::runtime_error("library assertion fault: invalid argument (lcp_array).");
+        }
+        rank[sa[i]] = i;
+    }
+    return suffix_array_internal::lcp_array_from_ranks(s, sa, rank);
 }
 
 template<class Sequence>

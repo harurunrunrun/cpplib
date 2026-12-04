@@ -5,6 +5,9 @@
 #include "../../src/algorithm/string/palindrome/enumerate_palindrome_lengths.hpp"
 
 int main(){
+    std::ios::sync_with_stdio(false);
+    std::cin.tie(nullptr);
+
     std::string text;
     std::cin >> text;
     const auto answer = enumerate_palindrome_lengths(text);

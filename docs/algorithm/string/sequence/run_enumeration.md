@@ -5,6 +5,7 @@ documentation_of: ../../../../src/algorithm/string/sequence/run_enumeration.hpp
 
 run（周期を保ったまま左右に延長できない、長さが最小周期の 2 倍以上の極大周期区間）をすべて列挙する。
 2 種類の辞書順における Lyndon 根の候補を LCE で左右に延長する。
+各候補は単調スタックから取り出すときに調べ、端のバイトが一致する側だけ LCE を求める。
 
 ## API
 
