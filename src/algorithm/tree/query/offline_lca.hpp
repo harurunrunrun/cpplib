@@ -1,6 +1,8 @@
 #ifndef CPPLIB_SRC_ALGORITHM_TREE_QUERY_OFFLINE_LCA_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_TREE_QUERY_OFFLINE_LCA_HPP_INCLUDED
 
+#include <algorithm>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -93,62 +95,44 @@ inline std::vector<int> offline_lca(
     }
     parent[root] = -1;
 
-    std::vector<std::vector<int>> children(n);
-    for(int v = 0; v < n; v++){
-        if(parent[v] != -1){
-            children[parent[v]].push_back(v);
-        }
-    }
-
-    std::vector<std::vector<std::pair<int, int>>> query_at(n);
+    std::vector<std::size_t> query_offset(static_cast<std::size_t>(n) + 1);
     for(int i = 0; i < (int)queries.size(); i++){
         auto [u, v] = queries[i];
         if(u < 0 || n <= u || v < 0 || n <= v)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (offline_lca).");
         }
-        query_at[u].push_back({v, i});
-        if(u != v){
-            query_at[v].push_back({u, i});
-        }
+        ++query_offset[static_cast<std::size_t>(u) + 1];
+        if(u != v) ++query_offset[static_cast<std::size_t>(v) + 1];
     }
+    std::partial_sum(query_offset.begin(), query_offset.end(), query_offset.begin());
+    std::vector<std::pair<int, int>> query_at(query_offset.back());
+    for(int i = 0; i < (int)queries.size(); i++){
+        const auto [u, v] = queries[i];
+        query_at[query_offset[u]++] = {v, i};
+        if(u != v) query_at[query_offset[v]++] = {u, i};
+    }
+    std::move_backward(query_offset.begin(), query_offset.end() - 1, query_offset.end());
+    query_offset.front() = 0;
 
     tree_algorithm_detail::OfflineLcaDsu dsu(n);
     std::vector<int> ancestor(n);
+    std::iota(ancestor.begin(), ancestor.end(), 0);
     std::vector<int> answer(queries.size(), -1);
-    std::vector<char> visited(n, false), black(n, false);
-
-    struct Frame{
-        int v;
-        int next;
-    };
-    std::vector<Frame> dfs = {{root, 0}};
-    visited[root] = true;
-    ancestor[dsu.root(root)] = root;
-    while(!dfs.empty()){
-        Frame& frame = dfs.back();
-        int v = frame.v;
-        if(frame.next < (int)children[v].size()){
-            int to = children[v][frame.next++];
-            visited[to] = true;
-            ancestor[dsu.root(to)] = to;
-            dfs.push_back({to, 0});
-            continue;
-        }
-
+    std::vector<char> black(n, false);
+    for(auto iterator = order.rbegin(); iterator != order.rend(); ++iterator){
+        const int v = *iterator;
         black[v] = true;
-        for(auto [to, id]: query_at[v]){
+        for(std::size_t i = query_offset[v]; i < query_offset[v + 1]; ++i){
+            const auto [to, id] = query_at[i];
             if(black[to]){
                 answer[id] = ancestor[dsu.root(to)];
             }
         }
-        dfs.pop_back();
         if(parent[v] != -1){
             dsu.unite(parent[v], v);
             ancestor[dsu.root(parent[v])] = parent[v];
         }
     }
-
-    (void)visited;
     return answer;
 }
 
