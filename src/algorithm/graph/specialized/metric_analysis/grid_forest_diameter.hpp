@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -60,6 +59,7 @@ inline int grid_forest_diameter(
         static_cast<std::size_t>(vertex_count), 0
     );
     std::vector<int> distance(static_cast<std::size_t>(vertex_count), -1);
+    std::vector<int> queue;
     constexpr int DELTA_ROW[4] = {-1, 1, 0, 0};
     constexpr int DELTA_COLUMN[4] = {0, 0, -1, 1};
 
@@ -70,20 +70,17 @@ inline int grid_forest_diameter(
         long long directed_edge_count;
     };
     const auto sweep = [&](int start, bool mark_component){
-        std::queue<int> queue;
-        std::vector<int> reached;
         distance[static_cast<std::size_t>(start)] = 0;
         if(mark_component){
             component_seen[static_cast<std::size_t>(start)] = 1;
         }
-        queue.push(start);
-        reached.push_back(start);
+        queue.clear();
+        queue.push_back(start);
         int farthest = start;
         long long directed_edge_count = 0;
 
-        while(!queue.empty()){
-            const int vertex = queue.front();
-            queue.pop();
+        for(std::size_t current = 0; current < queue.size(); ++current){
+            const int vertex = queue[static_cast<std::size_t>(current)];
             if(distance[static_cast<std::size_t>(vertex)] >
                distance[static_cast<std::size_t>(farthest)]){
                 farthest = vertex;
@@ -112,18 +109,17 @@ inline int grid_forest_diameter(
                 if(mark_component){
                     component_seen[static_cast<std::size_t>(next)] = 1;
                 }
-                queue.push(next);
-                reached.push_back(next);
+                queue.push_back(next);
             }
         }
 
         const SweepResult result{
             farthest,
             distance[static_cast<std::size_t>(farthest)],
-            static_cast<int>(reached.size()),
+            static_cast<int>(queue.size()),
             directed_edge_count,
         };
-        for(const int vertex: reached){
+        for(const int vertex: queue){
             distance[static_cast<std::size_t>(vertex)] = -1;
         }
         return result;

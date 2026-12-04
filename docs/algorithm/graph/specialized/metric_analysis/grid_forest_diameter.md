@@ -3,7 +3,7 @@ title: Grid Forest Diameter (格子森の直径) [LABYR1]
 documentation_of: ../../../../../src/algorithm/graph/specialized/metric_analysis/grid_forest_diameter.hpp
 ---
 
-4 近傍の格子で、通行可能なマスが作る森の各連結成分の直径を求め、その最大値を返す。
+4 近傍の格子で、通行可能なマスが作る森の各連結成分の直径を求め、その最大値を返す。探索キューは各成分と2回の探索で再利用する。
 
 ## API
 
