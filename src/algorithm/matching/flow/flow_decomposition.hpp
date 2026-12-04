@@ -3,7 +3,7 @@
 
 #include <algorithm>
 #include <limits>
-#include <queue>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -32,9 +32,7 @@ inline std::vector<FlowDecompositionComponent> flow_decomposition(
             "library assertion fault: range violation (flow_decomposition)."
         );
     }
-    std::vector<std::vector<int>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
+    std::vector<std::size_t> offset(static_cast<std::size_t>(vertex_count) + 1);
     std::vector<__int128> balance(
         static_cast<std::size_t>(vertex_count), 0
     );
@@ -49,11 +47,19 @@ inline std::vector<FlowDecompositionComponent> flow_decomposition(
                 "(flow_decomposition)."
             );
         }
-        graph[static_cast<std::size_t>(edge.from)].push_back(edge_id);
+        ++offset[static_cast<std::size_t>(edge.from) + 1];
         balance[static_cast<std::size_t>(edge.from)] += edge.flow;
         balance[static_cast<std::size_t>(edge.to)] -= edge.flow;
         remaining[static_cast<std::size_t>(edge_id)] = edge.flow;
     }
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> graph(offset.back());
+    for(int edge_id = 0; edge_id < static_cast<int>(edges.size()); ++edge_id){
+        const int from = edges[static_cast<std::size_t>(edge_id)].from;
+        graph[offset[static_cast<std::size_t>(from)]++] = edge_id;
+    }
+    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
+    offset.front() = 0;
     for(int vertex = 0; vertex < vertex_count; ++vertex){
         if(vertex != source && vertex != sink
             && balance[static_cast<std::size_t>(vertex)] != 0)[[unlikely]]{
@@ -72,25 +78,31 @@ inline std::vector<FlowDecompositionComponent> flow_decomposition(
         );
     }
     std::vector<FlowDecompositionComponent> result;
+    std::vector<int> parent_edge(static_cast<std::size_t>(vertex_count), -1);
+    std::vector<int> queue;
+    std::vector<std::size_t> first_remaining = offset;
     while(balance[static_cast<std::size_t>(source)] > 0){
-        std::vector<int> parent_edge(
-            static_cast<std::size_t>(vertex_count), -1
-        );
-        std::queue<int> queue;
+        queue.clear();
         parent_edge[static_cast<std::size_t>(source)] = -2;
-        queue.push(source);
-        while(!queue.empty()
-            && parent_edge[static_cast<std::size_t>(sink)] == -1){
-            int vertex = queue.front();
-            queue.pop();
-            for(int edge_id: graph[static_cast<std::size_t>(vertex)]){
+        queue.push_back(source);
+        for(std::size_t head = 0;
+            head < queue.size() &&
+            parent_edge[static_cast<std::size_t>(sink)] == -1; ++head){
+            const int vertex = queue[head];
+            auto& begin = first_remaining[static_cast<std::size_t>(vertex)];
+            const std::size_t end = offset[static_cast<std::size_t>(vertex) + 1];
+            while(begin < end && remaining[static_cast<std::size_t>(graph[begin])] == 0){
+                ++begin;
+            }
+            for(std::size_t position = begin; position < end; ++position){
+                const int edge_id = graph[position];
                 const auto& edge = edges[static_cast<std::size_t>(edge_id)];
                 if(remaining[static_cast<std::size_t>(edge_id)] == 0
                     || parent_edge[static_cast<std::size_t>(edge.to)] != -1){
                     continue;
                 }
                 parent_edge[static_cast<std::size_t>(edge.to)] = edge_id;
-                queue.push(edge.to);
+                queue.push_back(edge.to);
             }
         }
         if(parent_edge[static_cast<std::size_t>(sink)] == -1)[[unlikely]]{
@@ -121,37 +133,42 @@ inline std::vector<FlowDecompositionComponent> flow_decomposition(
         balance[static_cast<std::size_t>(source)] -= amount;
         balance[static_cast<std::size_t>(sink)] += amount;
         result.push_back({amount, false, std::move(path)});
-    }
-    while(true){
-        int first_edge = -1;
-        for(int edge_id = 0; edge_id < static_cast<int>(edges.size()); ++edge_id){
-            if(remaining[static_cast<std::size_t>(edge_id)] > 0){
-                first_edge = edge_id;
-                break;
-            }
+        for(int vertex: queue){
+            parent_edge[static_cast<std::size_t>(vertex)] = -1;
         }
-        if(first_edge == -1) break;
-        std::vector<int> first_position(
-            static_cast<std::size_t>(vertex_count), -1
-        );
-        std::vector<int> walk_edges;
+    }
+    std::size_t first_positive = 0;
+    std::vector<int> first_position(
+        static_cast<std::size_t>(vertex_count), -1
+    );
+    std::vector<int> walk_vertices;
+    std::vector<int> walk_edges;
+    while(true){
+        while(first_positive < edges.size() &&
+              remaining[first_positive] == 0){
+            ++first_positive;
+        }
+        if(first_positive == edges.size()) break;
+        const int first_edge = static_cast<int>(first_positive);
+        walk_vertices.clear();
+        walk_edges.clear();
         int vertex = edges[static_cast<std::size_t>(first_edge)].from;
         while(first_position[static_cast<std::size_t>(vertex)] == -1){
             first_position[static_cast<std::size_t>(vertex)] =
                 static_cast<int>(walk_edges.size());
-            int next_edge = -1;
-            for(int edge_id: graph[static_cast<std::size_t>(vertex)]){
-                if(remaining[static_cast<std::size_t>(edge_id)] > 0){
-                    next_edge = edge_id;
-                    break;
-                }
+            walk_vertices.push_back(vertex);
+            auto& next = first_remaining[static_cast<std::size_t>(vertex)];
+            const std::size_t end = offset[static_cast<std::size_t>(vertex) + 1];
+            while(next < end && remaining[static_cast<std::size_t>(graph[next])] == 0){
+                ++next;
             }
-            if(next_edge == -1)[[unlikely]]{
+            if(next == end)[[unlikely]]{
                 throw std::runtime_error(
                     "library assertion fault: residual flow is not a "
                     "circulation (flow_decomposition)."
                 );
             }
+            const int next_edge = graph[next];
             walk_edges.push_back(next_edge);
             vertex = edges[static_cast<std::size_t>(next_edge)].to;
         }
@@ -170,6 +187,9 @@ inline std::vector<FlowDecompositionComponent> flow_decomposition(
             remaining[static_cast<std::size_t>(edge_id)] -= amount;
         }
         result.push_back({amount, true, std::move(cycle)});
+        for(int visited: walk_vertices){
+            first_position[static_cast<std::size_t>(visited)] = -1;
+        }
     }
     return result;
 }
