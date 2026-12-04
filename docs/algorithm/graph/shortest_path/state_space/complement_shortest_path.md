@@ -3,7 +3,7 @@ title: Complement Shortest Path (補グラフ最短路)
 documentation_of: ../../../../../src/algorithm/graph/shortest_path/state_space/complement_shortest_path.hpp
 ---
 
-補グラフ上の重みなし単一始点最短路を、補グラフを明示的に作らずに BFS で求める。
+補グラフ上の重みなし単一始点最短路を、補グラフを明示的に作らずに BFS で求める。各頂点を一度だけ格納する連続配列を探索キューとして使う。
 
 `graph[v]` には元のグラフの辺を入れる。補グラフには、`v != u` かつ元のグラフに辺 `v -> u` が存在しないときに辺 `v -> u` がある。無向グラフの補グラフを扱う場合は、元のグラフの各辺を両方向に入れる。
 
