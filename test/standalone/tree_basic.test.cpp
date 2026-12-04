@@ -9,6 +9,7 @@
 
 #include "../../src/algorithm/tree/decomposition/tree_centroid.hpp"
 #include "../../src/algorithm/tree/dynamic_programming/tree_diameter.hpp"
+#include "../../src/algorithm/tree/dynamic_programming/unweighted_tree_radius.hpp"
 
 void add_edge(std::vector<std::vector<int>>& graph, int u, int v){
     graph[u].push_back(v);
@@ -80,6 +81,22 @@ void test_centroid(){
     assert(tree_centroid({}) == -1);
 }
 
+void test_radius(){
+    assert(unweighted_tree_radius(0, {}) == 0);
+    assert(unweighted_tree_radius(1, {}) == 0);
+    assert(unweighted_tree_radius(6, {
+        {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}
+    }) == 3);
+    assert(unweighted_tree_radius(6, {
+        {0, 1}, {0, 2}, {0, 3}, {0, 4}, {0, 5}
+    }) == 1);
+
+    bool thrown = false;
+    try{ (void)unweighted_tree_radius(3, {{0, 1}, {0, 1}}); }
+    catch(const std::runtime_error&){ thrown = true; }
+    assert(thrown);
+}
+
 void test_exceptions(){
     bool thrown = false;
     try{
@@ -105,6 +122,7 @@ void test_exceptions(){
 }
 
 int main(){
+    test_radius();
     int case_count;
     if(std::cin >> case_count){
         while(case_count--){
