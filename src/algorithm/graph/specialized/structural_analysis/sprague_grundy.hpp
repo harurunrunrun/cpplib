@@ -2,7 +2,6 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_STRUCTURAL_ANALYSIS_SPRAGUE_GRUNDY_HPP_INCLUDED
 
 #include <cstddef>
-#include <queue>
 #include <stdexcept>
 #include <vector>
 
@@ -19,18 +18,15 @@ inline std::vector<std::size_t> dag_grundy_numbers(
             ++indegree[to];
         }
     }
-    std::queue<std::size_t> queue;
-    for(std::size_t vertex = 0; vertex < size; vertex++){
-        if(indegree[vertex] == 0) queue.push(vertex);
-    }
     std::vector<std::size_t> order;
     order.reserve(size);
-    while(!queue.empty()){
-        const std::size_t vertex = queue.front();
-        queue.pop();
-        order.push_back(vertex);
+    for(std::size_t vertex = 0; vertex < size; vertex++){
+        if(indegree[vertex] == 0) order.push_back(vertex);
+    }
+    for(std::size_t head = 0; head < order.size(); ++head){
+        const std::size_t vertex = order[head];
         for(const std::size_t to: graph[vertex]){
-            if(--indegree[to] == 0) queue.push(to);
+            if(--indegree[to] == 0) order.push_back(to);
         }
     }
     if(order.size() != size) throw std::invalid_argument("dag_grundy_numbers: graph is not acyclic");

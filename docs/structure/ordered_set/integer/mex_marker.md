@@ -3,7 +3,7 @@ title: Timestamp MEX Marker (世代印MEXマーカー)
 documentation_of: ../../../../src/structure/ordered_set/integer/mex_marker.hpp
 ---
 
-小さな整数集合を何度も作り直しながら MEX を求めるための世代印（タイムスタンプ）配列である。集合を作り直すたびに配列を初期化する必要がない。
+小さな整数集合を何度も作り直しながら MEX を求めるための世代印（タイムスタンプ）配列である。集合を作り直すたびに配列を初期化する必要がない。各値の世代印は 32 bit で保持する。
 
 ## コンストラクタ / universe
 
