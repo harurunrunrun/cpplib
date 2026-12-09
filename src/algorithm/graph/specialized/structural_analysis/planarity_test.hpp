@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -81,6 +82,7 @@ class LeftRightPlanarity{
     std::vector<int> second_lowpoint;
     std::vector<std::uint32_t> nesting_depth;
     std::vector<int> reference;
+    std::vector<int> side;
     std::vector<int> lowpoint_edge;
     std::vector<std::size_t> stack_bottom;
     std::vector<ConflictPair> conflict_stack;
@@ -232,6 +234,8 @@ class LeftRightPlanarity{
         while(!conflict_stack.empty() &&
               lowest(conflict_stack.back()) ==
               height[static_cast<std::size_t>(parent_vertex)]){
+            const int left = conflict_stack.back().left.low;
+            if(left != -1) side[static_cast<std::size_t>(left)] = -1;
             conflict_stack.pop_back();
         }
         if(!conflict_stack.empty()){
@@ -246,6 +250,7 @@ class LeftRightPlanarity{
             if(pair.left.high == -1 && pair.left.low != -1){
                 reference[static_cast<std::size_t>(pair.left.low)] =
                     pair.right.low;
+                side[static_cast<std::size_t>(pair.left.low)] = -1;
                 pair.left.low = -1;
             }
             while(pair.right.high != -1 &&
@@ -257,6 +262,7 @@ class LeftRightPlanarity{
             if(pair.right.high == -1 && pair.right.low != -1){
                 reference[static_cast<std::size_t>(pair.right.low)] =
                     pair.left.low;
+                side[static_cast<std::size_t>(pair.right.low)] = -1;
                 pair.right.low = -1;
             }
             conflict_stack.push_back(pair);
@@ -336,6 +342,105 @@ class LeftRightPlanarity{
         return true;
     }
 
+
+    // Resolve the relative sides of the LR constraints, then place the
+    // two directed incidences of each edge in cyclic lists at its ends.
+    std::vector<std::vector<int>> build_embedding(const std::vector<int>& roots){
+        std::vector<int> path;
+        for(std::size_t e = 0; e < edges.size(); ++e){
+            int current = static_cast<int>(e);
+            while(reference[current] != -1){
+                path.push_back(current);
+                current = reference[current];
+            }
+            while(!path.empty()){
+                const int edge = path.back();
+                path.pop_back();
+                side[edge] *= side[reference[edge]];
+                reference[edge] = -1;
+            }
+        }
+        std::vector<int> order;
+        order.reserve(edges.size());
+        for(std::size_t e = 0; e < edges.size(); ++e){
+            order.push_back(static_cast<int>(e));
+        }
+        radix_sort_unsigned_64(order, [&](int e){
+            const std::int64_t depth =
+                static_cast<std::int64_t>(side[e]) * nesting_depth[e];
+            return static_cast<std::uint64_t>(depth) ^ (std::uint64_t{1} << 63);
+        });
+        for(auto& list: outgoing) list.clear();
+        for(const int e: order) outgoing[edges[e].first].push_back(e);
+
+        const std::size_t none = std::numeric_limits<std::size_t>::max();
+        std::vector<std::size_t> first(vertex_count, none);
+        std::vector<std::size_t> next(2 * edges.size(), none);
+        std::vector<std::size_t> previous(2 * edges.size(), none);
+        std::vector<std::size_t> left(vertex_count, none), right(vertex_count, none);
+        auto insert = [&](int v, std::size_t dart, std::size_t after){
+            if(first[v] == none){
+                first[v] = next[dart] = previous[dart] = dart;
+                return;
+            }
+            const bool at_front = after == none;
+            if(at_front) after = previous[first[v]];
+            const std::size_t before = next[after];
+            next[after] = previous[before] = dart;
+            previous[dart] = after;
+            next[dart] = before;
+            if(at_front) first[v] = dart;
+        };
+        for(int v = 0; v < vertex_count; ++v){
+            std::size_t last = none;
+            for(const int e: outgoing[v]){
+                const std::size_t dart = 2 * static_cast<std::size_t>(e);
+                insert(v, dart, last);
+                last = dart;
+            }
+        }
+        struct Frame{
+            int vertex;
+            std::size_t position;
+        };
+        std::vector<Frame> stack;
+        for(const int root: roots){
+            stack.push_back({root, 0});
+            while(!stack.empty()){
+                Frame& frame = stack.back();
+                const int v = frame.vertex;
+                if(frame.position == outgoing[v].size()){
+                    stack.pop_back();
+                    continue;
+                }
+                const int e = outgoing[v][frame.position++];
+                const int w = edges[e].second;
+                const std::size_t dart = 2 * static_cast<std::size_t>(e);
+                if(parent_edge[w] == e){
+                    insert(w, dart + 1, none);
+                    left[v] = right[v] = dart;
+                    stack.push_back({w, 0});
+                }else if(side[e] == 1){
+                    insert(w, dart + 1, right[w]);
+                }else{
+                    insert(w, dart + 1, previous[left[w]]);
+                    left[w] = dart + 1;
+                }
+            }
+        }
+        std::vector<std::vector<int>> result(vertex_count);
+        for(int v = 0; v < vertex_count; ++v){
+            if(first[v] == none) continue;
+            std::size_t dart = first[v];
+            do{
+                const Edge& e = edges[dart / 2];
+                result[v].push_back(dart % 2 == 0 ? e.second : e.first);
+                dart = next[dart];
+            }while(dart != first[v]);
+        }
+        return result;
+    }
+
 public:
     LeftRightPlanarity(
         int vertex_count_,
@@ -395,11 +500,12 @@ public:
         second_lowpoint.assign(edge_count, 0);
         nesting_depth.assign(edge_count, 0);
         reference.assign(edge_count, -1);
+        side.assign(edge_count, 1);
         lowpoint_edge.assign(edge_count, -1);
         stack_bottom.assign(edge_count, 0);
     }
 
-    bool run(){
+    bool run(std::vector<std::vector<int>>* embedding = nullptr){
         if(vertex_count > 2){
             const std::uint64_t planar_edge_limit =
                 3ULL * static_cast<std::uint64_t>(vertex_count) - 6ULL;
@@ -439,6 +545,7 @@ public:
         for(const int root: roots){
             if(!test_component(root)) return false;
         }
+        if(embedding != nullptr) *embedding = build_embedding(roots);
         return true;
     }
 };
@@ -455,6 +562,23 @@ inline bool is_planar_graph(
     return planarity_test_internal::LeftRightPlanarity(
         vertex_count, edges
     ).run();
+}
+
+
+// The cyclic neighbor order describes a plane embedding of the simple
+// graph obtained by discarding loops and merging parallel edges.
+inline std::optional<std::vector<std::vector<int>>> planar_embedding(
+    int vertex_count,
+    const std::vector<std::pair<int, int>>& edges
+){
+    if(vertex_count < 0)[[unlikely]]{
+        throw std::invalid_argument("planarity test: negative vertex count");
+    }
+    std::vector<std::vector<int>> embedding;
+    if(!planarity_test_internal::LeftRightPlanarity(
+        vertex_count, edges
+    ).run(&embedding)) return std::nullopt;
+    return embedding;
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_STRUCTURAL_ANALYSIS_PLANARITY_TEST_HPP_INCLUDED

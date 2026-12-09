@@ -28,4 +28,20 @@ $N$ は頂点数、$M$ は辺数である。重複辺の除去と入れ子の深
 ## 注意点
 
 - 負の頂点数または範囲外の端点には `invalid_argument` を送出する。重複除去後の辺数が `int` に収まらない場合は `length_error` を送出する。
-- この API は判定結果のみを返し、平面埋め込みや Kuratowski 部分グラフは構成しない。
+- `is_planar_graph` は判定結果のみを返す。Kuratowski 部分グラフは構成しない。
+
+## `planar_embedding`
+
+~~~cpp
+std::optional<std::vector<std::vector<int>>> planar_embedding(
+    int vertex_count,
+    const std::vector<std::pair<int, int>>& edges
+);
+~~~
+
+平面的であれば、各頂点の周りの隣接頂点の巡回順（rotation system）を返す。自己ループは無視し、多重辺は 1 本にまとめる。孤立点のリストは空となる。非平面的であれば `std::nullopt` を返す。
+
+Left-Right 法の相対的な左右制約を解決し、向き付き辺の入れ子の深さを符号付きにして基数ソートする。その後、辺の両端の incidence を巡回リストに配置して平面埋め込みを構成する。再帰は使用しない。
+
+- 時間計算量: $O(N+M)$
+- 空間計算量: $O(N+M)$
