@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../../src/algorithm/matching/general/general_matching.hpp"
+#include "../../src/algorithm/matching/general/incremental_tree_set_union_internal.hpp"
 #include "../../src/algorithm/matching/general/micali_vazirani_matching.hpp"
 
 namespace{
@@ -23,6 +24,42 @@ using Edge = std::pair<int, int>;
     throw std::runtime_error(
         "micali_vazirani_matching.test.cpp: " + message
     );
+}
+
+void test_incremental_tree_set_union(){
+    constexpr int n = 300;
+    general_matching_detail::IncrementalTreeSetUnion tree(n);
+    std::vector<int> parent(n);
+    std::vector<bool> linked(n);
+    std::mt19937 random(871301);
+    for(int trial = 0; trial < 12; ++trial){
+        tree.reset(0);
+        std::fill(linked.begin(), linked.end(), false);
+        for(int vertex = 1; vertex < n; ++vertex){
+            const int p = trial % 2 == 0 ? vertex - 1 : random() % vertex;
+            tree.grow(p, vertex);
+            parent[vertex] = p;
+            if(tree.find(vertex) != vertex) fail("new leaf is not a singleton");
+            // Grow after contractions, including below a previously linked vertex.
+            for(int query = 0; query < 4; ++query){
+                const int v = 1 + random() % vertex;
+                if(!linked[v] && random() % 3 == 0){
+                    tree.link(v);
+                    linked[v] = true;
+                }
+                int expected = v;
+                while(linked[expected]) expected = parent[expected];
+                if(tree.find(v) != expected) fail("wrong tree-set representative");
+            }
+        }
+        // A late link can require installing a long untouched path.
+        for(int v = n - 1; v > 0; --v){
+            if(!linked[v]) tree.link(v);
+        }
+        for(int v = 0; v < n; ++v){
+            if(tree.find(v) != 0) fail("fully contracted tree has multiple roots");
+        }
+    }
 }
 
 int brute_cardinality(int vertex_count, const std::vector<Edge>& edges){
@@ -398,6 +435,7 @@ int main(){
     }
 
     std::mt19937_64 random(seed);
+    test_incremental_tree_set_union();
     test_contracts();
     test_all_graphs_through_six_vertices();
     test_random_exhaustive_oracle(random, exhaustive_trials);
