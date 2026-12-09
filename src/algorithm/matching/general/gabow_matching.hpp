@@ -18,6 +18,8 @@ struct GabowMatchingResult{
 
 namespace gabow_matching_detail{
 
+inline constexpr int unlimited = std::numeric_limits<int>::max();
+
 struct Edge{
     int from, to;
 };
@@ -110,8 +112,9 @@ class Solver{
     // Edmonds search with weight 2 on matching edges and 0 elsewhere.
     // At clock t, outer vertices have y = dual[v] - t and inner vertices
     // have y = dual[v] + t. Only a change of label updates the intercept.
-    bool find_shortest(TreeSets& sets){
-        const int limit = n / 2;
+    bool find_shortest(TreeSets& sets, int clock_limit){
+        // Clock t first permits augmenting paths with 2*t - 1 edges.
+        const int limit = std::min(n / 2, clock_limit);
         int stop = limit + 1;
         int clock = 0;
         dual.assign(n, 1);
@@ -367,11 +370,11 @@ public:
         }
     }
 
-    GabowMatchingResult solve(){
+    GabowMatchingResult solve(int clock_limit, int phase_limit){
         int count = seed_matching();
         if(count == n / 2) return {count, std::move(mate)};
         TreeSets sets(n + 1);
-        while(count < n / 2 && find_shortest(sets)){
+        while(count < n / 2 && phase_limit > 0 && find_shortest(sets, clock_limit)){
             first_leaf.assign(n, -1);
             next_leaf.resize(n);
             for(int v = 0; v < n; ++v){
@@ -389,19 +392,18 @@ public:
                 mate[edge.to] = edge.from;
             }
             count += added;
+            --phase_limit;
         }
         return {count, std::move(mate)};
     }
 };
 
-}  // namespace gabow_matching_detail
-
-class GabowMatching{
+class Graph{
     int n_;
-    std::vector<gabow_matching_detail::Edge> edges_;
+    std::vector<Edge> edges_;
 
 public:
-    explicit GabowMatching(int vertex_count): n_(vertex_count){
+    explicit Graph(int vertex_count): n_(vertex_count){
         if(n_ < 0) throw std::runtime_error("GabowMatching: negative vertex count");
         if(n_ == std::numeric_limits<int>::max()){
             throw std::length_error("GabowMatching: vertex count is too large");
@@ -411,14 +413,18 @@ public:
     int vertex_count() const noexcept{ return n_; }
     std::size_t edge_count() const noexcept{ return edges_.size(); }
 
-    void add_edge(int u, int v){
+    void check_endpoints(int u, int v) const{
         if(u < 0 || u >= n_ || v < 0 || v >= n_){
             throw std::runtime_error("GabowMatching::add_edge: vertex out of range");
         }
+    }
+
+    void add_edge(int u, int v){
+        check_endpoints(u, v);
         if(u != v) edges_.push_back({u, v});
     }
 
-    GabowMatchingResult solve() const{
+    GabowMatchingResult solve(int clock_limit, int phase_limit) const{
         std::vector<int> result(n_, -1);
         int active = 0, count = 0;
         // Use the input order before allocating adjacency. -2 marks a vertex
@@ -467,13 +473,31 @@ public:
             result[v] = static_cast<int>(original.size());
             original.push_back(v);
         }
-        gabow_matching_detail::Solver solver(active, edges_, result);
-        auto compact = solver.solve();
+        Solver solver(active, edges_, result);
+        auto compact = solver.solve(clock_limit, phase_limit);
         for(int v = 0; v < active; ++v){
             const int partner = compact.mate[v];
             result[original[v]] = partner == -1 ? -1 : original[partner];
         }
         return {compact.cardinality, std::move(result)};
+    }
+};
+
+}  // namespace gabow_matching_detail
+
+class GabowMatching{
+    gabow_matching_detail::Graph graph_;
+
+public:
+    explicit GabowMatching(int vertex_count): graph_(vertex_count){}
+
+    int vertex_count() const noexcept{ return graph_.vertex_count(); }
+    std::size_t edge_count() const noexcept{ return graph_.edge_count(); }
+    void add_edge(int u, int v){ graph_.add_edge(u, v); }
+
+    GabowMatchingResult solve() const{
+        using gabow_matching_detail::unlimited;
+        return graph_.solve(unlimited, unlimited);
     }
 };
 
