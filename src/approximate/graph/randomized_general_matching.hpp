@@ -196,6 +196,48 @@ class Solver{
         return pairs;
     }
 
+    // For large low-degree inputs a stack is cheaper than maintaining
+    // doubly linked degree buckets. Each live degree reaches one at most
+    // once. Randomize the starting vertex of the circular fallback scan.
+    int light_seed(){
+        std::vector<unsigned char> degree(n);
+        Vec stack(n);
+        int top = 0, next = random.below(n);
+        for(int x = 0; x < n; ++x){
+            degree[x] = static_cast<unsigned char>(off[x+1] - off[x]);
+            stack[top] = x;
+            top += degree[x] == 1;
+        }
+        auto erase = [&](int x){
+            for(int i = off[x]; i < off[x+1]; ++i){
+                int v = adj[i];
+                if(degree[v] && --degree[v] == 1) stack[top++] = v;
+            }
+        };
+        int count = 0, left = n;
+        while(top || left){
+            int x;
+            if(top) x = stack[--top];
+            else{
+                x = next;
+                if(++next == n) next = 0;
+                --left;
+            }
+            if(!degree[x]) continue;
+            int j = off[x];
+            while(!degree[adj[j]]) ++j;
+            int y = adj[j];
+            mate[x] = y;
+            mate[y] = x;
+            ++count;
+            bool leaf = degree[x] == 1;
+            degree[x] = degree[y] = 0;
+            if(!leaf) erase(x);
+            erase(y);
+        }
+        return count;
+    }
+
     // Intrusive degree buckets. Each live incidence is deleted once.
     // A bucket decrease lowers the lower bound by at most one.
     int seed(){
@@ -272,7 +314,7 @@ class Solver{
     std::vector<unsigned char> used;
     Edges joins, pending;
     int tail = 0;
-    bool exhausted = false;
+    bool exhausted = false, light = false;
 
     int base(int x){
         while(parent[x] >= 0){
@@ -422,13 +464,29 @@ class Solver{
         return int(joins.size());
     }
 public:
-    Solver(int size, const Edges& edges, std::uint64_t seed)
+    Solver(int size, const Edges& edges, std::uint64_t seed, bool quick = false)
         : n(size), random(seed), off(std::size_t(n)+1), adj(2*edges.size()), mate(n, -1){
         for(auto [x,y]: edges){ ++off[x]; ++off[y]; }
         for(int x = 0; x < n; ++x) off[x+1] += off[x];
         for(auto [x,y]: edges){
             adj[--off[x]] = y;
             adj[--off[y]] = x;
+        }
+        // In a sparse first trial, choose one random neighbor per row
+        // instead of shuffling all occurrences. A retry always uses the
+        // full preprocessing below, even for an identical degree profile.
+        if(quick && n >= 65536 && edges.size() >= std::size_t(n)
+                && edges.size() <= 5ULL*n){
+            int high = 0;
+            for(int x = 0; x < n; ++x) high = std::max(high, off[x+1]-off[x]);
+            if(high <= 127){
+                light = true;
+                for(int x = 0; x < n; ++x){
+                    int d = off[x+1]-off[x];
+                    if(d >= 2) std::swap(adj[off[x]], adj[off[x]+random.below(d)]);
+                }
+                return;
+            }
         }
         // Collapse repeated edges while compacting the rows in place.
         int end = 0;
@@ -448,8 +506,8 @@ public:
     }
     RandomizedGeneralMatchingResult run(bool& retry){
         constexpr int rounds = 4;
-        suppress();
-        int count = seed();
+        if(!light) suppress();
+        int count = light ? light_seed() : seed();
         for(int v = 0; v < n; ++v)
             if(mate[v] < 0 && off[v] != off[v+1]) roots.push_back(v);
         if(roots.size() > 1){
@@ -458,7 +516,7 @@ public:
             const int upper = count + int(roots.size()/2);
             for(int i = 0; i < rounds && count < upper; ++i){
                 int cutoff = 7 + random.below(4);
-                if(i == 0) count += simultaneous(cutoff);
+                if(i == 0 && !light) count += simultaneous(cutoff);
                 if(count == upper) break;
                 count += local(i+1 == rounds ? n : cutoff, i % 2 == 0);
                 if(count == upper) break;
@@ -532,7 +590,7 @@ public:
         if(n_ <= exact_limit) return exact();
         if(edges_.empty()) return {0, std::vector<int>(n_, -1)};
         bool retry = false;
-        auto best = Solver(n_, edges_, seed).run(retry);
+        auto best = Solver(n_, edges_, seed, true).run(retry);
         // Spend a second trial only on inputs that ran out of scan budget.
         if(retry){
             auto other = Solver(n_, edges_, seed ^ 0xd1b54a32d192ed03ULL).run(retry);

@@ -104,6 +104,22 @@ void chains_and_blossoms(){
     for(int seed = 0; seed < 12; ++seed) check(2*side, e, side, seed);
 }
 
+void large_sparse(){
+    // A cycle with extra chords includes a known perfect matching. Keep
+    // a parallel edge and cross the sparse initialization threshold.
+    for(int n: {65534, 65536}){
+        Edges edges;
+        std::mt19937 rng(5717);
+        for(int v = 0; v < n; ++v){
+            edges.emplace_back(v, (v+1)%n);
+            edges.emplace_back(v, int(rng()%n));
+        }
+        edges.emplace_back(0,1);
+        std::shuffle(edges.begin(), edges.end(), rng);
+        check(n, edges, n/2, 39164);
+    }
+}
+
 void combine(){
     RandomizedGeneralMatchingResult a{2, {1,0,-1,-1,5,4,-1,-1}};
     RandomizedGeneralMatchingResult b{2, {-1,-1,3,2,-1,6,5,-1}};
@@ -141,5 +157,6 @@ int main(){
     api();
     boundary();
     chains_and_blossoms();
+    large_sparse();
     combine();
 }
