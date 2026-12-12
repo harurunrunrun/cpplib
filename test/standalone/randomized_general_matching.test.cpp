@@ -106,6 +106,10 @@ void chains_and_blossoms(){
 }
 
 void large_sparse(){
+    // In the byte-degree path a deleted vertex can reach -127. An
+    // extra occurrence switches back to the full initialization.
+    for(int copies: {127, 128}) check(65536, Edges(copies, {0,1}), 1, 79);
+
     // A cycle with extra chords includes a known perfect matching. Keep
     // a parallel edge and cross the sparse initialization threshold.
     for(int n: {65534, 65536}){

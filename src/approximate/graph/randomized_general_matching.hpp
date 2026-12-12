@@ -336,20 +336,28 @@ class Solver{
     // doubly linked degree buckets. Each live degree reaches one at most
     // once. Randomize the starting vertex of the circular fallback scan.
     int light_seed(int& upper){
-        std::vector<unsigned char> degree(n);
+        std::vector<signed char> degree(n);
         Vec stack(n);
+        // For larger rows, randomize in CSR order to keep writes sequential.
+        const bool eager = off[n] > 4LL*n;
+        if(eager){
+            for(int x = 0; x < n; ++x){
+                int d = off[x+1]-off[x];
+                if(d >= 2) std::swap(adj[off[x]], adj[off[x]+random.below(d)]);
+            }
+        }
         int top = 0, next = random.below(n);
         for(int x = 0; x < n; ++x){
-            degree[x] = static_cast<unsigned char>(off[x+1] - off[x]);
+            degree[x] = static_cast<signed char>(off[x+1] - off[x]);
             stack[top] = x;
             top += degree[x] == 1;
         }
         auto erase = [&](int x){
             for(int i = off[x]; i < off[x+1]; ++i){
                 int v = adj[i];
-                if(!degree[v]) continue;
+                // A deleted vertex stays nonpositive. Each incidence
+                // decrements it at most once, and the input degree is <= 127.
                 if(--degree[v] == 1) stack[top++] = v;
-                active -= degree[v] == 0;
             }
         };
         int count = 0, left = n;
@@ -360,22 +368,26 @@ class Solver{
             if(top) x = stack[--top];
             else{
                 if(left == n){
-                    upper = count + active/2;
-                    if(!active) break;
+                    int live = active;
+                    if(count){
+                        live = 0;
+                        for(auto d: degree) live += d > 0;
+                    }
+                    upper = count + live/2;
+                    if(!live) break;
                 }
                 x = next;
                 if(++next == n) next = 0;
                 --left;
             }
-            if(!degree[x]) continue;
+            if(degree[x] <= 0) continue;
             int j = off[x];
-            if(degree[x] > 1) std::swap(adj[j], adj[j+random.below(off[x+1]-j)]);
-            while(!degree[adj[j]]) ++j;
+            if(!eager && degree[x] > 1) std::swap(adj[j], adj[j+random.below(off[x+1]-j)]);
+            while(degree[adj[j]] <= 0) ++j;
             int y = adj[j];
             mate[x] = y;
             mate[y] = x;
             ++count;
-            active -= 2;
             bool leaf = degree[x] == 1;
             degree[x] = degree[y] = 0;
             if(!leaf) erase(x);
