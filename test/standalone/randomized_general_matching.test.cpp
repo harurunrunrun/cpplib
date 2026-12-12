@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <numeric>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -105,6 +106,10 @@ void chains_and_blossoms(){
 }
 
 void large_sparse(){
+    // In the byte-degree path a deleted vertex can reach -127. An
+    // extra occurrence switches back to the full initialization.
+    for(int copies: {127, 128}) check(65536, Edges(copies, {0,1}), 1, 79);
+
     // A cycle with extra chords includes a known perfect matching. Keep
     // a parallel edge and cross the sparse initialization threshold.
     for(int n: {65534, 65536}){
@@ -118,6 +123,46 @@ void large_sparse(){
         std::shuffle(edges.begin(), edges.end(), rng);
         check(n, edges, n/2, 39164);
     }
+}
+
+void augmented_cycles(){
+    // Backward chords create long alternating paths. The diagonal is a
+    // perfect matching of the cycle, even after relabeling all vertices.
+    constexpr int side = 16384, t = 2*side;
+    std::mt19937_64 rng(659948);
+    for(int width: {0, 250, 1000}){
+        Edges e;
+        for(int i = 0; i < side; ++i){
+            e.emplace_back(i, side+i);
+            e.emplace_back(i, side+(i+1)%side);
+            int lo = width ? std::max(0, i-2*width) : 0;
+            int hi = width == 250 ? std::max(0, i-width) : i;
+            int j = lo + int(rng()%(hi-lo+1));
+            if(j != i && j != (i+1)%side) e.emplace_back(i, side+j);
+        }
+        // An odd component and two triangles joined by a bridge. The
+        // latter have a perfect matching but no cover by even cycles.
+        for(int x: {t, t+3, t+6}){
+            e.emplace_back(x,x+1);
+            e.emplace_back(x+1,x+2);
+            e.emplace_back(x+2,x);
+        }
+        e.emplace_back(t+3,t+6);
+        std::vector<int> p(3*side);
+        std::iota(p.begin(), p.end(), 0);
+        std::shuffle(p.begin(), p.end(), rng);
+        std::shuffle(e.begin(), e.end(), rng);
+        for(auto& [u,v]: e){
+            u = p[u];
+            v = p[v];
+            if(rng() & 1) std::swap(u,v);
+        }
+        check(3*side, e, side+4, 0);
+        e.push_back(e.front());
+        check(65536, e, side+4, 137);
+    }
+    // Removing the star leaves isolates and an even cycle.
+    check(65536, {{0,1},{0,2},{0,3},{4,5},{5,6},{6,7},{7,4}}, 3, 5);
 }
 
 // Every prefix is nearly tight. The dense ends remove the obvious
@@ -180,6 +225,7 @@ int main(){
     boundary();
     chains_and_blossoms();
     large_sparse();
+    augmented_cycles();
     triangular();
     combine();
 }
