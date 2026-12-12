@@ -315,6 +315,7 @@ class Solver{
     Edges joins, pending;
     int tail = 0;
     bool exhausted = false, light = false;
+    const bool second_trial;
 
     int base(int x){
         while(parent[x] >= 0){
@@ -390,7 +391,9 @@ class Solver{
     // of scanned incidences. Interrupting a search never changes mate.
     template<bool reuse = false>
     int local(int cutoff, bool cut_edges = false){
-        std::int64_t budget = 4LL * off[n];
+        // A repeat is rare. Reserve more room for successive long
+        // augmentations when a tight cut forces substantial backtracking.
+        std::int64_t budget = (second_trial ? 8LL : 4LL) * off[n];
         prepare();
         if(!cut_edges && cutoff < n){
             for(int v = 0; v < n; ++v)
@@ -464,8 +467,9 @@ class Solver{
         return int(joins.size());
     }
 public:
-    Solver(int size, const Edges& edges, std::uint64_t seed, bool quick = false)
-        : n(size), random(seed), off(std::size_t(n)+1), adj(2*edges.size()), mate(n, -1){
+    Solver(int size, const Edges& edges, std::uint64_t seed, bool repeat)
+        : n(size), random(seed), off(std::size_t(n)+1), adj(2*edges.size()), mate(n, -1),
+          second_trial(repeat){
         for(auto [x,y]: edges){ ++off[x]; ++off[y]; }
         for(int x = 0; x < n; ++x) off[x+1] += off[x];
         for(auto [x,y]: edges){
@@ -475,7 +479,7 @@ public:
         // In a sparse first trial, choose one random neighbor per row
         // instead of shuffling all occurrences. A retry always uses the
         // full preprocessing below, even for an identical degree profile.
-        if(quick && n >= 65536 && edges.size() >= std::size_t(n)
+        if(!second_trial && n >= 65536 && edges.size() >= std::size_t(n)
                 && edges.size() <= 5ULL*n){
             int high = 0;
             for(int x = 0; x < n; ++x) high = std::max(high, off[x+1]-off[x]);
@@ -590,10 +594,10 @@ public:
         if(n_ <= exact_limit) return exact();
         if(edges_.empty()) return {0, std::vector<int>(n_, -1)};
         bool retry = false;
-        auto best = Solver(n_, edges_, seed, true).run(retry);
+        auto best = Solver(n_, edges_, seed, false).run(retry);
         // Spend a second trial only on inputs that ran out of scan budget.
         if(retry){
-            auto other = Solver(n_, edges_, seed ^ 0xd1b54a32d192ed03ULL).run(retry);
+            auto other = Solver(n_, edges_, seed ^ 0xd1b54a32d192ed03ULL, true).run(retry);
             combine(best, other);
         }
         return best;

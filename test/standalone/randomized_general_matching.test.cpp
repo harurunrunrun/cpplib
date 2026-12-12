@@ -120,6 +120,28 @@ void large_sparse(){
     }
 }
 
+// Every prefix is nearly tight. The dense ends remove the obvious
+// degree-one starts, while the diagonal witnesses a perfect matching.
+void triangular(){
+    constexpr int half = 35293, ends = 12;
+    Edges e;
+    std::mt19937_64 rng(123771);
+    for(int i = 0; i < half; ++i){
+        e.emplace_back(i, half+i);
+        for(int j = 0; j < 10; ++j) e.emplace_back(i, half+rng()%(i+1));
+    }
+    for(int i = 0; i < ends; ++i){
+        for(int j = 0; j < ends; ++j){
+            if(rng()%3){
+                e.emplace_back(i, half+j);
+                e.emplace_back(half-i-1, 2*half-j-1);
+            }
+        }
+    }
+    std::shuffle(e.begin(), e.end(), rng);
+    check(2*half, e, half, 819546);
+}
+
 void combine(){
     RandomizedGeneralMatchingResult a{2, {1,0,-1,-1,5,4,-1,-1}};
     RandomizedGeneralMatchingResult b{2, {-1,-1,3,2,-1,6,5,-1}};
@@ -158,5 +180,6 @@ int main(){
     boundary();
     chains_and_blossoms();
     large_sparse();
+    triangular();
     combine();
 }
