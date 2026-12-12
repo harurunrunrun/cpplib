@@ -58,6 +58,142 @@ class Solver{
     int n;
     Random random;
     Vec off, adj, mate, roots;
+    int active = 0;
+
+    // Try to cover a whole component by even cycles. Each vertex needs
+    // two distinct neighbors. No matching edges are committed on failure.
+    struct Links{
+        int degree = -1, a = -1, b = -1;
+        int other(int prev) const{ return a ^ b ^ prev; }
+    };
+    bool cover(const Vec& component, std::vector<Links>& link, Vec& todo){
+        auto select = [&](int x, int y){
+            auto& s = link[x];
+            if(s.a < 0) s.a = y;
+            else if(s.b < 0){
+                s.b = y;
+                todo.push_back(x);
+            }else return false;
+            return true;
+        };
+        // Close a vertex once. If only two edges remain, take both.
+        // If both are already chosen, delete all remaining alternatives.
+        auto propagate = [&](int& open){
+            while(!todo.empty()){
+                int x = todo.back();
+                todo.pop_back();
+                auto& s = link[x];
+                if(!s.degree) continue;
+                bool take = s.b < 0;
+                for(int j = off[x]; j < off[x+1]; ++j){
+                    int y = adj[j];
+                    if(!link[y].degree || s.a == y || s.b == y) continue;
+                    if(take){
+                        if(!select(x,y) || !select(y,x)) return false;
+                    }else{
+                        if(--link[y].degree < 2) return false;
+                        if(link[y].degree == 2) todo.push_back(y);
+                    }
+                }
+                if(s.b < 0) return false;
+                s.degree = 0;
+                --open;
+            }
+            return true;
+        };
+        int open = int(component.size());
+        if(!propagate(open)) return false;
+        if(open){
+            // Try joining endpoints, preferring a long forced path.
+            // Each path is walked at most twice, once from either end.
+            int best = 0, u = -1, v = -1, alt = -1;
+            for(int x: component){
+                if(link[x].degree != 3 || link[x].a < 0) continue;
+                int y = -1, z = -1;
+                for(int j = off[x]; j < off[x+1]; ++j){
+                    int w = adj[j];
+                    if(w == link[x].a || !link[w].degree || link[w].a < 0) continue;
+                    if(y < 0) y = w;
+                    else if(w != y) z = w;
+                }
+                if(y < 0) continue;
+                int prev = x, cur = link[x].a, len = 1;
+                while(link[cur].b >= 0){
+                    int next = link[cur].other(prev);
+                    prev = cur;
+                    cur = next;
+                    ++len;
+                }
+                if(len > best){ best = len; u = x; v = y; alt = z; }
+            }
+            if(u < 0) return false;
+            if(!select(u,v) || !select(v,u) || !propagate(open) || open){
+                // There is at most one other choice at a degree-three tip.
+                if(alt < 0) return false;
+                todo.clear();
+                open = int(component.size());
+                for(int x: component){
+                    link[x] = {off[x+1]-off[x]};
+                    if(link[x].degree == 2) todo.push_back(x);
+                }
+                if(!select(u,alt) || !select(alt,u) || !propagate(open) || open) return false;
+            }
+        }
+        // Reuse the zeroed counts as tentative partners plus one.
+        for(int x: component){
+            if(link[x].degree) continue;
+            int p = x, q = link[x].a;
+            do{
+                if(link[q].degree) return false;  // odd cycle
+                link[p].degree = q+1;
+                link[q].degree = p+1;
+                p = link[q].other(p);
+                q = link[p].other(q);
+            }while(p != x);
+        }
+        for(int x: component) mate[x] = link[x].degree-1;
+        return true;
+    }
+
+    int seed_cycles(){
+        std::vector<Links> link(n);
+        Vec component, todo;
+        component.reserve(active);
+        todo.reserve(active);
+        int count = 0;
+        for(int s = 0; s < n; ++s){
+            if(link[s].degree >= 0 || off[s+1]-off[s] != 2) continue;
+            component.assign(1, s);
+            link[s].degree = 2;
+            todo.clear();
+            bool leaf = false;
+            for(std::size_t k = 0; k < component.size(); ++k){
+                int x = component[k];
+                leaf |= link[x].degree == 1;
+                if(link[x].degree == 2) todo.push_back(x);
+                for(int i = off[x]; i < off[x+1]; ++i){
+                    int y = adj[i];
+                    if(link[y].degree >= 0) continue;
+                    link[y].degree = off[y+1]-off[y];
+                    component.push_back(y);
+                }
+            }
+            if(!leaf && component.size()%2 == 0 && cover(component, link, todo))
+                count += int(component.size()/2);
+        }
+        if(!count || 2*count == active) return count;
+        // Only whole components were solved. No surviving row has an
+        // edge to a covered vertex.
+        int end = 0;
+        for(int x = 0; x < n; ++x){
+            int start = off[x];
+            off[x] = end;
+            if(mate[x] >= 0) continue;
+            for(int j = start; j < off[x+1]; ++j) adj[end++] = adj[j];
+        }
+        off[n] = end;
+        return count;
+    }
 
     // Replace a chain with an even number of degree-two vertices by one
     // edge. Walk it from both ends, changing only the endpoint incidences.
@@ -199,7 +335,7 @@ class Solver{
     // For large low-degree inputs a stack is cheaper than maintaining
     // doubly linked degree buckets. Each live degree reaches one at most
     // once. Randomize the starting vertex of the circular fallback scan.
-    int light_seed(){
+    int light_seed(int& upper){
         std::vector<unsigned char> degree(n);
         Vec stack(n);
         int top = 0, next = random.below(n);
@@ -211,25 +347,35 @@ class Solver{
         auto erase = [&](int x){
             for(int i = off[x]; i < off[x+1]; ++i){
                 int v = adj[i];
-                if(degree[v] && --degree[v] == 1) stack[top++] = v;
+                if(!degree[v]) continue;
+                if(--degree[v] == 1) stack[top++] = v;
+                active -= degree[v] == 0;
             }
         };
         int count = 0, left = n;
+        // A leaf can always be matched to its sole neighbor. Isolates
+        // created before the first arbitrary choice tighten the bound.
         while(top || left){
             int x;
             if(top) x = stack[--top];
             else{
+                if(left == n){
+                    upper = count + active/2;
+                    if(!active) break;
+                }
                 x = next;
                 if(++next == n) next = 0;
                 --left;
             }
             if(!degree[x]) continue;
             int j = off[x];
+            if(degree[x] > 1) std::swap(adj[j], adj[j+random.below(off[x+1]-j)]);
             while(!degree[adj[j]]) ++j;
             int y = adj[j];
             mate[x] = y;
             mate[y] = x;
             ++count;
+            active -= 2;
             bool leaf = degree[x] == 1;
             degree[x] = degree[y] = 0;
             if(!leaf) erase(x);
@@ -314,7 +460,7 @@ class Solver{
     std::vector<unsigned char> used;
     Edges joins, pending;
     int tail = 0;
-    bool exhausted = false, light = false;
+    bool exhausted = false, light = false, try_cycles = false;
     const bool second_trial;
 
     int base(int x){
@@ -476,21 +622,24 @@ public:
             adj[--off[x]] = y;
             adj[--off[y]] = x;
         }
-        // In a sparse first trial, choose one random neighbor per row
-        // instead of shuffling all occurrences. A retry always uses the
-        // full preprocessing below, even for an identical degree profile.
-        if(!second_trial && n >= 65536 && edges.size() >= std::size_t(n)
-                && edges.size() <= 5ULL*n){
-            int high = 0;
-            for(int x = 0; x < n; ++x) high = std::max(high, off[x+1]-off[x]);
-            if(high <= 127){
-                light = true;
-                for(int x = 0; x < n; ++x){
-                    int d = off[x+1]-off[x];
-                    if(d >= 2) std::swap(adj[off[x]], adj[off[x]+random.below(d)]);
-                }
-                return;
-            }
+        // Try a cycle cover where degree two can start propagation and
+        // degree three offers a choice. On a retry also try mixed inputs.
+        int high = 0;
+        bool leaf = false, two = false, three = false;
+        for(int x = 0; x < n; ++x){
+            int d = off[x+1]-off[x];
+            active += d != 0;
+            high = std::max(high, d);
+            leaf |= d == 1;
+            two |= d == 2;
+            three |= d == 3;
+        }
+        // With average nonzero degree above three, prefer the usual
+        // search first: most vertices still have too many alternatives.
+        try_cycles = two && three && !leaf && 2*edges.size() <= 3ULL*active;
+        if(!second_trial && (n >= 65536 || leaf) && edges.size() <= 5ULL*n && high <= 127){
+            light = true;
+            return;
         }
         // Collapse repeated edges while compacting the rows in place.
         int end = 0;
@@ -503,6 +652,7 @@ public:
                 mate[y] = x;
                 adj[end++] = y;
             }
+            if(second_trial && end-off[x] == 2) try_cycles = true;
             random.shuffle(adj, off[x], end);
         }
         off[n] = end;
@@ -510,8 +660,15 @@ public:
     }
     RandomizedGeneralMatchingResult run(bool& retry){
         constexpr int rounds = 4;
+        retry = false;
+        int count = try_cycles ? seed_cycles() : 0;
+        active -= 2*count;
+        if(!active) return {count, std::move(mate)};
         if(!light) suppress();
-        int count = light ? light_seed() : seed();
+        int upper_bound = n/2;
+        int added = light ? light_seed(upper_bound) : seed();
+        count += added;
+        if(light && added == upper_bound) return {count, std::move(mate)};
         for(int v = 0; v < n; ++v)
             if(mate[v] < 0 && off[v] != off[v+1]) roots.push_back(v);
         if(roots.size() > 1){
