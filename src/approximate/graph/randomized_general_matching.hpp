@@ -26,6 +26,7 @@ namespace randomized_matching_detail{
 
 using Edges = std::vector<std::pair<int, int>>;
 using Vec = std::vector<int>;
+inline constexpr int exact_limit = 4096;
 
 // One new seed per call. A caller may also pass an explicit seed to solve().
 inline std::uint64_t fresh_seed(){
@@ -264,6 +265,32 @@ class Solver{
             gain += len/2;
         }
         return gain;
+    }
+
+    // Long paths and isolated padding can disguise a small instance.
+    // Only use mate as an index after confirming the reduced size.
+    int compact_exact(){
+        Vec vertices;
+        for(int x = 0; x < n; ++x){
+            if(off[x] == off[x+1]) continue;
+            if(int(vertices.size()) == exact_limit) return -1;
+            vertices.push_back(x);
+        }
+        int size = int(vertices.size());
+        GabowMatching solver(size);
+        for(int i = 0; i < size; ++i) mate[vertices[i]] = i;
+        for(int x: vertices){
+            for(int j = off[x]; j < off[x+1]; ++j){
+                int y = adj[j];
+                if(x < y) solver.add_edge(mate[x],mate[y]);
+            }
+        }
+        auto result = solver.solve();
+        for(int i = 0; i < size; ++i){
+            int v = result.mate[i];
+            mate[vertices[i]] = v < 0 ? -1 : vertices[v];
+        }
+        return result.cardinality;
     }
 
     // I = strict local minima of the input degrees is independent.
@@ -536,6 +563,186 @@ class Solver{
         pred[z] = x;
         push(z, tree);
     }
+
+    static constexpr int hub_limit = 512;
+    static constexpr int degree_limit = 4;
+
+    // Remove the hubs (degree > 4). Hide each remaining two-vertex
+    // component behind its matched edge. Keep all other nonisolated
+    // vertices explicit, including low-degree vertices near the hubs.
+    int small_core(){
+        auto hub = [&](int x){ return off[x+1] - off[x] > degree_limit; };
+        auto only_neighbor = [&](int x){
+            int y = -1;
+            for(int j = off[x]; j < off[x+1]; ++j){
+                int z = adj[j];
+                if(hub(z)) continue;
+                if(y >= 0 && y != z) return -1;
+                y = z;
+            }
+            return y;
+        };
+        Vec core;
+        for(int x = 0; x < n; ++x) if(hub(x)) core.push_back(x);
+        const int h = int(core.size());
+        Edges pairs;
+        for(int x = 0; x < n; ++x){
+            if(hub(x) || off[x] == off[x+1]) continue;
+            int y = only_neighbor(x);
+            if(y >= 0 && only_neighbor(y) == x){
+                if(x < y) pairs.emplace_back(x,y);
+            }else{
+                core.push_back(x);
+                if(core.size() > 9*hub_limit) return -1;
+            }
+        }
+
+        Vec id(n, -1);
+        for(int i = 0; i < int(core.size()); ++i) id[core[i]] = i;
+        auto match = [&](int x, int y){ mate[x] = y; mate[y] = x; };
+        int count = int(pairs.size());
+        // Greedily take explicit edges, then length-three augmentations.
+        // A hidden pair is always matched internally or to two hubs.
+        for(int x: core){
+            for(int j = off[x]; j < off[x+1] && mate[x] < 0; ++j){
+                int y = adj[j];
+                if(id[y] >= 0 && mate[y] < 0){
+                    match(x,y);
+                    ++count;
+                }
+            }
+        }
+        for(auto [u,v]: pairs){
+            match(u,v);
+            for(int i = off[u]; i < off[u+1] && mate[u] == v; ++i){
+                int x = adj[i];
+                if(mate[x] >= 0) continue;
+                for(int j = off[v]; j < off[v+1]; ++j){
+                    int y = adj[j];
+                    if(x == y || mate[y] >= 0) continue;
+                    match(x,u);
+                    match(v,y);
+                    ++count;
+                    break;
+                }
+            }
+        }
+        if(count == active/2) return count;
+        return finish_core(core, h, id, pairs, count);
+    }
+
+    int finish_core(const Vec& core, int h, const Vec& id, const Edges& pairs, int count){
+        // Index x-u-v-y by the unordered pair of hubs x,y. Store u on
+        // the side of the smaller id. Even pairs currently matched to
+        // hubs may become internal again after a later augmentation.
+        struct Link{ int endpoint, next; };
+        Vec head(h*h, -1);
+        std::vector<Link> links;
+        // For a,b <= 3 hub incidences per end, ab <= 3(a+b)/2.
+        std::size_t incidences = 0;
+        for(int i = 0; i < h; ++i) incidences += off[core[i]+1] - off[core[i]];
+        links.reserve(std::min(9*pairs.size(), 3*incidences/2));
+        for(auto [u,v]: pairs){
+            for(int i = off[u]; i < off[u+1]; ++i){
+                int a = id[adj[i]];
+                if(a < 0) continue;
+                for(int j = off[v]; j < off[v+1]; ++j){
+                    int b = id[adj[j]];
+                    if(b < 0 || a == b) continue;
+                    int& first = head[std::min(a,b)*h + std::max(a,b)];
+                    links.push_back({a < b ? u : v, first});
+                    first = int(links.size())-1;
+                }
+            }
+        }
+
+        label.resize(n); parent.resize(n); pred.resize(n);
+        bridge.resize(n); queue.resize(n);
+        // Only hub rows need filtering. Low-degree rows use the original CSR.
+        std::vector<Vec> row(h);
+        Vec fixed(h);
+        for(int i = 0; i < h; ++i){
+            int x = core[i];
+            for(int j = off[x]; j < off[x+1]; ++j){
+                int y = adj[j];
+                if(id[y] >= 0 && label[y] != i+1){
+                    label[y] = i+1;
+                    row[i].push_back(y);
+                }
+            }
+            fixed[i] = int(row[i].size());
+        }
+        for(int x: core) label[x] = 0;
+        auto attach = [&](int u){
+            for(int j = off[u]; j < off[u+1]; ++j){
+                int i = id[adj[j]];
+                if(i >= 0) row[i].push_back(u);
+            }
+        };
+        while(count < active/2){
+            tail = 0;
+            for(int x: core) if(mate[x] < 0) push(x,x+1);
+            for(int i = 0; i < h; ++i) row[i].resize(fixed[i]);
+            for(int i = 0; i < h; ++i){
+                int u = mate[core[i]];
+                if(u >= 0 && id[u] < 0) attach(u);
+            }
+            int left = -1, right = -1;
+            auto scan = [&](int x, int y){
+                if(label[y] < 0) return;
+                if(!label[y]) grow(x,y,label[x]);
+                else if(label[y] == label[x]) shrink(x,y);
+                else{ left = x; right = y; }
+            };
+            for(int pos = 0; pos < tail && left < 0; ++pos){
+                int x = queue[pos], a = id[x];
+                if(a < 0 || a >= h){
+                    for(int j = off[x]; j < off[x+1] && left < 0; ++j)
+                        scan(x,adj[j]);
+                    continue;
+                }
+                for(int y: row[a]){
+                    scan(x,y);
+                    if(left >= 0) break;
+                }
+                for(int b = 0; b < h && left < 0; ++b){
+                    int y = core[b];
+                    int k = head[std::min(a,b)*h + std::max(a,b)];
+                    if(k < 0 || label[y] < 0) continue;
+                    if(label[y] > 0 && base(x) == base(y)) continue;
+                    for(; k >= 0; k = links[k].next){
+                        int u = links[k].endpoint, v = mate[u];
+                        if(id[v] >= 0 || label[u]) continue;
+                        if(a > b) std::swap(u,v);
+                        // Expose the entire pair, not an independent edge
+                        // per choice. Process v-y now: discover a hub, merge
+                        // two hub bases, or join two trees immediately.
+                        attach(u);
+                        attach(v);
+                        grow(x,u,label[x]);
+                        scan(v,y);
+                        break;
+                    }
+                }
+            }
+            // At exhaustion, opposite neighbors of every hidden pair
+            // reached from an outer vertex are inner or in its blossom.
+            // Restoring the hidden pairs cannot join distinct trees.
+            if(left < 0) break;
+            // Every inner vertex is the mate of a queued vertex. Clear
+            // just the visited forest before changing the matching.
+            for(int i = 0; i < tail; ++i){
+                int x = queue[i];
+                label[x] = 0;
+                if(mate[x] >= 0) label[mate[x]] = 0;
+            }
+            flip(left,right);
+            flip(right,left);
+            ++count;
+        }
+        return count;
+    }
+
     void prepare(){
         std::fill(used.begin(), used.end(), 0);
         std::fill(label.begin(), label.end(), 0);
@@ -577,13 +784,16 @@ class Solver{
                 for(int i = off[x]; i < off[x+1]; ++i){
                     int y = adj[i];
                     if(cut_edges && off[x+1] - off[x] > cutoff && off[y+1] - off[y] > cutoff) continue;
-                    if(label[y] == -tree || (!reuse && used[y])) continue;
+                    if(label[y] == -tree || used[y]) continue;
                     if(label[y] == tree) shrink(x, y);
                     else if(mate[y] < 0){ end = y; last = x; break; }
-                    else if(reuse || !used[mate[y]]) grow(x, y, tree);
+                    else if(!used[mate[y]]) grow(x, y, tree);
                 }
             }
-            if constexpr(!reuse){
+            // Even in the final pass, freeze a fully explored failed
+            // tree. It can only be entered through an inner vertex;
+            // its matched outer vertex has no edge back out.
+            if(!reuse || end < 0){
                 for(int i = 0; i < tail; ++i) used[queue[i]] = 1;
             }
             if(end >= 0){
@@ -624,34 +834,33 @@ class Solver{
         }
         return int(joins.size());
     }
-public:
-    Solver(int size, const Edges& edges, std::uint64_t seed, bool repeat)
-        : n(size), random(seed), off(std::size_t(n)+1), adj(2*edges.size()), mate(n, -1),
-          second_trial(repeat){
-        for(auto [x,y]: edges){ ++off[x]; ++off[y]; }
-        for(int x = 0; x < n; ++x) off[x+1] += off[x];
-        for(auto [x,y]: edges){
-            adj[--off[x]] = y;
-            adj[--off[y]] = x;
-        }
+
+    int initialize(){
+        const std::size_t m = adj.size()/2;
         // Try a cycle cover where degree two can start propagation and
         // degree three offers a choice. On a retry also try mixed inputs.
-        int high = 0;
+        int high = 0, hubs = 0;
         bool leaf = false, two = false, three = false;
         for(int x = 0; x < n; ++x){
             int d = off[x+1]-off[x];
             active += d != 0;
+            hubs += d > degree_limit;
             high = std::max(high, d);
             leaf |= d == 1;
             two |= d == 2;
             three |= d == 3;
         }
+        if(!second_trial && hubs <= hub_limit){
+            int count = small_core();
+            if(count >= 0) return count;
+        }
         // With average nonzero degree above three, prefer the usual
         // search first: most vertices still have too many alternatives.
-        try_cycles = two && three && !leaf && 2*edges.size() <= 3ULL*active;
-        if(!second_trial && (n >= 65536 || leaf) && edges.size() <= 5ULL*n && high <= 127){
+        try_cycles = two && three && !leaf && 2*m <= 3ULL*active;
+        if(!second_trial && active > exact_limit && (n >= 65536 || leaf)
+                && m <= 5ULL*n && high <= 127){
             light = true;
-            return;
+            return -1;
         }
         // Collapse repeated edges while compacting the rows in place.
         int end = 0;
@@ -669,14 +878,35 @@ public:
         }
         off[n] = end;
         std::fill(mate.begin(), mate.end(), -1);
+        return -1;
+    }
+
+public:
+    Solver(int size, const Edges& edges, std::uint64_t seed, bool repeat)
+        : n(size), random(seed), off(std::size_t(n)+1), adj(2*edges.size()), mate(n, -1),
+          second_trial(repeat){
+        for(auto [x,y]: edges){ ++off[x]; ++off[y]; }
+        for(int x = 0; x < n; ++x) off[x+1] += off[x];
+        for(auto [x,y]: edges){
+            adj[--off[x]] = y;
+            adj[--off[y]] = x;
+        }
     }
     RandomizedGeneralMatchingResult run(bool& retry){
         constexpr int rounds = 4;
         retry = false;
-        int count = try_cycles ? seed_cycles() : 0;
+        int count = initialize();
+        if(count >= 0) return {count, std::move(mate)};
+        count = try_cycles ? seed_cycles() : 0;
         active -= 2*count;
         if(!active) return {count, std::move(mate)};
-        if(!light) suppress();
+        if(!light){
+            suppress();
+            if(active <= exact_limit || !chains.empty()){
+                int added = compact_exact();
+                if(added >= 0) return {count + added + lift(), std::move(mate)};
+            }
+        }
         int upper_bound = n/2;
         int added = light ? light_seed(upper_bound) : seed();
         count += added;
@@ -742,7 +972,7 @@ class RandomizedGeneralMatching{
     }
 
 public:
-    static constexpr int exact_limit = 4096;
+    static constexpr int exact_limit = randomized_matching_detail::exact_limit;
 
     explicit RandomizedGeneralMatching(int n): n_(n){
         if(n < 0) throw std::runtime_error("RandomizedGeneralMatching: negative vertex count");
