@@ -1,5 +1,5 @@
 ---
-title: Randomized General Matching (実行時の乱択と増加路探索による一般グラフのマッチング)
+title: Randomized General Matching (実行時の乱択と増加路探索による一般グラフのマッチング) [bipartitematching] [general_matching]
 documentation_of: ../../../src/approximate/graph/randomized_general_matching.hpp
 ---
 
@@ -80,7 +80,7 @@ $M$ は自己ループを除く入力辺数。構築と各個数の取得は $O(
 
 ## 実験
 
-### Library Checker の二部マッチング
+### 二部グラフの最大マッチング
 
 [Matching on Bipartite Graph の入力生成器](https://github.com/yosupo06/library-checker-problems/tree/6a94d97d96c5857de0c4b2a96ff85b49062ce9d3/graph/bipartitematching/gen)による全 44 入力を、右側の頂点番号に左側の頂点数を加えて一般グラフとして解いた。各入力に対してシード 0～15 を使い、704 試行すべてで `BipartiteMatching` の厳密解と辺数が一致した。各組が入力辺であること、対応の対称性、本数も検査した。
 

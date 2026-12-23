@@ -1,5 +1,5 @@
 ---
-title: Dense Maximum Cardinality Matching (密な一般グラフの最大濃度マッチング)
+title: Dense Maximum Cardinality Matching (密な一般グラフの最大濃度マッチング) [general_matching]
 documentation_of: ../../../../src/algorithm/matching/general/dense_matching.hpp
 ---
 
@@ -66,5 +66,7 @@ $N$ を頂点数、$M$ を add_edge の呼び出し回数、$W=\lceil N/64\rceil
 | 6 層の完全二部接続 | 800,000 | 289.628 | 26.383 | 0.364 |
 
 低次数順の初期化は、クリークに葉が接続されるような構造では有効だが、不均衡完全二部のように最適値が頂点数からの上界より小さい場合には追加の処理となる。この表の標準 Edmonds BFS はリポジトリ内の GabowMatching 等そのものではない。既存の 3 実装との比較には test/tools/benchmark_dense_matching.cpp を使う。すべての入力で高速になる保証はない。
+
+## 注意点
 
 負の頂点数や範囲外の端点は std::runtime_error、ビット行列のサイズが vector の上限を超える場合は std::length_error を送出する。GCC/Clang の bit 演算組み込み関数を使用する。

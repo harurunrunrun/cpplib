@@ -61,7 +61,7 @@ auto s = g.solve(42);   // シードを指定
 
 ## 実験
 
-[Library Checker の公式入力](https://github.com/yosupo06/library-checker-problems/tree/6a94d97d96c5857de0c4b2a96ff85b49062ce9d3/graph/general_weighted_matching/gen) は全 24 件で公式解と同じ総重みになった。すべて 500 頂点以下なので、ここでは厳密解の経路だけを検証している。
+[一般グラフの最大重みマッチングの公式入力](https://github.com/yosupo06/library-checker-problems/tree/6a94d97d96c5857de0c4b2a96ff85b49062ce9d3/graph/general_weighted_matching/gen) は全 24 件で公式解と同じ総重みになった。すべて 500 頂点以下なので、ここでは厳密解の経路だけを検証している。
 
 次の表は AMD EPYC 9V74、GCC 14.2 での単一スレッド計測。各入力にシード 0～7 を使った。「一致」は最適値に達した回数、「平均比」と「貪欲比」はそれぞれ本実装の平均総重みと降順貪欲の総重みを最適値で割った値。時間は辺の追加・検査を除いた求解時間で、本実装は 8 回平均、既存の厳密解は 1 回の計測である。
 

@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "../../src/algorithm/matching/flow/adaptive_core_cost_scaling.hpp"
 #include "../../src/algorithm/matching/flow/minimum_cost_b_flow.hpp"
 #include "../../src/algorithm/matching/flow/minimum_cost_circulation.hpp"
 
@@ -23,6 +24,19 @@ int main(){
         );
         return 6;
     }catch(const std::runtime_error&){
+    }
+    {
+        // Reroute two of the three units on 0 -> 2 via the cheaper path.
+        adaptive_cost_scaling_detail::Core core(3);
+        const int direct = core.add_edge(0, 2, 0, 3, 5);
+        const int first = core.add_edge(0, 1, 2, 0, 1);
+        const int second = core.add_edge(1, 2, 4, 0, 2);
+        core.solve();
+        if(core.arcs[direct].cap != 2 || core.arcs[direct ^ 1].cap != 1 ||
+           core.arcs[first].cap != 0 || core.arcs[first ^ 1].cap != 2 ||
+           core.arcs[second].cap != 2 || core.arcs[second ^ 1].cap != 2){
+            return 7;
+        }
     }
     int case_count;
     if(!(std::cin >> case_count)) return 1;
