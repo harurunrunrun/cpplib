@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import reorder_competitive_verifier_index as index_order
+from docs_search import DOCS, search_index
 
 
 def page(path: str, icon: str) -> dict[str, str]:
@@ -239,6 +244,7 @@ class NormalizeIndexTest(unittest.TestCase):
         )
         for section in index_order.PAGE_SECTIONS:
             self.assertIn(f"'/{section}.html' | relative_url", root_content)
+        self.assertEqual(root_content.count("{% include library-search.html %}"), 1)
 
         section_front_matters = {}
         expected_categories = {
@@ -258,6 +264,7 @@ class NormalizeIndexTest(unittest.TestCase):
             )
             self.assertIn('<h2 id="contents">Contents</h2>', section_body)
             self.assertIn("{{ '/' | relative_url }}", section_body)
+            self.assertEqual(section_body.count("{% include library-search.html %}"), 1)
         index_order.validate_split_documents(
             root_front_matter,
             section_front_matters,
@@ -303,6 +310,42 @@ class NormalizeIndexTest(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "outside Verification Files"):
             index_order.validate_index(invalid_front_matter)
+
+
+class LibrarySearchTest(unittest.TestCase):
+    def test_index_uses_only_library_pages_and_plain_text(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            docs = Path(directory)
+            (docs / "example.md").write_text(
+                "---\ntitle: Example\n---\n\n## 概要\n\n"
+                "`hello_world()` の [使い方](example) </script>\n\n"
+                "```cpp\nint secret;\n```\n", encoding="utf-8",
+            )
+            index = search_index([
+                {"path": "src/example.hpp", "title": "Example (例)"},
+                {"path": "test/standalone/example.test.cpp"},
+                {"path": "src/../outside.hpp"},
+            ], docs)
+        self.assertIn("Example (例)", index)
+        self.assertIn("hello_world() の 使い方", index)
+        self.assertNotIn("</script>", index)
+        self.assertNotIn("secret", index)
+        self.assertNotIn("test.cpp", index)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed to test browser ranking")
+    def test_search_ranking(self) -> None:
+        pages = []
+        for path in DOCS.rglob("*.md"):
+            header, _ = index_order.split_front_matter(path.read_text(encoding="utf-8-sig"))
+            pages.append({
+                "path": "src/" + path.relative_to(DOCS).with_suffix(".hpp").as_posix(),
+                "title": header["title"],
+            })
+        with tempfile.TemporaryDirectory() as directory:
+            index = Path(directory).resolve() / "index.js"
+            index.write_text(search_index(pages), encoding="utf-8")
+            test = Path(__file__).with_name("test_docs_search.js")
+            subprocess.run(["node", str(test), str(index)], check=True)
 
 
 if __name__ == "__main__":
