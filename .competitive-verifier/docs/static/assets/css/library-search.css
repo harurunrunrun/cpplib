@@ -1,0 +1,92 @@
+#library-search {
+    margin: 1.4em 0 2em;
+    font: 15px/1.55 system-ui, sans-serif;
+    color: #303c46;
+}
+#library-search label {
+    display: block;
+    margin-bottom: .5em;
+    font-weight: 650;
+    font-size: 1.15em;
+}
+#library-search .search-field {
+    display: flex;
+    align-items: center;
+    padding: 0 .8em;
+    gap: .6em;
+    color: #536b7f;
+    border: 1px solid #98aebe;
+    border-radius: 7px;
+    background: white;
+}
+#library-search .search-field:focus-within {
+    border-color: #176998;
+    box-shadow: 0 0 0 3px #217eb826;
+}
+#library-query {
+    flex: 1;
+    min-width: 0;
+    padding: .75em 0;
+    font: 16px/1.4 system-ui, sans-serif;
+    color: #182e3c;
+    background: transparent;
+    border: 0;
+    outline: none;
+}
+#library-search .search-examples {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .3em .8em;
+    margin-top: .5em;
+    color: #556675;
+    font-size: .88em;
+}
+#library-search button {
+    padding: .15em 0;
+    color: #12618b;
+    background: transparent;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+#library-search button:hover, #library-search button:focus {
+    text-decoration: underline;
+}
+#library-search [role="status"]:not(:empty) {
+    margin-top: 1em;
+    font-size: .92em;
+}
+#library-results {
+    margin: .5em 0;
+    padding: 0;
+    list-style: none;
+}
+#library-results a {
+    display: block;
+    padding: .75em .5em;
+    border-top: 1px solid #dbe3e9;
+    color: #12618b;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+}
+#library-results a:hover, #library-results a:focus {
+    background: #f1f7fb;
+}
+#library-results strong { color: inherit; }
+#library-results span, #library-results small {
+    display: block;
+    margin-top: .2em;
+    color: #384a57;
+    font-size: .94em;
+}
+#library-results span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+#library-results small {
+    color: #556675;
+    font: 12px/1.5 monospace;
+}

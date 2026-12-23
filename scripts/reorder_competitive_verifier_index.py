@@ -12,6 +12,8 @@ from typing import Any
 
 import yaml
 
+from docs_search import SEARCH_ASSET, search_index
+
 
 SECTION_ORDER = ("algorithm", "integer_geometry", "structure", "approximate")
 PAGE_SECTIONS = ("algorithm", "structure", "approximate")
@@ -162,6 +164,7 @@ def contents_block(front_matter: dict[str, Any]) -> str:
     tree = library_folder_tree(find_entry(top, "Library Files"))
     lines = [
         CONTENTS_START,
+        "{% include library-search.html %}",
         '<h2 id="contents">Contents</h2>',
         '<nav aria-labelledby="contents">',
         *render_folder_tree(tree),
@@ -174,6 +177,7 @@ def contents_block(front_matter: dict[str, Any]) -> str:
 def page_contents_block() -> str:
     lines = [
         CONTENTS_START,
+        "{% include library-search.html %}",
         '<h2 id="contents">Contents</h2>',
         '<nav aria-labelledby="contents">',
         '<ul class="library-folder-tree">',
@@ -602,17 +606,36 @@ def main() -> None:
                 section_content(section, section_front_matter),
             )
         validate_split_documents(front_matter, section_front_matters)
+        library_entries = [
+            find_entry(section["data"]["top"], "Library Files")
+            for section in section_front_matters.values()
+        ]
     else:
         raise ValueError("Library Files entry is duplicated")
 
+    search_path = args.index.parent / SEARCH_ASSET
+    search_data = search_index(
+        page
+        for entry in library_entries
+        for category in entry_categories(entry)
+        for page in category_pages(category)
+    )
+    search_changed = (
+        not search_path.is_file()
+        or search_path.read_text(encoding="utf-8") != search_data
+    )
     documents_changed = any(
         actual_documents.get(name) != expected
         for name, expected in expected_documents.items()
     )
     if args.check:
-        if documents_changed or template_changed:
+        if documents_changed or template_changed or search_changed:
             parser.error("competitive-verifier index pages are not normalized")
         return
+
+    if search_changed:
+        search_path.parent.mkdir(parents=True, exist_ok=True)
+        search_path.write_text(search_data, encoding="utf-8")
 
     if documents_changed:
         for name, expected in expected_documents.items():

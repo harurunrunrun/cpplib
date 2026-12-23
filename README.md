@@ -32,6 +32,21 @@ make docs-serve
 
 Jekyll sourceのみ生成する場合は `make docs-source` を実行する。
 
+### ライブラリ検索
+
+トップページと各カテゴリの検索欄から、全カテゴリのライブラリを横断検索できる。
+「区間で k 番目に小さい値」「グループの合併を取り消したい」などの用途のほか、
+英語名、C++ の識別子、問題 ID（例 `GRL_1_A`）も指定できる。
+
+`make docs-source` と GitHub Pages のビルド時に、公開対象のヘッダーに対応する
+日英のタイトル、概要、API 名と `scripts/docs_search_aliases.json` の別名から検索データを生成する。
+初回の検索時にデータを読み込み、各文書を概念とする明示的意味解析（ESA）と
+TF-IDF の類似度、名前の一致を組み合わせてブラウザ内で順位を決める。
+検索語の外部送信やモデルのダウンロードは行わない。
+
+Node.js がある環境では、`python3 scripts/test_reorder_competitive_verifier_index.py`
+で実際の文書を使った検索順位も検査する。
+
 ## Test layout
 
 - `test/onlinejudge/*.test.cpp`: online judgeを使うverification
