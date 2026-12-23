@@ -31,18 +31,24 @@ std::vector<char> used;
 std::vector<char> unused;
 ```
 
-- `used[i]`: 辺 `i` が少なくとも 1 つの最小コストの歩道に含まれるなら真。判定には $\mathrm{dist}(\mathrm{source}, \mathrm{from}) + \mathrm{cost} + \mathrm{dist}(\mathrm{to}, \mathrm{target}) = \mathrm{shortest}$ を用いる。
+- `used[i]`: 辺 `i` が少なくとも 1 つの最小コストの歩道に含まれるなら真。
 - `unused[i]`: `used[i]` の否定。
 - `reachable`: `target` に到達可能なら真。到達不能ならすべての辺が `unused` になる。
 - `shortest`: 最短距離。到達不能なら `inf`。
 
 `inf` は到達不能なときの `shortest` に格納する初期値にすぎず、到達可能な最短距離が `inf` 以上でも正しく扱える。
 
+## アルゴリズム
+
+始点から Dijkstra 法を 1 回実行し、各頂点への最短距離を $d$ とする。始点から到達可能で $d(u)+w=d(v)$ を満たす辺 $(u,v,w)$ だけを逆向きにたどり、終点から BFS を行う。
+
+最短歩道の各接頭部分は最短なので、歩道上の全辺がこの等式を満たす。逆に、BFS で調べた辺には等式を満たす辺だけで終点に続く経路がある。始点から $u$ までの最短歩道とつなぐと、全体の重みは $d(\mathrm{target})$ になる。重み $0$ の閉路や多重辺も拾うため、頂点の訪問済み判定より先に辺を記録する。
+
 ## 時間計算量
 
 $N$ を頂点数、$M$ を辺数として $O((N + M)\log(N + M + 1))$。
 
-順方向・逆方向の Dijkstra 法を 1 回ずつ行い、最後に $M$ 本の辺について `used`, `unused` を構築する。
+Dijkstra 法の後の逆向きの隣接リストの構築と BFS は合計 $O(N+M)$。
 
 ## 空間計算量
 

@@ -62,6 +62,38 @@ int main(){
         assert(!result.reachable[8] && !result.reachable[9]);
     }
 
+    {
+        // Ordering edges by tail parity forces the SCC pass.
+        // The first part is a DAG, then a non-negative SCC with two entries,
+        // a signed SCC without a negative cycle, and a separate negative SCC.
+        std::vector<BellmanFordEdge<int>> edges;
+        for(int parity = 0; parity < 2; ++parity){
+            for(int v = parity; v < 100; v += 2) edges.push_back({v, v + 1, 1});
+        }
+        edges.insert(edges.end(), {
+            {100, 101, 10}, {100, 102, -5}, {102, 101, 2}, {101, 102, 1},
+            {101, 103, 3}, {103, 104, -7}, {104, 103, 8},
+            {104, 105, 0}, {105, 106, -2}, {106, 105, 1}, {106, 107, 100},
+            {108, 108, -1}, {108, 101, 0},
+        });
+        const auto result = bellman_ford(109, edges, 0, 1);
+        assert(result.dist[101] == 97 && result.parent[101] == 102);
+        assert(result.dist[104] == 93 && !result.negative[104]);
+        assert(result.has_negative_cycle && result.negative[105]);
+        assert(result.negative[106] && result.negative[107] && result.reachable[107]);
+        assert(!result.negative[108] && !result.reachable[108]);
+    }
+    {
+        // Long DAG with an unfavourable edge order.
+        constexpr int n = 50000;
+        std::vector<BellmanFordEdge<int>> edges;
+        for(int parity = 0; parity < 2; ++parity){
+            for(int v = parity; v + 1 < n; v += 2) edges.push_back({v, v + 1, -1});
+        }
+        const auto result = bellman_ford(n, edges, 0);
+        assert(!result.has_negative_cycle && result.dist.back() == 1 - n);
+    }
+
     int test_count;
     if(std::cin >> test_count){
         constexpr long long INF = 1LL << 60;

@@ -26,10 +26,10 @@ bool has_negative_cycle;
 std::vector<int> path(int from, int to) const;
 ```
 
-- `dist[i][j]`: `i` から `j` への最短距離（`reachable[i][j]` が真のときだけ意味をもつ）。
-- `next[i][j]`: 最短路で `i` の次に通る頂点。
+- `dist[i][j]`: `i` から `j` への最短距離。`next[i][j] != -1` の場合に限り有効。
+- `next[i][j]`: 最短路で `i` の次に通る頂点。同じ頂点への長さ $0$ の経路では `i` を格納する。到達不能の場合と、負閉路の影響で最短距離が定まらない場合は `-1` を格納する。両者は `reachable[i][j]` で区別できる。
 - `reachable[i][j]`: `i` から `j` へ到達可能なら真。到達判定は `inf` と分離して管理しているため、間接経路の距離が `inf` 以上になっても正しく扱える。ただし入力行列では値が `inf` の要素を辺なしとみなすため、重みがちょうど `inf` の直接辺は表現できない。
-- `negative[v]`: `v` が負閉路上にあれば真。
+- `negative[v]`: 距離の更新後に `dist[v][v] < 0` なら真。
 - `has_negative_cycle`: 負閉路が 1 つでもあれば真。
 - `path(from, to)`: 最短路を両端を含む頂点列として復元する。到達不能な場合と、到達可能な負閉路を経由して最短距離が定まらない場合は空列を返す。
 
@@ -38,7 +38,9 @@ std::vector<int> path(int from, int to) const;
 $N$ を頂点数、$L$ を `path` が返す頂点列の長さとする。
 
 - `floyd_warshall`: $O(N^3)$
-- `FloydWarshallResult::path(from, to)`: $O(N + L)$（負閉路の影響判定で全頂点を調べた後、高々 $N$ 頂点をたどる）
+- `FloydWarshallResult::path(from, to)`: $O(1 + L)$
+
+`floyd_warshall` は `negative[v]` が真の頂点 `v` について、`i` から `v` を経由して `j` に到達できる組の `next[i][j]` を `-1` にする。同じ強連結成分の頂点では対象の組が一致するため、この処理は成分ごとに一度でよい。`path` は最短路の有無を $O(1)$ で判定できる。
 
 ## 空間計算量
 

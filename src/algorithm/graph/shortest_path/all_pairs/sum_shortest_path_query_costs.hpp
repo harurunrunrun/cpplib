@@ -131,29 +131,21 @@ T sum_shortest_path_query_costs(
                 "(sum_shortest_path_query_costs)."
             );
         }
-        if(!shortest.reachable[static_cast<std::size_t>(query.from)]
-                              [static_cast<std::size_t>(query.to)])[[unlikely]]{
+        const auto from = static_cast<std::size_t>(query.from);
+        const auto to = static_cast<std::size_t>(query.to);
+        if(shortest.next[from][to] == -1)[[unlikely]]{
+            if(!shortest.reachable[from][to]){
+                throw std::runtime_error(
+                    "library assertion fault: unreachable query "
+                    "(sum_shortest_path_query_costs)."
+                );
+            }
             throw std::runtime_error(
-                "library assertion fault: unreachable query "
+                "library assertion fault: unbounded query "
                 "(sum_shortest_path_query_costs)."
             );
         }
-        if(shortest.has_negative_cycle){
-            for(int middle = 0; middle < vertex_count; ++middle){
-                if(shortest.negative[static_cast<std::size_t>(middle)] &&
-                   shortest.reachable[static_cast<std::size_t>(query.from)]
-                                     [static_cast<std::size_t>(middle)] &&
-                   shortest.reachable[static_cast<std::size_t>(middle)]
-                                     [static_cast<std::size_t>(query.to)])[[unlikely]]{
-                    throw std::runtime_error(
-                        "library assertion fault: unbounded query "
-                        "(sum_shortest_path_query_costs)."
-                    );
-                }
-            }
-        }
-        answer += shortest.dist[static_cast<std::size_t>(query.from)]
-                               [static_cast<std::size_t>(query.to)];
+        answer += shortest.dist[from][to];
     }
     return answer;
 }

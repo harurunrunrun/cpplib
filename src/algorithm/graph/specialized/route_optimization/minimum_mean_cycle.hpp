@@ -1,11 +1,14 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_ROUTE_OPTIMIZATION_MINIMUM_MEAN_CYCLE_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SPECIALIZED_ROUTE_OPTIMIZATION_MINIMUM_MEAN_CYCLE_HPP_INCLUDED
 
+#include <algorithm>
 #include <limits>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <vector>
+
+#include "../../connectivity/strongly_connected/strongly_connected_components.hpp"
 
 struct MinimumMeanCycleEdge{
     int from;
@@ -37,60 +40,68 @@ inline std::optional<MinimumMeanCycleResult> minimum_mean_cycle(
             );
         }
     }
-    if(vertex_count == 0) return std::nullopt;
-    using Wide = __int128;
-    constexpr Wide infinity = Wide{1} << 120;
-    std::vector<std::vector<Wide>> distance(
-        static_cast<std::size_t>(vertex_count + 1),
-        std::vector<Wide>(static_cast<std::size_t>(vertex_count), infinity)
-    );
-    std::fill(distance[0].begin(), distance[0].end(), Wide{0});
-    for(int length = 1; length <= vertex_count; ++length){
-        for(const auto& edge: edges){
-            Wide previous = distance[static_cast<std::size_t>(length - 1)]
-                [static_cast<std::size_t>(edge.from)];
-            if(previous == infinity) continue;
-            Wide& current = distance[static_cast<std::size_t>(length)]
-                [static_cast<std::size_t>(edge.to)];
-            current = std::min(
-                current, previous + static_cast<Wide>(edge.weight)
-            );
-        }
-    }
+    if(edges.empty()) return std::nullopt;
+    std::vector<std::vector<int>> graph(static_cast<std::size_t>(vertex_count));
+    for(const auto& edge: edges) graph[edge.from].push_back(edge.to);
+    const auto scc = strongly_connected_components_detail::find_components<false>(graph);
+    std::vector<int> size(static_cast<std::size_t>(scc.count), 0);
+    std::vector<int> local(static_cast<std::size_t>(vertex_count));
+    for(int v = 0; v < vertex_count; ++v) local[v] = size[scc.id[v]]++;
 
+    using Wide = __int128;
     bool found = false;
     Wide best_numerator = 0;
     int best_denominator = 1;
-    for(int vertex = 0; vertex < vertex_count; ++vertex){
-        Wide final_distance =
-            distance[static_cast<std::size_t>(vertex_count)]
-                [static_cast<std::size_t>(vertex)];
-        if(final_distance == infinity) continue;
-        bool has_candidate = false;
-        Wide maximum_numerator = 0;
-        int maximum_denominator = 1;
-        for(int length = 0; length < vertex_count; ++length){
-            Wide prefix = distance[static_cast<std::size_t>(length)]
-                [static_cast<std::size_t>(vertex)];
-            if(prefix == infinity) continue;
-            Wide numerator = final_distance - prefix;
-            int denominator = vertex_count - length;
-            if(!has_candidate
-                || maximum_numerator * static_cast<Wide>(denominator)
-                    < numerator * static_cast<Wide>(maximum_denominator)){
-                has_candidate = true;
-                maximum_numerator = numerator;
-                maximum_denominator = denominator;
+    const auto consider = [&](Wide numerator, int denominator){
+        if(!found || numerator * best_denominator < best_numerator * denominator){
+            found = true;
+            best_numerator = numerator;
+            best_denominator = denominator;
+        }
+    };
+    // A cycle cannot cross components. Singleton components need no DP.
+    std::vector<std::vector<MinimumMeanCycleEdge>> internal(size.size());
+    for(const auto& edge: edges){
+        const int id = scc.id[edge.from];
+        if(id != scc.id[edge.to]) continue;
+        if(size[id] == 1) consider(edge.weight, 1);
+        else internal[id].push_back({local[edge.from], local[edge.to], edge.weight});
+    }
+
+    constexpr Wide infinity = Wide{1} << 120;
+    for(int id = 0; id < scc.count; ++id){
+        const int n = size[id];
+        if(n == 1) continue;
+        // Start at any vertex with cost zero. Every vertex has an incoming
+        // internal edge, so all distances are finite at every length.
+        std::vector<std::vector<Wide>> distance(
+            static_cast<std::size_t>(n) + 1,
+            std::vector<Wide>(static_cast<std::size_t>(n), infinity)
+        );
+        std::fill(distance[0].begin(), distance[0].end(), Wide{0});
+        for(int length = 1; length <= n; ++length){
+            const auto& previous = distance[length - 1];
+            auto& current = distance[length];
+            for(const auto& edge: internal[id]){
+                current[edge.to] = std::min(
+                    current[edge.to], previous[edge.from] + static_cast<Wide>(edge.weight)
+                );
             }
         }
-        if(has_candidate
-            && (!found
-                || maximum_numerator * static_cast<Wide>(best_denominator)
-                    < best_numerator
-                        * static_cast<Wide>(maximum_denominator))){
-            found = true;
-            best_numerator = maximum_numerator;
-            best_denominator = maximum_denominator;
+
+        for(int vertex = 0; vertex < n; ++vertex){
+            const Wide last = distance[n][vertex];
+            Wide maximum_numerator = last;
+            int maximum_denominator = n;
+            for(int length = 1; length < n; ++length){
+                const Wide numerator = last - distance[length][vertex];
+                const int denominator = n - length;
+                if(maximum_numerator * denominator < numerator * maximum_denominator){
+                    maximum_numerator = numerator;
+                    maximum_denominator = denominator;
+                }
+            }
+            consider(maximum_numerator, maximum_denominator);
         }
     }
     if(!found) return std::nullopt;

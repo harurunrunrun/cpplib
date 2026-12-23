@@ -76,7 +76,24 @@ void self_test(){
         auto res = floyd_warshall(dist, INF);
         assert(res.has_negative_cycle);
         assert(res.negative[0] && res.negative[1]);
+        assert(res.next[0][0] == -1 && res.next[1][1] == -1);
         assert(res.path(0, 1).empty());
+    }
+    {
+        std::vector<std::vector<long long>> dist(5, std::vector<long long>(5, INF));
+        dist[0][1] = 1;
+        dist[1][1] = -1;
+        dist[1][2] = 2;
+        dist[0][3] = 3;
+        dist[4][2] = 4;
+        const auto res = floyd_warshall(dist, INF);
+        assert(res.reachable[0][2] && res.next[0][2] == -1);
+        assert(res.path(0, 2).empty() && res.path(1, 1).empty());
+        assert(!res.reachable[2][0] && res.next[2][0] == -1);
+        assert(res.path(2, 0).empty());
+        assert((res.path(0, 0) == std::vector<int>{0}));
+        assert((res.path(0, 3) == std::vector<int>{0, 3}));
+        assert((res.path(4, 2) == std::vector<int>{4, 2}));
     }
     {
         const auto res = floyd_warshall<long long>({
@@ -92,11 +109,9 @@ void self_test(){
 }
 
 int main(){
+    self_test();
     int n, m;
-    if(!(std::cin >> n >> m)){
-        self_test();
-        return 0;
-    }
+    if(!(std::cin >> n >> m)) return 0;
     std::vector<std::vector<long long>> dist(static_cast<std::size_t>(n), std::vector<long long>(static_cast<std::size_t>(n), INF));
     for(int i = 0; i < m; i++){
         int u, v;
