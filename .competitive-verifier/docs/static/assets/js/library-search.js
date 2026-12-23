@@ -52,7 +52,7 @@ function createLibrarySearch(rows) {
         const tags = Array.from(row.title.matchAll(/\[([^\]]+)\]/g), m => key(m[1]));
         const titles = name.split(/[()（）]/);
         const names = [stem, row.path, ...titles].map(key);
-        const acronyms = row.aliases.match(/\b[A-Z]{2,}\b/g) || [];
+        const acronyms = row.aliases.match(/\b(?:[A-Z]{2,}\b|[A-Z]\*)/g) || [];
         names.push(...acronyms.map(key));
         for (const part of titles) {
             if (part.endsWith("法")) names.push(key(part.slice(0, -1)));
