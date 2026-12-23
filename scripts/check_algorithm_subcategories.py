@@ -310,6 +310,7 @@ OFFLINE_QUERY_SUBCATEGORY_BY_STEM: dict[str, str] = {
     "offline_rectangle_add_point_get": "point_rectangle",
     "offline_dynamic_range_count_at_least": "range_count",
     "offline_dynamic_range_count_less_equal": "range_count",
+    "offline_interval_containment_count": "range_count",
     "rectangle_xor": "grid_aggregation",
     "rectangle_union": "grid_aggregation",
     "multidimensional_prefix_sum": "grid_aggregation",

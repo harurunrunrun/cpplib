@@ -148,7 +148,13 @@ def main() -> None:
     })
     assert len(
         check_algorithm_subcategories.OFFLINE_QUERY_SUBCATEGORY_BY_STEM
-    ) == 13
+    ) == 14
+    assert (
+        check_algorithm_subcategories.OFFLINE_QUERY_SUBCATEGORY_BY_STEM[
+            "offline_interval_containment_count"
+        ]
+        == "range_count"
+    )
     assert (
         check_algorithm_subcategories.OFFLINE_QUERY_SUBCATEGORY_BY_STEM[
             "parallel_binary_search"
