@@ -8,6 +8,11 @@
 #include "../../src/algorithm/graph/shortest_path/specialized/count_vertices_reaching_target_within.hpp"
 
 void self_test(){
+    const std::vector<ReachingTargetEdge<int>> bounded{
+        {0, 1, 0}, {1, 2, 63}, {2, 3, 63}, {0, 3, 200}, {4, 1, 1}
+    };
+    assert(count_vertices_reaching_target_within(5, bounded, 3, 126) == 4);
+    assert(count_vertices_reaching_target_within(5, bounded, 3, 127) == 5);
     const std::vector<ReachingTargetEdge<int>> edges{
         {0, 1, 2}, {1, 2, 3}, {3, 2, 6}
     };

@@ -100,7 +100,30 @@ void self_test(){
     }
 }
 
+void test_equal_distances(){
+    // Ties span multiple words and levels. A zero edge can reinsert
+    // a smaller vertex after the previous minimum has been removed.
+    std::vector<std::vector<DijkstraEdge<int>>> graph(4099);
+    graph[0] = {{4096, 7}, {4095, 7}, {65, 7}, {64, 7}, {63, 9}};
+    graph[64] = {{63, 0}};
+    graph[63] = {{1, 0}};
+    graph[65] = {{1, 0}};
+    graph[4095] = {{4097, 1}};
+    graph[4096] = {{4097, 1}, {4098, 1}};
+    const auto result = dijkstra(graph, 0, 1);
+    assert(result.dist[63] == 7 && result.parent[63] == 64);
+    assert(result.parent[1] == 63 && result.parent[4097] == 4095);
+    assert(result.dist[4098] == 8 && result.parent[4098] == 4096);
+
+    const std::vector<std::vector<DijkstraEdge<double>>> real_graph = {
+        {{2, 0.5}, {1, 0.5}}, {{3, 0.25}}, {{3, 0.25}}, {}
+    };
+    const auto real = dijkstra(real_graph, 0);
+    assert(real.dist[3] == 0.75 && real.parent[3] == 1);
+}
+
 int main(){
+    test_equal_distances();
     int n, m, s;
     if(!(std::cin >> n >> m >> s)){
         self_test();

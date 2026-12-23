@@ -107,7 +107,26 @@ void self_test(){
     }
 }
 
+void test_equal_distances(){
+    // Exercise the all-zero fast path and the general integer queue.
+    // An edge of cost zero can introduce a smaller ID than any pending ID.
+    for(int cost: {0, 1}){
+        std::vector<std::vector<MultiSourceShortestPathEdge<int>>> graph(4099);
+        graph[64] = {{63, 0}};
+        graph[63] = {{1, cost}};
+        graph[4095] = {{0, 0}};
+        graph[0] = {{2, cost}};
+        graph[4096] = {{1, cost}, {2, cost}, {4098, cost}};
+        const auto result = multi_source_shortest_path(graph, {4096, 4095, 64, 4096});
+        assert(result.source[1] == 64 && result.parent[1] == 63);
+        assert(result.source[2] == 4095 && result.parent[2] == 0);
+        assert(result.dist[4098] == cost && result.source[4098] == 4096);
+        assert(!result.reachable[4097]);
+    }
+}
+
 int main(){
+    test_equal_distances();
     int n, m, k;
     if(!(std::cin >> n >> m >> k)){
         self_test();

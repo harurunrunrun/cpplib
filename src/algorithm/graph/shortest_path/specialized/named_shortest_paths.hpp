@@ -8,13 +8,13 @@
 #include <utility>
 #include <vector>
 
-#include "../source/dijkstra.hpp"
+#include "../source/dijkstra_distances.hpp"
 
 template<class T>
 class NamedShortestPaths{
-    std::vector<std::vector<DijkstraEdge<T>>> graph_;
+    DijkstraGraph<T> graph_;
     std::unordered_map<std::string, int> index_;
-    mutable std::vector<std::optional<DijkstraResult<T>>> cache_;
+    mutable std::vector<std::optional<DijkstraDistanceResult<T>>> cache_;
 
     int vertex_index(const std::string& name) const{
         const auto iterator = index_.find(name);
@@ -30,9 +30,9 @@ public:
     NamedShortestPaths(
         std::vector<std::string> names,
         std::vector<std::vector<DijkstraEdge<T>>> graph
-    ): graph_(std::move(graph)){
+    ): graph_(graph){
         const int n = static_cast<int>(names.size());
-        if(static_cast<int>(graph_.size()) != n)[[unlikely]]{
+        if(graph_.size() != n)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: size mismatch (NamedShortestPaths)."
             );
@@ -45,20 +45,11 @@ public:
                 );
             }
         }
-        for(const auto& edges: graph_){
-            for(const auto& edge: edges){
-                if(edge.to < 0 || n <= edge.to || edge.cost < T(0))[[unlikely]]{
-                    throw std::runtime_error(
-                        "library assertion fault: range violation (NamedShortestPaths)."
-                    );
-                }
-            }
-        }
         cache_.resize(names.size());
     }
 
     int size() const{
-        return static_cast<int>(graph_.size());
+        return graph_.size();
     }
 
     bool contains(const std::string& name) const{
@@ -72,7 +63,7 @@ public:
         const int source = vertex_index(source_name);
         const int target = vertex_index(target_name);
         auto& result = cache_[static_cast<std::size_t>(source)];
-        if(!result) result = dijkstra<T>(graph_, source);
+        if(!result) result = graph_.distances(source);
         if(!result->reachable[static_cast<std::size_t>(target)]) return std::nullopt;
         return result->dist[static_cast<std::size_t>(target)];
     }

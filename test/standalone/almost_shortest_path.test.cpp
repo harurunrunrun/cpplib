@@ -11,6 +11,12 @@ using Edge = AlmostShortestPathEdge<long long>;
 
 void self_test(){
     {
+        const std::vector<Edge> edges{{0, 1, 0}, {1, 2, 0}, {0, 2, 63}, {2, 1, 63}};
+        const auto result = almost_shortest_path(3, edges, 0, 2, 1LL);
+        assert(result.reachable && result.distance == 63);
+        assert((result.removed == std::vector<char>{1, 1, 0, 0}));
+    }
+    {
         std::vector<Edge> edges = {
             {0, 1, 1}, {0, 2, 1}, {0, 3, 2}, {0, 4, 3},
             {1, 5, 2}, {2, 6, 4}, {3, 6, 2}, {4, 6, 4},

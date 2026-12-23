@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -72,6 +73,40 @@ void self_test(){
     assert(sum_shortest_path_query_costs_johnson<long long>(
         0, {}, {}, inf
     ) == 0);
+
+    // One reverse search suffices. Count duplicate queries separately and
+    // restore Johnson distances with the original endpoints.
+    const std::vector<ShortestPathCostQuery> common_target{
+        {0, 3}, {1, 3}, {2, 3}, {1, 3}, {3, 3},
+    };
+    assert(sum_nonnegative_shortest_path_query_costs(
+        4, nonnegative_edges, common_target, 1LL
+    ) == 9);
+    assert(sum_shortest_path_query_costs_johnson(
+        4, signed_edges, common_target, 1LL
+    ) == 2);
+
+    // Grouping by target adds the two positive terms before the negative one.
+    constexpr long long half = std::numeric_limits<long long>::max() / 2 + 1;
+    assert(sum_shortest_path_query_costs_johnson<long long>(
+        5, {{0, 3, half}, {1, 4, -half}, {2, 3, half}}, {{0, 3}, {1, 4}, {2, 3}}
+    ) == half);
+
+    // Reverse traversal would add 1 + 1 before the large floating-point edge.
+    constexpr double large = 9007199254740992.0;
+    assert(sum_nonnegative_shortest_path_query_costs<double>(
+        5, {{0, 1, large}, {1, 2, 1}, {2, 3, 1}, {4, 3, 0}}, {{0, 3}, {4, 3}}
+    ) == large);
+
+    thrown = false;
+    try{
+        (void)sum_nonnegative_shortest_path_query_costs(
+            4, nonnegative_edges, {{0, 1}, {3, 1}}, inf
+        );
+    }catch(const std::runtime_error& error){
+        thrown = std::string(error.what()).find("unreachable query") != std::string::npos;
+    }
+    assert(thrown);
 
     thrown = false;
     try{

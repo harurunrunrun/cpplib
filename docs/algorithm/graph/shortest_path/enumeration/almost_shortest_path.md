@@ -42,7 +42,7 @@ AlmostShortestPathResult<T> almost_shortest_path(
 )
 ```
 
-`shortest_path_edge_usage` で最短路に含まれる辺を求め、それらを除いたグラフで Dijkstra 法を実行する。
+`shortest_path_edge_usage` で最短路に含まれる辺を求め、それらを除いたグラフを CSR 形式で構築する。再探索で終点までの最短距離が確定したら、その時点で終了する。
 
 ## 計算量
 
@@ -51,6 +51,8 @@ $N = n$、$M$ を `edges` の要素数とする。
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
 | `almost_shortest_path` | $O((N + M) \log (N + M + 1))$ | $O(N + M)$ |
+
+距離の計算には `DijkstraGraph` を使う。重みが $0$ または $1$ の整数なら 0-1 BFS、最大重みが $2$ 以上 $63$ 以下の整数なら Dial 法を使い、1 回の探索は $O(N+M)$ 時間で終了する。
 
 ## 注意点
 
