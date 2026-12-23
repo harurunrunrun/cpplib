@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -22,7 +23,7 @@ std::vector<char> brute_used_positive_cost(
         if(v == t){
             if(cost < best){
                 best = cost;
-                std::fill(used_edge.begin(), used_edge.end(), 0);
+                std::fill(used_edge.begin(), used_edge.end(), char{0});
             }
             if(cost == best){
                 for(int id: path_edges) used_edge[static_cast<std::size_t>(id)] = 1;
@@ -44,6 +45,14 @@ std::vector<char> brute_used_positive_cost(
 }
 
 void self_test(){
+    {
+        // An overflowing detour must not look like a tight edge.
+        const std::vector<ShortestPathEdgeUsageEdge<unsigned int>> edges{
+            {0, 1, std::numeric_limits<unsigned int>::max()}, {0, 2, 0}, {1, 2, 1}
+        };
+        const auto result = shortest_path_edge_usage(3, edges, 0, 2);
+        assert((result.used == std::vector<char>{0, 1, 0}));
+    }
     {
         // Only the two cheaper parallel edges lie on shortest walks.
         // The branch through 3 has no tight continuation to 2.

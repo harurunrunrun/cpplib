@@ -3,7 +3,7 @@ title: Count Vertices Reaching Target Within Limit (制限時間内に目標へ�
 documentation_of: ../../../../../src/algorithm/graph/shortest_path/specialized/count_vertices_reaching_target_within.hpp
 ---
 
-非負重みの有向グラフで、指定した距離以内に目標の頂点へ到達できる始点の個数を求める。逆グラフ上で目標から Dijkstra 法を 1 回実行する。
+非負重みの有向グラフで、指定した距離以内に目標の頂点へ到達できる始点の個数を求める。逆グラフを CSR 形式で構築し、目標から距離だけを求める。辺の重みが非負なので、上限を超えた候補はキューに追加しない。
 
 ## `ReachingTargetEdge`
 
@@ -35,6 +35,8 @@ int count_vertices_reaching_target_within(
 ## 時間計算量
 
 頂点数を $N$、辺数を $M$ として $O((N + M)\log(N + M + 1))$。
+
+距離の計算には `DijkstraGraph` を使う。重みが $0$ または $1$ の整数なら 0-1 BFS、最大重みが $2$ 以上 $63$ 以下の整数なら Dial 法を使い、1 回の探索は $O(N+M)$ 時間で終了する。
 
 ## 空間計算量
 

@@ -4,10 +4,11 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "../source/dijkstra.hpp"
+#include "../source/dijkstra_distances.hpp"
 #include "floyd_warshall.hpp"
 
 struct ShortestPathCostQuery{
@@ -24,7 +25,13 @@ struct ShortestPathCostEdge{
 
 namespace sum_shortest_path_query_costs_internal{
 
-inline std::vector<std::vector<int>> group_queries_by_source(
+struct QueryGroups{
+    bool reversed;
+    std::vector<std::size_t> first, next;
+};
+
+template<class T>
+QueryGroups group_queries(
     int vertex_count,
     const std::vector<ShortestPathCostQuery>& queries
 ){
@@ -34,11 +41,10 @@ inline std::vector<std::vector<int>> group_queries_by_source(
             "(sum_shortest_path_query_costs)."
         );
     }
-    std::vector<std::vector<int>> grouped(
-        static_cast<std::size_t>(vertex_count)
-    );
-    for(int index = 0; index < static_cast<int>(queries.size()); ++index){
-        const auto& query = queries[static_cast<std::size_t>(index)];
+    const auto n = static_cast<std::size_t>(vertex_count);
+    std::vector<unsigned char> seen(n, 0);
+    int sources = 0, targets = 0;
+    for(const auto& query: queries){
         if(query.from < 0 || vertex_count <= query.from ||
            query.to < 0 || vertex_count <= query.to)[[unlikely]]{
             throw std::runtime_error(
@@ -46,70 +52,62 @@ inline std::vector<std::vector<int>> group_queries_by_source(
                 "(sum_shortest_path_query_costs)."
             );
         }
-        grouped[static_cast<std::size_t>(query.from)].push_back(index);
-    }
-    return grouped;
-}
-
-template<class T>
-std::vector<std::vector<DijkstraEdge<T>>> build_graph(
-    int vertex_count,
-    const std::vector<ShortestPathCostEdge<T>>& edges,
-    bool require_nonnegative
-){
-    if(vertex_count < 0)[[unlikely]]{
-        throw std::runtime_error(
-            "library assertion fault: negative vertex count "
-            "(sum_shortest_path_query_costs)."
-        );
-    }
-    std::vector<std::vector<DijkstraEdge<T>>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
-    for(const auto& edge: edges){
-        if(edge.from < 0 || vertex_count <= edge.from ||
-           edge.to < 0 || vertex_count <= edge.to ||
-           (require_nonnegative && edge.cost < T(0)))[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: edge violation "
-                "(sum_shortest_path_query_costs)."
-            );
+        // Reversing a floating-point path can change its rounded length.
+        if constexpr(std::is_integral_v<T>){
+            if(!(seen[query.from] & 1)) ++sources;
+            if(!(seen[query.to] & 2)) ++targets;
+            seen[query.from] |= 1;
+            seen[query.to] |= 2;
         }
-        graph[static_cast<std::size_t>(edge.from)].push_back(
-            {edge.to, edge.cost}
-        );
     }
-    return graph;
+
+    QueryGroups groups{
+        targets < sources,
+        std::vector<std::size_t>(n, queries.size()),
+        std::vector<std::size_t>(queries.size())
+    };
+    // Prepend in reverse input order to keep the order within each group.
+    for(std::size_t i = queries.size(); i > 0; --i){
+        const auto& query = queries[i - 1];
+        const int start = groups.reversed ? query.to : query.from;
+        groups.next[i - 1] = std::exchange(groups.first[start], i - 1);
+    }
+    return groups;
 }
 
 template<class T, class RestoreDistance>
 T sum_grouped_dijkstra_queries(
-    const std::vector<std::vector<DijkstraEdge<T>>>& graph,
+    const DijkstraGraph<T>& graph,
     const std::vector<ShortestPathCostQuery>& queries,
-    const std::vector<std::vector<int>>& grouped,
+    const QueryGroups& groups,
     const T& inf,
     RestoreDistance restore_distance
 ){
-    T answer = T(0);
-    for(int source = 0; source < static_cast<int>(graph.size()); ++source){
-        if(grouped[static_cast<std::size_t>(source)].empty()) continue;
-        const auto shortest = dijkstra<T>(graph, source, inf);
-        for(const int index: grouped[static_cast<std::size_t>(source)]){
-            const int target = queries[static_cast<std::size_t>(index)].to;
-            if(!shortest.reachable[static_cast<std::size_t>(target)])[[unlikely]]{
+    // Regrouping signed queries can overflow a partial sum even when the
+    // final sum fits. Accumulate modulo the corresponding unsigned width.
+    using Sum = typename std::conditional_t<
+        std::is_integral_v<T> && std::is_signed_v<T>,
+        std::make_unsigned<T>, std::type_identity<T>
+    >::type;
+    Sum answer = Sum(0);
+    for(int start = 0; start < graph.size(); ++start){
+        if(groups.first[start] == queries.size()) continue;
+        const auto shortest = graph.distances(start, inf);
+        for(auto i = groups.first[start]; i != queries.size(); i = groups.next[i]){
+            const auto& query = queries[i];
+            const int end = groups.reversed ? query.from : query.to;
+            if(!shortest.reachable[end])[[unlikely]]{
                 throw std::runtime_error(
                     "library assertion fault: unreachable query "
                     "(sum_shortest_path_query_costs)."
                 );
             }
-            answer += restore_distance(
-                source,
-                target,
-                shortest.dist[static_cast<std::size_t>(target)]
+            answer += static_cast<Sum>(
+                restore_distance(query.from, query.to, shortest.dist[end])
             );
         }
     }
-    return answer;
+    return static_cast<T>(answer);
 }
 
 } // namespace sum_shortest_path_query_costs_internal
@@ -158,12 +156,10 @@ T sum_nonnegative_shortest_path_query_costs(
     const T& inf = std::numeric_limits<T>::max() / 4
 ){
     const auto grouped =
-        sum_shortest_path_query_costs_internal::group_queries_by_source(
+        sum_shortest_path_query_costs_internal::group_queries<T>(
             vertex_count, queries
         );
-    const auto graph = sum_shortest_path_query_costs_internal::build_graph(
-        vertex_count, edges, true
-    );
+    const DijkstraGraph<T> graph(vertex_count, edges, grouped.reversed);
     return sum_shortest_path_query_costs_internal::
         sum_grouped_dijkstra_queries<T>(
             graph,
@@ -182,11 +178,10 @@ T sum_shortest_path_query_costs_johnson(
     const T& inf = std::numeric_limits<T>::max() / 4
 ){
     const auto grouped =
-        sum_shortest_path_query_costs_internal::group_queries_by_source(
+        sum_shortest_path_query_costs_internal::group_queries<T>(
             vertex_count, queries
         );
-    // Same edge validation as build_graph (vertex_count was already checked
-    // by group_queries_by_source), without building a graph.
+    // Validate endpoints before indexing the potential array.
     for(const auto& edge: edges){
         if(edge.from < 0 || vertex_count <= edge.from ||
            edge.to < 0 || vertex_count <= edge.to)[[unlikely]]{
@@ -217,9 +212,9 @@ T sum_shortest_path_query_costs_johnson(
         }
     }
 
-    std::vector<std::vector<DijkstraEdge<T>>> reweighted(
-        static_cast<std::size_t>(vertex_count)
-    );
+    // Reweight in the original direction before reversing any edges.
+    std::vector<ShortestPathCostEdge<T>> reweighted;
+    reweighted.reserve(edges.size());
     for(const auto& edge: edges){
         const T cost = edge.cost +
             potential[static_cast<std::size_t>(edge.from)] -
@@ -230,13 +225,12 @@ T sum_shortest_path_query_costs_johnson(
                 "(sum_shortest_path_query_costs_johnson)."
             );
         }
-        reweighted[static_cast<std::size_t>(edge.from)].push_back(
-            {edge.to, cost}
-        );
+        reweighted.push_back({edge.from, edge.to, cost});
     }
+    const DijkstraGraph<T> graph(vertex_count, reweighted, grouped.reversed);
     return sum_shortest_path_query_costs_internal::
         sum_grouped_dijkstra_queries<T>(
-            reweighted,
+            graph,
             queries,
             grouped,
             inf,

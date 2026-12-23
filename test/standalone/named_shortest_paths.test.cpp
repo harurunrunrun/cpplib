@@ -9,6 +9,14 @@
 #include "../../src/algorithm/graph/shortest_path/specialized/named_shortest_paths.hpp"
 
 void self_test(){
+    NamedShortestPaths<int> weighted(
+        {"u", "v", "w"}, {{{1, 63}, {2, 2}}, {}, {{1, 0}}}
+    );
+    assert(weighted.distance("u", "v") == 2);
+    assert(weighted.distance("w", "v") == 0);
+    assert(!weighted.distance("v", "u"));
+    weighted.clear_cache();
+    assert(weighted.distance("u", "v") == 2);
     NamedShortestPaths<int> paths(
         {"a", "b", "c"},
         {{{1, 4}}, {{2, 3}}, {}}

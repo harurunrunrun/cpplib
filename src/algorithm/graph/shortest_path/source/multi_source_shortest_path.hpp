@@ -88,17 +88,14 @@ MultiSourceShortestPathResult<T> multi_source_shortest_path(
             return result;
         }
         if(all_zero){
-            const std::greater<int> greater;
-            std::make_heap(unique_sources.begin(), unique_sources.end(), greater);
-            while(!unique_sources.empty()){
-                std::pop_heap(unique_sources.begin(), unique_sources.end(), greater);
-                const int v = unique_sources.back();
-                unique_sources.pop_back();
+            dijkstra_detail::VertexSet pending(n);
+            for(int v: unique_sources) pending.insert(v);
+            while(!pending.empty()){
+                const int v = pending.pop_min();
                 for(const auto& edge: graph[v]){
                     if(result.reachable[edge.to]) continue;
                     discover(edge.to, v, T(0));
-                    unique_sources.push_back(edge.to);
-                    std::push_heap(unique_sources.begin(), unique_sources.end(), greater);
+                    pending.insert(edge.to);
                 }
             }
             return result;
@@ -110,7 +107,9 @@ MultiSourceShortestPathResult<T> multi_source_shortest_path(
     using Queue = std::conditional_t<integral_cost, dijkstra_detail::IntegerQueue<T>, BinaryQueue>;
     Queue queue = [&]{
         if constexpr(integral_cost){
-            return Queue(std::move(unique_sources));
+            Queue initial(n);
+            for(int source: unique_sources) initial.emplace(T(0), source);
+            return initial;
         }else{
             std::vector<Pair> initial;
             initial.reserve(unique_sources.size());

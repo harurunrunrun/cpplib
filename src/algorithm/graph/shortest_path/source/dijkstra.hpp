@@ -2,6 +2,10 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SOURCE_DIJKSTRA_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <queue>
@@ -27,11 +31,72 @@ struct DijkstraResult{
 
 namespace dijkstra_detail{
 
+// The current minimum distance can acquire more vertices via zero edges.
+// Level 0 stores vertex IDs; each higher level marks nonempty words below.
+class VertexSet{
+    using Word = std::uint64_t;
+    static constexpr int levels = (std::numeric_limits<int>::digits + 5) / 6;
+    std::array<std::size_t, levels> offset{};
+    std::vector<Word> words;
+    int vertex_count;
+    int first;
+    int top = 0;
+
+    void initialize(){
+        std::size_t count = (static_cast<std::size_t>(vertex_count) + 63) / 64;
+        while(count > 1){
+            offset[top + 1] = offset[top] + count;
+            count = (count + 63) / 64;
+            ++top;
+        }
+        words.resize(offset[top] + 1);
+    }
+
+public:
+    explicit VertexSet(int n): vertex_count(n), first(n){}
+
+    bool empty() const{ return first == vertex_count; }
+
+    void insert(int vertex){
+        if(words.empty()) initialize();
+        first = std::min(first, vertex);
+        auto index = static_cast<std::size_t>(vertex);
+        for(int level = 0; level <= top; ++level){
+            Word& word = words[offset[level] + index / 64];
+            const Word previous = word;
+            word |= Word{1} << (index % 64);
+            if(previous != 0) break;
+            index /= 64;
+        }
+    }
+
+    int pop_min(){
+        const int vertex = first;
+        first = vertex_count;
+        auto index = static_cast<std::size_t>(vertex);
+        // Clear the lowest set bit at each level until a sibling remains,
+        // then descend from there to the next minimum.
+        for(int level = 0; level <= top; ++level){
+            index /= 64;
+            Word& word = words[offset[level] + index];
+            word &= word - 1;
+            if(word == 0) continue;
+            for(int i = level; i >= 0; --i){
+                const Word bits = words[offset[i] + index];
+                index = index * 64 + static_cast<std::size_t>(std::countr_zero(bits));
+            }
+            first = static_cast<int>(index);
+            break;
+        }
+        return vertex;
+    }
+};
+
 template<class T>
 class IntegerQueue{
     using Key = std::make_unsigned_t<T>;
     RadixHeap<Key, int> later;
-    std::vector<int> tied;
+    VertexSet tied;
     Key key = 0;
     Key single_distance = 0;
     int single_vertex = -1;
@@ -41,21 +106,11 @@ class IntegerQueue{
             later.push(next, vertex);
             return;
         }
-        tied.push_back(vertex);
-        std::push_heap(tied.begin(), tied.end(), std::greater<int>{});
+        tied.insert(vertex);
     }
 
 public:
-    IntegerQueue() = default;
-
-    explicit IntegerQueue(std::vector<int> zero_vertices) : tied(std::move(zero_vertices)){
-        if(tied.size() == 1){
-            single_vertex = tied.front();
-            tied.clear();
-        }else{
-            std::make_heap(tied.begin(), tied.end(), std::greater<int>{});
-        }
-    }
+    explicit IntegerQueue(int n): tied(n){}
 
     bool empty() const{ return single_vertex == -1 && tied.empty() && later.empty(); }
 
@@ -80,16 +135,12 @@ public:
             const auto [next, vertex] = later.pop();
             key = next;
             if(!later.has_current_key()) return {static_cast<T>(key), vertex};
-            tied.push_back(vertex);
+            tied.insert(vertex);
             do{
-                tied.push_back(later.pop().second);
+                tied.insert(later.pop().second);
             }while(later.has_current_key());
-            std::make_heap(tied.begin(), tied.end(), std::greater<int>{});
         }
-        std::pop_heap(tied.begin(), tied.end(), std::greater<int>{});
-        const int vertex = tied.back();
-        tied.pop_back();
-        return {static_cast<T>(key), vertex};
+        return {static_cast<T>(key), tied.pop_min()};
     }
 };
 
@@ -104,7 +155,10 @@ DijkstraResult<T> search(
     using Pair = std::pair<T, int>;
     constexpr bool integral_cost = std::is_integral_v<T> && !std::is_same_v<T, bool>;
     using BinaryQueue = std::priority_queue<Pair, std::vector<Pair>, std::greater<Pair>>;
-    std::conditional_t<integral_cost, IntegerQueue<T>, BinaryQueue> queue;
+    auto queue = [n]{
+        if constexpr(integral_cost) return IntegerQueue<T>(n);
+        else return BinaryQueue{};
+    }();
     result.dist[static_cast<std::size_t>(source)] = T(0);
     result.reachable[static_cast<std::size_t>(source)] = 1;
     queue.emplace(T(0), source);
