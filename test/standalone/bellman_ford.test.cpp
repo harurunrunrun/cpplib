@@ -41,6 +41,27 @@ BruteDistance brute_force_dist(
 }
 
 int main(){
+    {
+        // Even with zero relaxation passes, the source itself can be affected.
+        const auto result = bellman_ford<int>(1, {{0, 0, -1}}, 0);
+        assert(result.has_negative_cycle && result.negative[0]);
+    }
+    {
+        // Two reachable cycles merge downstream. The costly exits cannot
+        // relax vertices 3 and 4 directly, so propagation must follow the edges.
+        const std::vector<BellmanFordEdge<int>> edges = {
+            {5, 6, 0}, {6, 5, 0}, {3, 5, 0}, {4, 5, 0},
+            {1, 3, 100}, {2, 4, 100}, {1, 1, -1}, {2, 2, -1},
+            {0, 1, 0}, {0, 2, 0}, {0, 3, 0}, {0, 4, 0},
+            {0, 7, 42}, {7, 3, 0}, {8, 8, -1}, {8, 9, 0},
+        };
+        const auto result = bellman_ford(10, edges, 0);
+        assert(result.has_negative_cycle);
+        assert((result.negative == std::vector<char>{0, 1, 1, 1, 1, 1, 1, 0, 0, 0}));
+        assert(result.dist[7] == 42 && result.parent[7] == 0);
+        assert(!result.reachable[8] && !result.reachable[9]);
+    }
+
     int test_count;
     if(std::cin >> test_count){
         constexpr long long INF = 1LL << 60;
