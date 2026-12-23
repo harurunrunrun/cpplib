@@ -370,8 +370,18 @@ public:
         }
     }
 
+    // Internal warm start: the CSR is symmetric, and initial is a valid
+    // matching on exactly these vertices. Continue without reseeding.
+    Solver(std::vector<std::size_t> offsets, std::vector<int> neighbors,
+           std::vector<int> initial)
+        : n(static_cast<int>(initial.size())), offset(std::move(offsets)),
+          neighbor(std::move(neighbors)), mate(std::move(initial)){}
+
     GabowMatchingResult solve(int clock_limit, int phase_limit){
-        int count = seed_matching();
+        return finish(seed_matching(), clock_limit, phase_limit);
+    }
+
+    GabowMatchingResult finish(int count, int clock_limit, int phase_limit){
         if(count == n / 2) return {count, std::move(mate)};
         TreeSets sets(n + 1);
         while(count < n / 2 && phase_limit > 0 && find_shortest(sets, clock_limit)){

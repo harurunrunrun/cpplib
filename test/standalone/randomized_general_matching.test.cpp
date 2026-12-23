@@ -265,21 +265,21 @@ void subdivided_layers(){
     }
 }
 
-void combine(){
-    RandomizedGeneralMatchingResult a{2, {1,0,-1,-1,5,4,-1,-1}};
-    RandomizedGeneralMatchingResult b{2, {-1,-1,3,2,-1,6,5,-1}};
-    approximate::graph::randomized_matching_detail::combine(a,b);
-    validate(8, {{0,1},{2,3},{4,5},{5,6}}, a, 3);
-    RandomizedGeneralMatchingResult x{2, {-1,2,1,4,3,-1}};
-    RandomizedGeneralMatchingResult y{3, {1,0,3,2,5,4}};
-    approximate::graph::randomized_matching_detail::combine(x,y);
-    require(x.cardinality == 3 && x.mate == y.mate);
-}
-
 template<class F> void expect_error(F fn){
     try{ fn(); }
     catch(const std::runtime_error&){ return; }
     throw std::logic_error("accepted invalid graph");
+}
+
+// A length-five path with more parallel copies of the middle edge
+// than vertices. Even the endpoints of that edge must be scanned.
+void high_multiplicity(){
+    constexpr int n = 4102;
+    Edges e{{1,2},{3,4},{0,1},{4,5}};
+    for(int i = 6; i < n; i += 2)
+        for(int j = 0; j < 5; ++j) e.emplace_back(i,i+1);
+    e.insert(e.end(), 25*n, {2,3});
+    check(n, e, n/2, 2718);
 }
 
 void api(){
@@ -307,5 +307,5 @@ int main(){
     triangular();
     small_core();
     subdivided_layers();
-    combine();
+    high_multiplicity();
 }

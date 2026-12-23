@@ -499,8 +499,7 @@ class Solver{
     std::vector<unsigned char> used;
     Edges joins, pending;
     int tail = 0;
-    bool exhausted = false, light = false, try_cycles = false;
-    const bool second_trial;
+    bool light = false, try_cycles = false, direct = false;
 
     int base(int x){
         while(parent[x] >= 0){
@@ -750,15 +749,8 @@ class Solver{
             [&](int x){ return mate[x] >= 0; }), roots.end());
         random.shuffle(roots, 0, int(roots.size()));
     }
-    // Each outer vertex lends its row to just one tree, even when the
-    // search fails. Later roots can route around congested vertices.
-    // The final pass permits revisits and instead caps the total number
-    // of scanned incidences. Interrupting a search never changes mate.
-    template<bool reuse = false>
-    int local(int cutoff, bool cut_edges = false){
-        // A repeat is rare. Reserve more room for successive long
-        // augmentations when a tight cut forces substantial backtracking.
-        std::int64_t budget = (second_trial ? 8LL : 4LL) * off[n];
+    // Each outer vertex lends its row to just one tree per pass.
+    int local(int cutoff, bool cut_edges){
         prepare();
         if(!cut_edges && cutoff < n){
             for(int v = 0; v < n; ++v)
@@ -774,13 +766,6 @@ class Solver{
             int end = -1, last = -1;
             for(int h = 0; h < tail && end < 0; ++h){
                 int x = queue[h];
-                if constexpr(reuse){
-                    budget -= off[x+1] - off[x];
-                    if(budget < 0){
-                        exhausted = true;
-                        return gain;
-                    }
-                }
                 for(int i = off[x]; i < off[x+1]; ++i){
                     int y = adj[i];
                     if(cut_edges && off[x+1] - off[x] > cutoff && off[y+1] - off[y] > cutoff) continue;
@@ -790,12 +775,7 @@ class Solver{
                     else if(!used[mate[y]]) grow(x, y, tree);
                 }
             }
-            // Even in the final pass, freeze a fully explored failed
-            // tree. It can only be entered through an inner vertex;
-            // its matched outer vertex has no edge back out.
-            if(!reuse || end < 0){
-                for(int i = 0; i < tail; ++i) used[queue[i]] = 1;
-            }
+            for(int i = 0; i < tail; ++i) used[queue[i]] = 1;
             if(end >= 0){
                 flip(last, end);
                 mate[end] = last;
@@ -817,7 +797,8 @@ class Solver{
             if(used[tree-1]) continue;
             for(int i = off[x]; i < off[x+1]; ++i){
                 int y = adj[i], other = label[y];
-                if(off[x+1]-off[x] > cutoff && off[y+1]-off[y] > cutoff) continue;
+                // Parallel edges can make both degrees exceed n.
+                if(cutoff < n && off[x+1]-off[x] > cutoff && off[y+1]-off[y] > cutoff) continue;
                 if(other < 0) continue;
                 if(!other) grow(x, y, tree);
                 else if(other == tree) shrink(x, y);
@@ -835,30 +816,137 @@ class Solver{
         return int(joins.size());
     }
 
-    int initialize(){
+    static constexpr int dense_threshold = 24;
+
+    // A greedy matching often saturates the nonisolated vertices before
+    // we even need adjacency. -2 denotes a seen, still exposed endpoint.
+    int input_seed(const Edges& edges){
+        int count = 0;
+        for(auto [x,y]: edges){
+            if(mate[x] == -1){ mate[x] = -2; ++active; }
+            if(mate[y] == -1){ mate[y] = -2; ++active; }
+            if(mate[x] < 0 && mate[y] < 0){
+                mate[x] = y;
+                mate[y] = x;
+                if(++count == n/2) break;
+            }
+        }
+        // A second sequential scan repairs x-u-v-y. An augmentation
+        // only consumes free endpoints, so stale contacts are easy to test.
+        int gap = active/2-count;
+        if(gap && (8LL*gap <= active || edges.size() >= std::size_t(dense_threshold)*active)){
+            Vec contact(n, -1);
+            for(auto [x,u]: edges){
+                if(mate[x] >= 0) std::swap(x,u);
+                if(mate[x] >= 0) continue;
+                // The first pass is maximal: u is matched whenever x is free.
+                int v = mate[u], y = contact[v];
+                if(y < 0 || x == y || mate[y] >= 0){
+                    contact[u] = x;
+                    continue;
+                }
+                mate[x] = u;
+                mate[u] = x;
+                mate[y] = v;
+                mate[v] = y;
+                if(++count == active/2) break;
+            }
+        }
+        if(2*count != active) std::replace(mate.begin(), mate.end(), -2, -1);
+        return count;
+    }
+
+    // The last unrestricted forest started at every free vertex. In any
+    // component without a join no tree was retired, hence no augmenting
+    // path exists. Revisit just the components that made progress.
+    int finish_components(){
+        // Drop the scratch arrays before allocating a second CSR.
+        Vec().swap(parent);
+        Vec().swap(pred);
+        Vec().swap(bridge);
+        Vec().swap(roots);
+        Edges().swap(pending);
+        std::vector<unsigned char>().swap(used);
+        std::fill(label.begin(), label.end(), -1);
+        int gain = 0;
+        for(const auto& join: joins){
+            int root = join.first;
+            if(label[root] >= 0) continue;
+            int size = 1, free = 0;
+            label[root] = 0;
+            queue[0] = root;
+            for(int i = 0; i < size; ++i){
+                int x = queue[i];
+                free += mate[x] < 0;
+                for(int j = off[x]; j < off[x+1]; ++j){
+                    int y = adj[j];
+                    if(label[y] >= 0) continue;
+                    label[y] = size;
+                    queue[size++] = y;
+                }
+            }
+            if(free < 2) continue;
+            // Number vertices in BFS order and preserve the matching
+            // already found by the fast passes, including blossom lifts.
+            std::vector<std::size_t> offset(size+1);
+            Vec initial(size);
+            for(int i = 0; i < size; ++i){
+                int x = queue[i], y = mate[x];
+                offset[i+1] = offset[i] + (off[x+1]-off[x]);
+                initial[i] = y < 0 ? -1 : label[y];
+            }
+            Vec neighbors;
+            neighbors.reserve(offset.back());
+            for(int i = 0; i < size; ++i){
+                int x = queue[i];
+                for(int j = off[x]; j < off[x+1]; ++j)
+                    neighbors.push_back(label[adj[j]]);
+            }
+            const int count = (size-free)/2;
+            using gabow_matching_detail::unlimited;
+            gabow_matching_detail::Solver solver(
+                std::move(offset), std::move(neighbors), std::move(initial)
+            );
+            auto result = solver.finish(count,unlimited,unlimited);
+            gain += result.cardinality-count;
+            for(int i = 0; i < size; ++i){
+                int y = result.mate[i];
+                mate[queue[i]] = y < 0 ? -1 : queue[y];
+            }
+        }
+        return gain;
+    }
+
+    int initialize(int greedy){
         const std::size_t m = adj.size()/2;
-        // Try a cycle cover where degree two can start propagation and
-        // degree three offers a choice. On a retry also try mixed inputs.
         int high = 0, hubs = 0;
         bool leaf = false, two = false, three = false;
         for(int x = 0; x < n; ++x){
             int d = off[x+1]-off[x];
-            active += d != 0;
             hubs += d > degree_limit;
             high = std::max(high, d);
             leaf |= d == 1;
             two |= d == 2;
             three |= d == 3;
         }
-        if(!second_trial && hubs <= hub_limit){
+        // Keep good dense seeds and highly unbalanced instances. A full
+        // forest often certifies them without sorting or shuffling rows.
+        direct = hubs > hub_limit && active > exact_limit &&
+                 (m >= std::size_t(dense_threshold)*active || 4LL*greedy < active);
+        if(direct) return -1;
+        std::fill(mate.begin(), mate.end(), -1);
+        if(high <= 2){
+            // Paths and cycles (including parallel pairs). A leaf is
+            // safe; any edge of a remaining cycle can be chosen.
+            int upper;
+            return light_seed(upper);
+        }
+        if(hubs <= hub_limit){
             int count = small_core();
             if(count >= 0) return count;
         }
-        // With average nonzero degree above three, prefer the usual
-        // search first: most vertices still have too many alternatives.
         try_cycles = two && three && !leaf && 2*m <= 3ULL*active;
-        if(!second_trial && active > exact_limit && (n >= 65536 || leaf)
-                && m <= 5ULL*n && high <= 127){
+        if(active > exact_limit && (n >= 65536 || leaf) && m <= 5ULL*n && high <= 127){
             light = true;
             return -1;
         }
@@ -873,7 +961,6 @@ class Solver{
                 mate[y] = x;
                 adj[end++] = y;
             }
-            if(second_trial && end-off[x] == 2) try_cycles = true;
             random.shuffle(adj, off[x], end);
         }
         off[n] = end;
@@ -882,81 +969,64 @@ class Solver{
     }
 
 public:
-    Solver(int size, const Edges& edges, std::uint64_t seed, bool repeat)
-        : n(size), random(seed), off(std::size_t(n)+1), adj(2*edges.size()), mate(n, -1),
-          second_trial(repeat){
+    Solver(int size, std::uint64_t seed): n(size), random(seed), mate(n,-1){}
+
+    RandomizedGeneralMatchingResult run(const Edges& edges){
+        const int greedy = input_seed(edges);
+        if(greedy == active/2) return {greedy, std::move(mate)};
+        off.resize(std::size_t(n)+1);
+        adj.resize(2*edges.size());
         for(auto [x,y]: edges){ ++off[x]; ++off[y]; }
         for(int x = 0; x < n; ++x) off[x+1] += off[x];
         for(auto [x,y]: edges){
             adj[--off[x]] = y;
             adj[--off[y]] = x;
         }
-    }
-    RandomizedGeneralMatchingResult run(bool& retry){
-        constexpr int rounds = 4;
-        retry = false;
-        int count = initialize();
+        int count = initialize(greedy);
         if(count >= 0) return {count, std::move(mate)};
-        count = try_cycles ? seed_cycles() : 0;
-        active -= 2*count;
-        if(!active) return {count, std::move(mate)};
-        if(!light){
-            suppress();
-            if(active <= exact_limit || !chains.empty()){
-                int added = compact_exact();
-                if(added >= 0) return {count + added + lift(), std::move(mate)};
+        if(direct) count = greedy;
+        else{
+            count = try_cycles ? seed_cycles() : 0;
+            active -= 2*count;
+            if(!active) return {count, std::move(mate)};
+            if(!light){
+                suppress();
+                if(active <= exact_limit || !chains.empty()){
+                    int added = compact_exact();
+                    if(added >= 0) return {count + added + lift(), std::move(mate)};
+                }
             }
+            int upper_bound = n/2;
+            int added = light ? light_seed(upper_bound) : seed();
+            count += added;
+            if(light && added == upper_bound) return {count, std::move(mate)};
         }
-        int upper_bound = n/2;
-        int added = light ? light_seed(upper_bound) : seed();
-        count += added;
-        if(light && added == upper_bound) return {count, std::move(mate)};
         for(int v = 0; v < n; ++v)
             if(mate[v] < 0 && off[v] != off[v+1]) roots.push_back(v);
         if(roots.size() > 1){
             label.resize(n); parent.resize(n); pred.resize(n);
             bridge.resize(n); queue.resize(n); used.resize(n);
             const int upper = count + int(roots.size()/2);
+            // A zero-gain unrestricted pass exhausts every alternating
+            // tree. A positive final pass leaves work only in joined
+            // components; finish those exactly, without a random retry.
+            const int rounds = direct ? 2 : 4;
             for(int i = 0; i < rounds && count < upper; ++i){
                 int cutoff = 7 + random.below(4);
-                if(i == 0 && !light) count += simultaneous(cutoff);
+                if(i == 0 && !light && !direct) count += simultaneous(cutoff);
                 if(count == upper) break;
-                count += local(i+1 == rounds ? n : cutoff, i % 2 == 0);
+                if(!direct || i) count += local(i+1 == rounds ? n : cutoff, i%2 == 0);
                 if(count == upper) break;
                 int gain = simultaneous(n);
                 if(!gain) break;
                 count += gain;
-                if(i+1 == rounds && count < upper) count += local<true>(n);
+                if(i+1 == rounds && count < upper) count += finish_components();
             }
         }
-        retry = exhausted;
         count += lift();
         return {count, std::move(mate)};
     }
 };
-
-// The union of two matchings consists of alternating cycles and paths.
-// Switch every path with one more edge of other. These paths are disjoint.
-// An equal path is visited just once, starting at its unique exposed end
-// in best. A strict improvement matches both of its former exposed ends.
-inline void combine(RandomizedGeneralMatchingResult& best,
-                    const RandomizedGeneralMatchingResult& other){
-    auto& a = best.mate;
-    const auto& b = other.mate;
-    for(int root = 0; root < int(a.size()); ++root){
-        if(a[root] >= 0) continue;
-        int x = root;
-        while(x >= 0 && b[x] >= 0) x = a[b[x]];
-        if(x >= 0) continue;
-        for(x = root; x >= 0; ){
-            int y = b[x], next = a[y];
-            a[x] = y;
-            a[y] = x;
-            x = next;
-        }
-        ++best.cardinality;
-    }
-}
 
 }  // namespace randomized_matching_detail
 
@@ -992,14 +1062,7 @@ public:
         using namespace randomized_matching_detail;
         if(n_ <= exact_limit) return exact();
         if(edges_.empty()) return {0, std::vector<int>(n_, -1)};
-        bool retry = false;
-        auto best = Solver(n_, edges_, seed, false).run(retry);
-        // Spend a second trial only on inputs that ran out of scan budget.
-        if(retry){
-            auto other = Solver(n_, edges_, seed ^ 0xd1b54a32d192ed03ULL, true).run(retry);
-            combine(best, other);
-        }
-        return best;
+        return Solver(n_, seed).run(edges_);
     }
     RandomizedGeneralMatchingResult solve() const{
         if(n_ <= exact_limit) return exact();
