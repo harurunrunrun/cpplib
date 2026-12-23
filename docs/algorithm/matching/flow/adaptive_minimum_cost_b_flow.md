@@ -1,5 +1,5 @@
 ---
-title: Adaptive Minimum-Cost b-Flow (適応的最小費用b-flow)
+title: Adaptive Minimum-Cost b-Flow (適応的最小費用b-flow) [min_cost_b_flow]
 documentation_of: ../../../../src/algorithm/matching/flow/adaptive_minimum_cost_b_flow.hpp
 ---
 
@@ -46,7 +46,7 @@ auto result = solver.solve();
 
 大域更新は各 refine で高々1回に制限し、頂点数32以上、残る元の辺数が頂点数の4倍以上、かつ隣接辺走査回数が CSR の辺数の4倍以上の場合のみ行う。この閾値は経験的なものであり、最適性の証明には依存しない。細長い疎グラフでの過剰な大域更新を避けるための条件である。
 
-## 計算量と制約
+## 時間計算量と空間計算量
 
 - 実行可能化: 既存の Dinic 法を使用する。
 - 1回の budget、辺の固定、SCC 分解、CSR 構築: 対象成分の頂点数・辺数に対して線形時間。
@@ -54,11 +54,13 @@ auto result = solver.solve();
 - コスト最適化の最悪計算量について、一般グラフに対する既存 Cost Scaling 法より厳密に良い上界は主張しない。分解・枝刈りが機能しない場合は追加処理で遅くなる可能性がある。
 - 空間計算量: $O(V+E)$。
 
+## 注意点
+
 内部の被約コスト、ポテンシャル、需給の差は `__int128` を使用する。内部の中間値がその範囲に収まることを前提とし、総費用の累積加算がオーバーフローした場合は `overflow_error` を送出する。実行可能化の需給の範囲制限は既存実装と同じである。`adaptive_core_cost_scaling.hpp` は内部実装であり、通常は直接利用しない。
 
 ## 検証とベンチマーク
 
-Library Checker の [Minimum Cost b-flow](https://judge.yosupo.jp/problem/min_cost_b_flow) 用の verification を追加した。ローカルでの再現方法:
+全探索との比較、既存実装との差分テスト、ベンチマークは次のコマンドで実行できる。
 
 ```sh
 g++ -std=c++20 -O3 -Wall -Wextra -I. test/tools/benchmark_adaptive_minimum_cost_b_flow.cpp -o /tmp/bench-bflow
