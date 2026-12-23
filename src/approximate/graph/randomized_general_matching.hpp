@@ -749,14 +749,34 @@ class Solver{
             [&](int x){ return mate[x] >= 0; }), roots.end());
         random.shuffle(roots, 0, int(roots.size()));
     }
+
+    // Count distinct incoming neighbors along alternating walks. A matched
+    // vertex is queued at most once, when its mate is first reached.
+    // Ignore pairs reached from many directions for this pass only.
+    void mask_bottlenecks(int cutoff){
+        int end = 0;
+        for(int x: roots) queue[end++] = x;
+        for(int i = 0; i < end; ++i){
+            int x = queue[i];
+            for(int j = off[x]; j < off[x+1]; ++j){
+                int y = adj[j];
+                if(mate[y] < 0 || mate[y] == x || label[y] == x+1) continue;
+                label[y] = x+1;
+                if(!used[y]) queue[end++] = mate[y];
+                if(used[y] <= cutoff) ++used[y];
+            }
+        }
+        for(int x = 0; x < n; ++x){
+            int y = mate[x];
+            if(x < y) used[x] = used[y] = used[x] > cutoff && used[y] > cutoff;
+        }
+        std::fill(label.begin(), label.end(), 0);
+    }
+
     // Each outer vertex lends its row to just one tree per pass.
     int local(int cutoff, bool cut_edges){
         prepare();
-        if(!cut_edges && cutoff < n){
-            for(int v = 0; v < n; ++v)
-                used[v] = off[v+1] - off[v] > cutoff && mate[v] >= 0 &&
-                          off[mate[v]+1] - off[mate[v]] > cutoff;
-        }
+        if(!cut_edges && cutoff < n) mask_bottlenecks(cutoff);
         int gain = 0;
         for(int root: roots){
             if(mate[root] >= 0 || used[root]) continue;
@@ -856,10 +876,66 @@ class Solver{
         return count;
     }
 
+    // Bound work per component, never the length of an augmenting path.
+    static constexpr int phase_limit = 16;
+
+    Vec component_rows(int size, std::size_t entries) const{
+        Vec neighbors;
+        neighbors.reserve(entries);
+        for(int i = 0; i < size; ++i){
+            int x = queue[i];
+            for(int j = off[x]; j < off[x+1]; ++j)
+                neighbors.push_back(label[adj[j]]);
+        }
+        return neighbors;
+    }
+
+    // Only components that could need more phases get another seed.
+    // Deduplicate even on the dense and light paths, then try cycle
+    // covers and degree-two suppression on this component in isolation.
+    int reseed(Vec& best){
+        const int size = int(best.size());
+        Solver other(size, random.below(std::numeric_limits<int>::max()));
+        other.active = size;
+        other.off.resize(size+1);
+        for(int i = 0; i < size; ++i){
+            int x = queue[i];
+            other.off[i+1] = other.off[i] + (off[x+1]-off[x]);
+        }
+        other.adj = component_rows(size, other.off.back());
+        other.normalize();
+        if(2*other.seed_cycles() < size){
+            other.suppress();
+            if(other.compact_exact() < 0){
+                other.seed();
+                other.augment();
+            }
+            other.lift();
+        }
+        // In the symmetric difference, flip every path with one extra
+        // edge of the alternative. Each such path consumes both ends.
+        int added = 0;
+        const Vec& alt = other.mate;
+        for(int root = 0; root < size; ++root){
+            if(best[root] >= 0) continue;
+            int x = root;
+            while(x >= 0 && alt[x] >= 0) x = best[alt[x]];
+            if(x >= 0) continue;
+            for(x = root; x >= 0; ){
+                int y = alt[x], next = best[y];
+                best[x] = y;
+                best[y] = x;
+                x = next;
+            }
+            ++added;
+        }
+        return added;
+    }
+
     // The last unrestricted forest started at every free vertex. In any
     // component without a join no tree was retired, hence no augmenting
     // path exists. Revisit just the components that made progress.
-    int finish_components(){
+    int improve_components(){
         // Drop the scratch arrays before allocating a second CSR.
         Vec().swap(parent);
         Vec().swap(pred);
@@ -895,29 +971,79 @@ class Solver{
                 offset[i+1] = offset[i] + (off[x+1]-off[x]);
                 initial[i] = y < 0 ? -1 : label[y];
             }
-            Vec neighbors;
-            neighbors.reserve(offset.back());
-            for(int i = 0; i < size; ++i){
-                int x = queue[i];
-                for(int j = off[x]; j < off[x+1]; ++j)
-                    neighbors.push_back(label[adj[j]]);
-            }
-            const int count = (size-free)/2;
+            Vec neighbors = component_rows(size,offset.back());
             using gabow_matching_detail::unlimited;
             gabow_matching_detail::Solver solver(
                 std::move(offset), std::move(neighbors), std::move(initial)
             );
-            auto result = solver.finish(count,unlimited,unlimited);
-            gain += result.cardinality-count;
+            int count = (size-free)/2;
+            constexpr int first = 4;
+            constexpr int rest = phase_limit-first;
+            // A successful phase adds at least one edge. Only build an
+            // alternative if the remaining phases might not suffice.
+            if(free/2 <= phase_limit){
+                solver.advance(count,unlimited,phase_limit);
+            }else if(solver.advance(count,unlimited,first)){
+                if(size/2-count > rest) count += reseed(solver.matching());
+                solver.advance(count,unlimited,rest);
+            }
+            gain += count-(size-free)/2;
             for(int i = 0; i < size; ++i){
-                int y = result.mate[i];
+                int y = solver.matching()[i];
                 mate[queue[i]] = y < 0 ? -1 : queue[y];
             }
         }
         return gain;
     }
 
-    int initialize(int greedy){
+    // The streaming pass may have saved the same endpoint for many
+    // pairs. Use the rows to find distinct free neighbors on both sides.
+    // In a maximal seed no two free vertices are adjacent. After an
+    // augmentation neither new edge can be the middle of another one.
+    int repair(int& count, int hubs){
+        auto available = [&](int u, int skip){
+            for(int i = off[u]; i < off[u+1]; ++i){
+                int x = adj[i];
+                if(mate[x] < 0 && x != skip) return x;
+            }
+            return -1;
+        };
+        for(int u = 0; u < n; ++u){
+            int v = mate[u];
+            if(v < u) continue;
+            int x = available(u,-1);
+            if(x < 0) continue;
+            int y = available(v,-1);
+            if(y < 0) continue;
+            if(x == y){
+                y = available(v,x);
+                if(y < 0){
+                    y = x;
+                    x = available(u,y);
+                    if(x < 0) continue;
+                }
+            }
+            mate[u] = x;
+            mate[x] = u;
+            mate[v] = y;
+            mate[y] = v;
+            if(++count == active/2) return count;
+        }
+        // If the hubs cover all edges, their number bounds the answer.
+        if(count == hubs){
+            for(int x = 0; x < n; ++x){
+                if(off[x+1]-off[x] > degree_limit) continue;
+                for(int i = off[x]; i < off[x+1]; ++i){
+                    int y = adj[i];
+                    if(off[y+1]-off[y] <= degree_limit) return -1;
+                }
+            }
+            return count;
+        }
+        return -1;
+    }
+
+    int initialize(int& greedy){
         const std::size_t m = adj.size()/2;
         int high = 0, hubs = 0;
         bool leaf = false, two = false, three = false;
@@ -929,11 +1055,10 @@ class Solver{
             two |= d == 2;
             three |= d == 3;
         }
-        // Keep good dense seeds and highly unbalanced instances. A full
-        // forest often certifies them without sorting or shuffling rows.
+        // Keep good dense seeds and highly unbalanced instances.
         direct = hubs > hub_limit && active > exact_limit &&
                  (m >= std::size_t(dense_threshold)*active || 4LL*greedy < active);
-        if(direct) return -1;
+        if(direct) return repair(greedy,hubs);
         std::fill(mate.begin(), mate.end(), -1);
         if(high <= 2){
             // Paths and cycles (including parallel pairs). A leaf is
@@ -950,6 +1075,11 @@ class Solver{
             light = true;
             return -1;
         }
+        normalize();
+        return -1;
+    }
+
+    void normalize(){
         // Collapse repeated edges while compacting the rows in place.
         int end = 0;
         for(int x = 0; x < n; ++x){
@@ -965,14 +1095,42 @@ class Solver{
         }
         off[n] = end;
         std::fill(mate.begin(), mate.end(), -1);
-        return -1;
+    }
+
+    int augment(){
+        int count = 0;
+        for(int v = 0; v < n; ++v)
+            if(mate[v] < 0 && off[v] != off[v+1]) roots.push_back(v);
+        if(roots.size() > 1){
+            label.resize(n); parent.resize(n); pred.resize(n);
+            bridge.resize(n); queue.resize(n); used.resize(n);
+            const int upper = int(roots.size()/2);
+            // A zero-gain unrestricted pass exhausts every alternating
+            // tree. A positive final pass leaves work only in joined
+            // components. Limit subsequent shortest-path phases there.
+            const int rounds = direct ? 2 : 4;
+            for(int i = 0; i < rounds && count < upper; ++i){
+                int cutoff = 7 + random.below(4);
+                if(i == 0 && !light && !direct) count += simultaneous(cutoff);
+                if(count == upper) break;
+                if(direct && i == 0){
+                    if(upper-count > phase_limit) count += local(cutoff,false);
+                }else count += local(i+1 == rounds ? n : cutoff, i%2 == 0);
+                if(count == upper) break;
+                int gain = simultaneous(n);
+                if(!gain) break;
+                count += gain;
+            }
+            if(count == upper) joins.clear();
+        }
+        return count;
     }
 
 public:
     Solver(int size, std::uint64_t seed): n(size), random(seed), mate(n,-1){}
 
     RandomizedGeneralMatchingResult run(const Edges& edges){
-        const int greedy = input_seed(edges);
+        int greedy = input_seed(edges);
         if(greedy == active/2) return {greedy, std::move(mate)};
         off.resize(std::size_t(n)+1);
         adj.resize(2*edges.size());
@@ -1001,28 +1159,8 @@ public:
             count += added;
             if(light && added == upper_bound) return {count, std::move(mate)};
         }
-        for(int v = 0; v < n; ++v)
-            if(mate[v] < 0 && off[v] != off[v+1]) roots.push_back(v);
-        if(roots.size() > 1){
-            label.resize(n); parent.resize(n); pred.resize(n);
-            bridge.resize(n); queue.resize(n); used.resize(n);
-            const int upper = count + int(roots.size()/2);
-            // A zero-gain unrestricted pass exhausts every alternating
-            // tree. A positive final pass leaves work only in joined
-            // components; finish those exactly, without a random retry.
-            const int rounds = direct ? 2 : 4;
-            for(int i = 0; i < rounds && count < upper; ++i){
-                int cutoff = 7 + random.below(4);
-                if(i == 0 && !light && !direct) count += simultaneous(cutoff);
-                if(count == upper) break;
-                if(!direct || i) count += local(i+1 == rounds ? n : cutoff, i%2 == 0);
-                if(count == upper) break;
-                int gain = simultaneous(n);
-                if(!gain) break;
-                count += gain;
-                if(i+1 == rounds && count < upper) count += finish_components();
-            }
-        }
+        count += augment();
+        if(!joins.empty()) count += improve_components();
         count += lift();
         return {count, std::move(mate)};
     }

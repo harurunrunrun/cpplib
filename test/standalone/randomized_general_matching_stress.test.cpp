@@ -142,6 +142,55 @@ Instance bottleneck(int s){
     return c;
 }
 
+// Each path has even order. Taking its alternating perfect matching
+// leaves all shared pairs intact. Greedy takes the opposite parity,
+// exposing paths of distinct lengths to the same shared pairs.
+Instance shared_paths(int variant){
+    constexpr int paths = 64;
+    int h = variant == 0 ? 5 : 16;
+    int shift = variant == 0 ? 0 : 2;
+    int n = 4*h;
+    Instance c(variant == 0 ? "shared_clique" :
+               variant == 1 ? "shared_parallel" : "shared_leaves",0);
+    std::vector<std::pair<int,int>> initial;
+    for(int x = 0; x < n; x += 2) initial.emplace_back(x,x+1);
+    for(int i = 0; i < paths; ++i){
+        int len = 21+2*(i+shift);
+        for(int j = 0; j < len; ++j){
+            if(j%2) initial.emplace_back(n+j,n+j+1);
+            else c.edge(n+j,n+j+1);
+        }
+        for(int j = 0; j < h; ++j){
+            int a = n+shift, b = n+len-shift;
+            c.edge(a,2*j);
+            c.edge(a+5,2*j+1);
+            c.edge(b,2*h+2*j);
+            c.edge(b-5,2*h+2*j+1);
+        }
+        n += len+1;
+    }
+    // Change the density without affecting the perfect matching.
+    if(variant == 0){
+        c.clique(n,600);
+        n += 600;
+    }else if(variant == 1){
+        for(int j = 1; j < 48; ++j)
+            c.edges.insert(c.edges.end(),initial.begin(),initial.end());
+    }else{
+        for(int j = 0; j < 48; ++j){
+            int y = n+2*j;
+            initial.emplace_back(y,y+1);
+            c.edge(y,y+1);
+            for(int x = 4*h; x < n; ++x) c.edge(x,y);
+        }
+        n += 96;
+    }
+    c.edges.insert(c.edges.begin(),initial.begin(),initial.end());
+    c.n = n;
+    c.optimum = n/2;
+    return c;
+}
+
 // All edges touch a hub, and the first h outer vertices cover all hubs.
 Instance hubs(int s){
     constexpr int h = 641;
@@ -295,6 +344,8 @@ int main(int argc, char** argv){
         ok &= benchmark(decoys(7+s,connected,false,0),trials,report);
     ok &= benchmark(decoys(5+s,true,true,0),trials,report);
     ok &= benchmark(decoys(7+s,true,false,128),trials,report);
+    for(int variant = 0; variant < 3; ++variant)
+        ok &= benchmark(shared_paths(variant),trials,report);
     for(auto generate: {quartets,bottleneck,hubs,duplicates,barrier,nested,components,
                         triangular,corridor,cubic,padded})
         ok &= benchmark(generate(s),trials,report);

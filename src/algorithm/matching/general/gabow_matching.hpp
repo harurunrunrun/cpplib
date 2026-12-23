@@ -378,11 +378,18 @@ public:
           neighbor(std::move(neighbors)), mate(std::move(initial)){}
 
     GabowMatchingResult solve(int clock_limit, int phase_limit){
-        return finish(seed_matching(), clock_limit, phase_limit);
+        int count = seed_matching();
+        advance(count, clock_limit, phase_limit);
+        return {count, std::move(mate)};
     }
 
-    GabowMatchingResult finish(int count, int clock_limit, int phase_limit){
-        if(count == n / 2) return {count, std::move(mate)};
+    // Each phase starts with a fresh search. Between calls the caller
+    // may augment the matching, updating count to reflect the change.
+    std::vector<int>& matching(){ return mate; }
+
+    // True iff we reached the phase limit below the trivial upper bound.
+    bool advance(int& count, int clock_limit, int phase_limit){
+        if(count == n / 2) return false;
         TreeSets sets(n + 1);
         while(count < n / 2 && phase_limit > 0 && find_shortest(sets, clock_limit)){
             first_leaf.assign(n, -1);
@@ -404,7 +411,7 @@ public:
             count += added;
             --phase_limit;
         }
-        return {count, std::move(mate)};
+        return !phase_limit && count < n / 2;
     }
 };
 
