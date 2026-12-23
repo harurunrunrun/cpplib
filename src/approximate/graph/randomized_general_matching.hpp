@@ -66,44 +66,63 @@ class Solver{
     struct Links{
         int degree = -1, a = -1, b = -1;
         int other(int prev) const{ return a ^ b ^ prev; }
-    };
-    bool cover(const Vec& component, std::vector<Links>& link, Vec& todo){
-        auto select = [&](int x, int y){
-            auto& s = link[x];
-            if(s.a < 0) s.a = y;
-            else if(s.b < 0){
-                s.b = y;
+        void select(int x, int y, Vec& todo){
+            if(a < 0) a = y;
+            else{
+                b = y;
                 todo.push_back(x);
-            }else return false;
-            return true;
-        };
-        // Close a vertex once. If only two edges remain, take both.
-        // If both are already chosen, delete all remaining alternatives.
-        auto propagate = [&](int& open){
-            while(!todo.empty()){
-                int x = todo.back();
-                todo.pop_back();
-                auto& s = link[x];
-                if(!s.degree) continue;
-                bool take = s.b < 0;
-                for(int j = off[x]; j < off[x+1]; ++j){
-                    int y = adj[j];
-                    if(!link[y].degree || s.a == y || s.b == y) continue;
-                    if(take){
-                        if(!select(x,y) || !select(y,x)) return false;
-                    }else{
-                        if(--link[y].degree < 2) return false;
-                        if(link[y].degree == 2) todo.push_back(y);
-                    }
-                }
-                if(s.b < 0) return false;
-                s.degree = 0;
-                --open;
             }
-            return true;
-        };
+        }
+    };
+    using Rows = std::vector<Links>;
+
+    static bool join_tips(int x, int y, Rows& link, Vec& todo){
+        if(link[x].b >= 0 || link[y].b >= 0) return false;
+        link[x].select(x,y,todo);
+        link[y].select(y,x,todo);
+        return true;
+    }
+    // The strict cover needs two neighbors everywhere. For a partial
+    // cover also accept path ends and leave saturated neighbors alone.
+    template<bool partial>
+    bool propagate(Rows& link, Vec& todo, int& open){
+        while(!todo.empty()){
+            int x = todo.back();
+            todo.pop_back();
+            auto& s = link[x];
+            if(!s.degree) continue;
+            bool take = s.b < 0;
+            for(int j = off[x]; j < off[x+1]; ++j){
+                int y = adj[j];
+                if(!link[y].degree || s.a == y || s.b == y) continue;
+                if(take && join_tips(x,y,link,todo)) continue;
+                if(!partial && take) return false;
+                --link[y].degree;
+                if(!partial && link[y].degree < 2) return false;
+                if(link[y].degree == 2) todo.push_back(y);
+            }
+            if(!partial && s.b < 0) return false;
+            s.degree = 0;
+            --open;
+        }
+        return true;
+    }
+
+    // x is an endpoint, so the walk cannot enter a cycle.
+    static int path_length(int x, const Rows& link){
+        int prev = x, cur = link[x].a, len = 1;
+        while(link[cur].b >= 0){
+            int next = link[cur].other(prev);
+            prev = cur;
+            cur = next;
+            ++len;
+        }
+        return len;
+    }
+
+    bool cover(const Vec& component, Rows& link, Vec& todo){
         int open = int(component.size());
-        if(!propagate(open)) return false;
+        if(!propagate<false>(link,todo,open)) return false;
         if(open){
             // Try joining endpoints, preferring a long forced path.
             // Each path is walked at most twice, once from either end.
@@ -118,17 +137,11 @@ class Solver{
                     else if(w != y) z = w;
                 }
                 if(y < 0) continue;
-                int prev = x, cur = link[x].a, len = 1;
-                while(link[cur].b >= 0){
-                    int next = link[cur].other(prev);
-                    prev = cur;
-                    cur = next;
-                    ++len;
-                }
+                int len = path_length(x,link);
                 if(len > best){ best = len; u = x; v = y; alt = z; }
             }
             if(u < 0) return false;
-            if(!select(u,v) || !select(v,u) || !propagate(open) || open){
+            if(!join_tips(u,v,link,todo) || !propagate<false>(link,todo,open) || open){
                 // There is at most one other choice at a degree-three tip.
                 if(alt < 0) return false;
                 todo.clear();
@@ -137,7 +150,7 @@ class Solver{
                     link[x] = {off[x+1]-off[x]};
                     if(link[x].degree == 2) todo.push_back(x);
                 }
-                if(!select(u,alt) || !select(alt,u) || !propagate(open) || open) return false;
+                if(!join_tips(u,alt,link,todo) || !propagate<false>(link,todo,open) || open) return false;
             }
         }
         // Reuse the zeroed counts as tentative partners plus one.
@@ -156,8 +169,113 @@ class Solver{
         return true;
     }
 
+    // Keep useful paths when a few missing edges or extra chords
+    // obstruct a complete even-cycle cover. The CSR is simple here.
+    void seed_paths(){
+        Rows link(n);
+        Vec todo;
+        int open = n;
+        for(int x = 0; x < n; ++x){
+            link[x].degree = off[x+1]-off[x];
+            if(link[x].degree == 2) todo.push_back(x);
+        }
+        for(int x = 0; x < n; ++x)
+            if(link[x].degree == 1) todo.push_back(x);
+        propagate<true>(link,todo,open);
+        // Count path lengths in buckets. A path is walked at most once
+        // from each end per round. Recheck a tip after every propagation.
+        Vec head(n,-1), next(n);
+        for(int round = 0; round < 3; ++round){
+            int longest = 0;
+            for(int x = n-1; x >= 0; --x){
+                if(link[x].degree != 3 || link[x].a < 0) continue;
+                int len = path_length(x,link);
+                longest = std::max(longest,len);
+                next[x] = head[len];
+                head[len] = x;
+            }
+            if(!longest) break;
+            for(int len = longest; len > 0; --len){
+                for(int x = head[len]; x >= 0; x = next[x]){
+                    if(link[x].degree != 3) continue;
+                    for(int j = off[x]; j < off[x+1]; ++j){
+                        int y = adj[j];
+                        if(link[x].a == y || !link[y].degree || link[y].a < 0) continue;
+                        if(join_tips(x,y,link,todo)) propagate<true>(link,todo,open);
+                        break;
+                    }
+                }
+                head[len] = -1;
+            }
+        }
+        // Start at the ends of open paths, then traverse the cycles.
+        for(int pass = 0; pass < 2; ++pass){
+            for(int root = 0; root < n; ++root){
+                if(!pass && link[root].b >= 0) continue;
+                int prev = -1, x = root;
+                while(x >= 0 && mate[x] < 0){
+                    int y = link[x].a == prev ? link[x].b : link[x].a;
+                    if(y < 0 || mate[y] >= 0) break;
+                    mate[x] = y;
+                    mate[y] = x;
+                    prev = y;
+                    x = link[y].other(x);
+                }
+            }
+        }
+        for(int x = 0; x < n; ++x){
+            for(int j = off[x]; j < off[x+1] && mate[x] < 0; ++j){
+                int y = adj[j];
+                if(mate[y] >= 0) continue;
+                mate[x] = y;
+                mate[y] = x;
+            }
+        }
+    }
+
+    // Only for building the alternative matching on a simple graph.
+    // No cycle uses a bridge. Removing these edges isolates cycle covers
+    // from pendant trees and odd blocks, even when there are no leaves.
+    void strip_bridges(){
+        Vec from(n,-1), in(n,-1), low(n), next = off;
+        int time = 0;
+        for(int root = 0; root < n; ++root){
+            if(in[root] >= 0) continue;
+            int x = root;
+            in[x] = low[x] = time++;
+            while(x >= 0){
+                if(next[x] == off[x+1]){
+                    int p = from[x];
+                    if(p >= 0) low[p] = std::min(low[p],low[x]);
+                    x = p;
+                    continue;
+                }
+                int y = adj[next[x]++];
+                if(y == from[x]) continue;
+                if(in[y] >= 0) low[x] = std::min(low[x],in[y]);
+                else{
+                    from[y] = x;
+                    in[y] = low[y] = time++;
+                    x = y;
+                }
+            }
+        }
+        int end = 0;
+        for(int x = 0; x < n; ++x){
+            int start = off[x];
+            off[x] = end;
+            for(int j = start; j < off[x+1]; ++j){
+                int y = adj[j];
+                if(from[y] == x && low[y] > in[x]) continue;
+                if(from[x] == y && low[x] > in[y]) continue;
+                adj[end++] = y;
+            }
+        }
+        off[n] = end;
+    }
+
     int seed_cycles(){
-        std::vector<Links> link(n);
+        Rows link(n);
         Vec component, todo;
         component.reserve(active);
         todo.reserve(active);
@@ -293,31 +411,42 @@ class Solver{
         return result.cardinality;
     }
 
-    // I = strict local minima of the input degrees is independent.
+    // Build an independent set I of local degree minima.
     // Try matching its neighbors into I. Propagate any
     // unsaturated neighbor back through these pairs, deleting from I
     // until its whole neighborhood is matched into the remaining I.
     int crown(const Vec& degree, const Vec& order, int high){
         Vec head(high+1, -1), next(n), bad, bucket(n), size(n);
         std::vector<unsigned char> side(n);
-        // Equal open neighborhoods receive the same priority. Hash
-        // collisions can only affect the order of attempted pairs.
+        // Hashes suggest candidates and their priority. Independence
+        // and the matched neighborhood are checked on actual edges.
         const std::uint64_t salt = random.below(std::numeric_limits<int>::max()) + 1ULL;
         for(int x: order){
             if(!degree[x]) continue;
-            bool least = true;
+            bool least = true, tied = false;
             std::uint64_t signature = 0;
             for(int i = off[x]; i < off[x+1]; ++i){
                 std::uint64_t t = (salt + std::uint64_t(adj[i])) * 0x9e3779b97f4a7c15ULL;
                 signature += (t ^ (t >> 27)) * 0x94d049bb133111ebULL;
-                if(degree[x] >= degree[adj[i]]){ least = false; break; }
+                if(degree[x] > degree[adj[i]]){ least = false; break; }
+                tied |= degree[x] == degree[adj[i]];
             }
             if(!least) continue;
-            side[x] = 1;
+            side[x] = tied ? 3 : 1;
             bucket[x] = int(signature % n);
             ++size[bucket[x]];
         }
         for(int x: order){
+            // Allow tied minima when a group could cover its whole
+            // neighborhood. Always check independence, even on a hash hit.
+            if(side[x] == 3){
+                side[x] = size[bucket[x]] >= degree[x];
+                if(side[x]){
+                    for(int j = off[x]; j < off[x+1]; ++j){
+                        if(side[adj[j]] == 1){ side[x] = 0; break; }
+                    }
+                }
+            }
             if(!side[x]) continue;
             int d = degree[x];
             next[x] = head[d];
@@ -753,7 +882,7 @@ class Solver{
     // Count distinct incoming neighbors along alternating walks. A matched
     // vertex is queued at most once, when its mate is first reached.
     // Ignore pairs reached from many directions for this pass only.
-    void mask_bottlenecks(int cutoff){
+    bool mask_bottlenecks(int cutoff){
         int end = 0;
         for(int x: roots) queue[end++] = x;
         for(int i = 0; i < end; ++i){
@@ -763,20 +892,45 @@ class Solver{
                 if(mate[y] < 0 || mate[y] == x || label[y] == x+1) continue;
                 label[y] = x+1;
                 if(!used[y]) queue[end++] = mate[y];
-                if(used[y] <= cutoff) ++used[y];
+                if(used[y] < 255) ++used[y];
             }
+        }
+        // On dense paths the ordinary interior vertices can also have
+        // many incoming neighbors. Mask at most the top eighth, keeping
+        // ties together. Only count pairs reachable from both sides.
+        int histogram[256] = {}, total = 0;
+        for(int x = 0; x < n; ++x){
+            int y = mate[x];
+            if(x < y && used[x] && used[y]){
+                ++histogram[std::min(used[x],used[y])];
+                ++total;
+            }
+        }
+        int above = 0;
+        for(int d = 255; d > cutoff; --d){
+            if(above+histogram[d] > total/8){
+                // A tied top group can leave no selective cutoff.
+                // Skip this pass. An unrestricted pass follows.
+                if(!above) return false;
+                cutoff = d;
+                break;
+            }
+            above += histogram[d];
         }
         for(int x = 0; x < n; ++x){
             int y = mate[x];
             if(x < y) used[x] = used[y] = used[x] > cutoff && used[y] > cutoff;
         }
         std::fill(label.begin(), label.end(), 0);
+        return true;
     }
 
-    // Each outer vertex lends its row to just one tree per pass.
-    int local(int cutoff, bool cut_edges){
+    // Normally an outer vertex lends its row to just one tree. Only
+    // the final cleanup may revisit rows under a shared scan budget.
+    template<bool revisit = false>
+    int local(int cutoff, bool cut_edges, std::int64_t budget = 0){
         prepare();
-        if(!cut_edges && cutoff < n) mask_bottlenecks(cutoff);
+        if(!cut_edges && cutoff < n && !mask_bottlenecks(cutoff)) return 0;
         int gain = 0;
         for(int root: roots){
             if(mate[root] >= 0 || used[root]) continue;
@@ -786,6 +940,10 @@ class Solver{
             int end = -1, last = -1;
             for(int h = 0; h < tail && end < 0; ++h){
                 int x = queue[h];
+                if constexpr(revisit){
+                    budget -= off[x+1]-off[x];
+                    if(budget < 0) return gain;
+                }
                 for(int i = off[x]; i < off[x+1]; ++i){
                     int y = adj[i];
                     if(cut_edges && off[x+1] - off[x] > cutoff && off[y+1] - off[y] > cutoff) continue;
@@ -795,7 +953,9 @@ class Solver{
                     else if(!used[mate[y]]) grow(x, y, tree);
                 }
             }
-            for(int i = 0; i < tail; ++i) used[queue[i]] = 1;
+            if constexpr(!revisit){
+                for(int i = 0; i < tail; ++i) used[queue[i]] = 1;
+            }
             if(end >= 0){
                 flip(last, end);
                 mate[end] = last;
@@ -904,13 +1064,20 @@ class Solver{
         }
         other.adj = component_rows(size, other.off.back());
         other.normalize();
+        const bool sparse = other.off[size] <= 4LL*size;
+        if(sparse) other.strip_bridges();
         if(2*other.seed_cycles() < size){
-            other.suppress();
-            if(other.compact_exact() < 0){
-                other.seed();
+            if(sparse){
+                other.seed_paths();
                 other.augment();
+            }else{
+                other.suppress();
+                if(other.compact_exact() < 0){
+                    other.seed();
+                    other.augment();
+                }
+                other.lift();
             }
-            other.lift();
         }
         // In the symmetric difference, flip every path with one extra
         // edge of the alternative. Each such path consumes both ends.
@@ -945,6 +1112,7 @@ class Solver{
         std::vector<unsigned char>().swap(used);
         std::fill(label.begin(), label.end(), -1);
         int gain = 0;
+        std::int64_t budget = 0;
         for(const auto& join: joins){
             int root = join.first;
             if(label[root] >= 0) continue;
@@ -981,17 +1149,29 @@ class Solver{
             constexpr int rest = phase_limit-first;
             // A successful phase adds at least one edge. Only build an
             // alternative if the remaining phases might not suffice.
+            bool capped = false;
             if(free/2 <= phase_limit){
                 solver.advance(count,unlimited,phase_limit);
             }else if(solver.advance(count,unlimited,first)){
                 if(size/2-count > rest) count += reseed(solver.matching());
-                solver.advance(count,unlimited,rest);
+                capped = solver.advance(count,unlimited,rest);
             }
             gain += count-(size-free)/2;
             for(int i = 0; i < size; ++i){
                 int y = solver.matching()[i];
                 mate[queue[i]] = y < 0 ? -1 : queue[y];
+                if(capped){
+                    if(y < 0) roots.push_back(queue[i]);
+                    budget += off[queue[i]+1]-off[queue[i]];
+                }
             }
+        }
+        if(budget){
+            parent.resize(n);
+            pred.resize(n);
+            bridge.resize(n);
+            used.resize(n);
+            gain += local<true>(n,false,12*budget);
         }
         return gain;
     }
