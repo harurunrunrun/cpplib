@@ -36,6 +36,23 @@ void self_test(){
     }
     assert(thrown);
 
+    const std::vector<std::vector<long long>> partial_cycle{
+        {0, 1, inf, 3}, {inf, -1, 2, inf},
+        {inf, inf, 0, inf}, {inf, inf, 4, 0},
+    };
+    assert(sum_shortest_path_query_costs(
+        partial_cycle, {{0, 0}, {0, 3}, {3, 2}, {0, 3}}, inf
+    ) == 10);
+    thrown = false;
+    try{
+        (void)sum_shortest_path_query_costs(
+            partial_cycle, {{0, 3}, {0, 2}}, inf
+        );
+    }catch(const std::runtime_error& error){
+        thrown = std::string(error.what()).find("unbounded query") != std::string::npos;
+    }
+    assert(thrown);
+
     const std::vector<ShortestPathCostEdge<long long>> nonnegative_edges{
         {0, 1, 4}, {0, 2, 1}, {2, 1, 2}, {1, 3, 1}, {2, 3, 8},
     };

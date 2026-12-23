@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -21,6 +22,20 @@ void self_test(){
     assert(tree.edge_value(1) == 4);
     assert(tree.path_sum(2, 4) == 16);
     assert(tree.path_sum(3, 3) == 0);
+    tree.set_edge(2, -11);
+    assert(tree.path_sum(3, 2) == -7);
+    assert(tree.path_sum(2, 0) == 6);
+    assert(tree.path_sum(4, 3) == 7);
+
+    const auto low = std::numeric_limits<long long>::min();
+    const auto high = std::numeric_limits<long long>::max();
+    DynamicTreeEdgePathSum<long long> limits(3, {{1, 0, low}, {0, 2, high}});
+    assert(limits.path_sum(1, 2) == -1);
+    limits.set_edge(0, high);
+    assert(limits.path_sum(1, 0) == high);
+    assert(limits.path_sum(2, 0) == high);
+    limits.set_edge(1, low);
+    assert(limits.path_sum(2, 1) == -1);
 
     DynamicTreeEdgePathSum<long long> empty(0, {});
     assert(empty.size() == 0);

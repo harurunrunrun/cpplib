@@ -45,6 +45,19 @@ std::vector<char> brute_used_positive_cost(
 
 void self_test(){
     {
+        // Only the two cheaper parallel edges lie on shortest walks.
+        // The branch through 3 has no tight continuation to 2.
+        const std::vector<ShortestPathEdgeUsageEdge<int>> edges = {
+            {0, 1, 2}, {0, 1, 2}, {0, 1, 3}, {1, 2, 0}, {2, 1, 0},
+            {2, 2, 0}, {0, 3, 1}, {3, 3, 0}, {4, 2, 2},
+        };
+        const auto res = shortest_path_edge_usage(5, edges, 0, 2, 1);
+        assert((res.used == std::vector<char>{1, 1, 0, 1, 1, 1, 0, 0, 0}));
+        assert((res.unused == std::vector<char>{0, 0, 1, 0, 0, 0, 1, 1, 1}));
+        const auto loop = shortest_path_edge_usage(5, edges, 2, 2);
+        assert((loop.used == std::vector<char>{0, 0, 0, 1, 1, 1, 0, 0, 0}));
+    }
+    {
         std::vector<ShortestPathEdgeUsageEdge<long long>> edges = {
             {0, 1, 1},
             {1, 3, 2},

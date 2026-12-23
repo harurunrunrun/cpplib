@@ -77,18 +77,15 @@ ShortestPathEdgeUsageResult<T> shortest_path_edge_usage(
         throw std::runtime_error("library assertion fault: range violation (shortest_path_edge_usage).");
     }
     std::vector<std::vector<std::pair<int, T>>> graph(static_cast<std::size_t>(n));
-    std::vector<std::vector<std::pair<int, T>>> reverse_graph(static_cast<std::size_t>(n));
     for(const auto& e: edges){
         if(e.from < 0 || n <= e.from || e.to < 0 || n <= e.to ||
            e.cost < T(0))[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (shortest_path_edge_usage).");
         }
         graph[static_cast<std::size_t>(e.from)].push_back({e.to, e.cost});
-        reverse_graph[static_cast<std::size_t>(e.to)].push_back({e.from, e.cost});
     }
 
     auto from_source = shortest_path_edge_usage_internal::dijkstra(graph, source, inf);
-    auto to_target = shortest_path_edge_usage_internal::dijkstra(reverse_graph, target, inf);
 
     ShortestPathEdgeUsageResult<T> result;
     result.shortest = from_source.dist[static_cast<std::size_t>(target)];
@@ -98,17 +95,30 @@ ShortestPathEdgeUsageResult<T> shortest_path_edge_usage(
     result.unused.assign(edges.size(), 1);
     if(!result.reachable) return result;
 
-    for(std::size_t i = 0; i < edges.size(); i++){
+    // A shortest walk uses only tight edges. Traverse them backwards
+    // from the target, keeping input edge IDs even for parallel edges.
+    std::vector<std::vector<std::size_t>> incoming(static_cast<std::size_t>(n));
+    for(std::size_t i = 0; i < edges.size(); ++i){
         const auto& e = edges[i];
-        if(!from_source.reachable[static_cast<std::size_t>(e.from)] ||
-           !to_target.reachable[static_cast<std::size_t>(e.to)]){
-            continue;
+        const auto from = static_cast<std::size_t>(e.from);
+        const auto to = static_cast<std::size_t>(e.to);
+        if(from_source.reachable[from] &&
+           from_source.dist[from] + e.cost == from_source.dist[to]){
+            incoming[to].push_back(i);
         }
-        if(from_source.dist[static_cast<std::size_t>(e.from)] + e.cost +
-               to_target.dist[static_cast<std::size_t>(e.to)] ==
-           result.shortest){
+    }
+    std::vector<int> queue{target};
+    std::vector<char> seen(static_cast<std::size_t>(n), 0);
+    seen[static_cast<std::size_t>(target)] = 1;
+    for(std::size_t head = 0; head < queue.size(); ++head){
+        for(std::size_t i: incoming[static_cast<std::size_t>(queue[head])]){
+            // Mark even edges to an already visited vertex on a zero-cost cycle.
             result.used[i] = 1;
             result.unused[i] = 0;
+            const auto from = static_cast<std::size_t>(edges[i].from);
+            if(seen[from]) continue;
+            seen[from] = 1;
+            queue.push_back(edges[i].from);
         }
     }
     return result;

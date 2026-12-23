@@ -18,14 +18,7 @@ struct FloydWarshallResult{
         if(from < 0 || n <= from || to < 0 || n <= to)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (FloydWarshallResult::path).");
         }
-        if(!reachable[static_cast<std::size_t>(from)][static_cast<std::size_t>(to)]) return {};
-        for(int v = 0; v < n; v++){
-            if(negative[static_cast<std::size_t>(v)] &&
-               reachable[static_cast<std::size_t>(from)][static_cast<std::size_t>(v)] &&
-               reachable[static_cast<std::size_t>(v)][static_cast<std::size_t>(to)]){
-                return {};
-            }
-        }
+        if(next[static_cast<std::size_t>(from)][static_cast<std::size_t>(to)] == -1) return {};
         std::vector<int> result{from};
         for(int step = 0; from != to; step++){
             if(step == n) return {};
@@ -103,6 +96,16 @@ FloydWarshallResult<T> floyd_warshall(std::vector<std::vector<T>> dist, T inf){
         if(result.dist[static_cast<std::size_t>(v)][static_cast<std::size_t>(v)] < T(0)){
             result.negative[static_cast<std::size_t>(v)] = 1;
             result.has_negative_cycle = true;
+            // A previously marked diagonal means this entire SCC was processed.
+            if(result.next[v][v] == -1) continue;
+            const auto& targets = result.reachable[v];
+            for(int i = 0; i < n; ++i){
+                if(!result.reachable[i][v]) continue;
+                auto& next_row = result.next[i];
+                for(int j = 0; j < n; ++j){
+                    if(targets[j]) next_row[j] = -1;
+                }
+            }
         }
     }
     return result;

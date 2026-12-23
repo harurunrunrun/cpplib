@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <set>
 #include <utility>
 #include <vector>
@@ -38,6 +39,25 @@ int main(){
         const auto cycles = enumerate_elementary_cycles(cycle);
         if(cycles.size() != 1
             || cycles[0].size() != static_cast<std::size_t>(length)) return 9;
+    }
+    {
+        // A long DAG must not require a quadratic DP table.
+        constexpr int n = 50000;
+        std::vector<MinimumMeanCycleEdge> edges;
+        for(int i = 1; i < n; ++i) edges.push_back({i - 1, i, -100});
+        if(minimum_mean_cycle(n, edges)) return 10;
+        edges.push_back({n - 1, n - 2, 97});
+        edges.push_back({1, 1, -1});
+        const auto result = minimum_mean_cycle(n, edges);
+        if(!result || result->numerator != -3 || result->denominator != 2) return 11;
+    }
+    {
+        // The first cycle's reduced numerator overflows, but it is not optimal.
+        constexpr auto high = std::numeric_limits<long long>::max();
+        const auto result = minimum_mean_cycle(3, {
+            {0, 1, high}, {1, 0, high - 1}, {1, 2, -100}, {2, 2, 7}, {2, 2, 2},
+        });
+        if(!result || result->numerator != 2 || result->denominator != 1) return 12;
     }
     int case_count;
     if(!(std::cin >> case_count)) return 1;

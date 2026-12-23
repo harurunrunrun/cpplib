@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -19,6 +20,20 @@ void self_test(){
     tree.add(1, 6);
     assert(tree.path_sum(2, 4) == 17);
     assert(tree.path_sum(0, 0) == 2);
+    tree.add(3, -5);
+    assert(tree.path_sum(3, 4) == 3);
+    assert(tree.path_sum(0, 2) == 11);
+    tree.add(1, -7);
+    assert(tree.path_sum(0, 2) == 4);
+    assert(tree.path_sum(4, 4) == 5);
+
+    const auto low = std::numeric_limits<long long>::min();
+    const auto high = std::numeric_limits<long long>::max();
+    DynamicTreeVertexPathSum<long long> limits({0, low, high}, {{0, 1}, {0, 2}});
+    assert(limits.path_sum(1, 2) == -1);
+    limits.add(0, high);
+    assert(limits.path_sum(2, 2) == high);
+    assert(limits.path_sum(1, 2) == high - 1);
 
     DynamicTreeVertexPathSum<long long> empty({}, {});
     assert(empty.size() == 0);
