@@ -187,21 +187,99 @@ void triangular(){
     check(2*half, e, half, 819546);
 }
 
-void combine(){
-    RandomizedGeneralMatchingResult a{2, {1,0,-1,-1,5,4,-1,-1}};
-    RandomizedGeneralMatchingResult b{2, {-1,-1,3,2,-1,6,5,-1}};
-    approximate::graph::randomized_matching_detail::combine(a,b);
-    validate(8, {{0,1},{2,3},{4,5},{5,6}}, a, 3);
-    RandomizedGeneralMatchingResult x{2, {-1,2,1,4,3,-1}};
-    RandomizedGeneralMatchingResult y{3, {1,0,3,2,5,4}};
-    approximate::graph::randomized_matching_detail::combine(x,y);
-    require(x.cardinality == 3 && x.mate == y.mate);
+void small_core(){
+    // One pair with two choices at each end still gives only one gain.
+    // The one-sided pairs make 0..3 hubs without offering any gain.
+    Edges e{{4,5},{0,4},{1,4},{2,5},{3,5}};
+    for(int v = 0; v < 4; ++v) for(int j = 0; j < 4; ++j){
+        int x = 6 + 8*v + 2*j;
+        e.emplace_back(x,x+1);
+        e.emplace_back(x,v);
+    }
+    check(4097, e, 18, 0);
+    e.emplace_back(38,39);
+    e.emplace_back(38,0);
+    e.emplace_back(39,2);
+    check(4097, e, 20, 1);
+
+    // 500 low-degree centers with four two-edge arms apiece.
+    // Only the inner edge of each arm is needed in an optimum.
+    e.clear();
+    for(int i = 0; i < 2000; ++i){
+        e.emplace_back(2*i,2*i+1);
+        e.emplace_back(2*i,4000+i/4);
+    }
+    check(4500, e, 2000, 2);
+
+    // Include odd cycles, edges between hubs, parallel edges and
+    // low-degree exceptions. Compare against the uncompressed graph.
+    std::mt19937 rng(3863);
+    for(int t = 0; t < 300; ++t){
+        int l = 4 + int(rng()%32), r = 3 + int(rng()%24), n = 2*l+r;
+        e.clear();
+        for(int i = 0; i < l; ++i) e.emplace_back(2*i,2*i+1);
+        for(int x = 0; x < 2*l; ++x){
+            for(int j = int(rng()%4); j; --j) e.emplace_back(x,2*l+int(rng()%r));
+        }
+        for(int i = 0; i < t%6; ++i)
+            e.emplace_back(2*l+int(rng()%r),2*l+int(rng()%r));
+        GabowMatching exact(n);
+        for(auto [x,y]: e) exact.add_edge(x,y);
+        int optimum = exact.solve().cardinality;
+        std::vector<int> p(n);
+        std::iota(p.begin(), p.end(), 0);
+        std::shuffle(p.begin(), p.end(), rng);
+        std::shuffle(e.begin(), e.end(), rng);
+        for(auto& [x,y]: e){
+            x = p[x];
+            y = p[y];
+            if(rng()%2) std::swap(x,y);
+        }
+        check(4097, e, optimum, rng());
+    }
+}
+
+// Subdivide every edge twice. Greedily filling BC blocks AB and CD.
+// A perfect matching uses AB, CD and EF. The second case has more
+// than 512 hubs and exercises exact matching after path suppression.
+void subdivided_layers(){
+    for(int w: {32, 64}){
+        int k = 2*w+2, r = 4*w+2*k;
+        Edges e;
+        int n = r;
+        auto complete = [&](int a, int b, int h, int width){
+            for(int x = a; x < a+h; ++x) for(int y = b; y < b+width; ++y){
+                e.emplace_back(n,n+1);
+                e.emplace_back(x,n);
+                e.emplace_back(y,n+1);
+                n += 2;
+            }
+        };
+        complete(w,2*w,w,w);
+        complete(0,w,w,w);
+        complete(2*w,3*w,w,w);
+        complete(4*w,4*w+k,k,k);
+        complete(0,4*w+1,w,k-1);
+        complete(3*w,4*w+1,w,k-1);
+        check(n, e, n/2, 0);
+    }
 }
 
 template<class F> void expect_error(F fn){
     try{ fn(); }
     catch(const std::runtime_error&){ return; }
     throw std::logic_error("accepted invalid graph");
+}
+
+// A length-five path with more parallel copies of the middle edge
+// than vertices. Even the endpoints of that edge must be scanned.
+void high_multiplicity(){
+    constexpr int n = 4102;
+    Edges e{{1,2},{3,4},{0,1},{4,5}};
+    for(int i = 6; i < n; i += 2)
+        for(int j = 0; j < 5; ++j) e.emplace_back(i,i+1);
+    e.insert(e.end(), 25*n, {2,3});
+    check(n, e, n/2, 2718);
 }
 
 void api(){
@@ -227,5 +305,7 @@ int main(){
     large_sparse();
     augmented_cycles();
     triangular();
-    combine();
+    small_core();
+    subdivided_layers();
+    high_multiplicity();
 }
