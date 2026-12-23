@@ -3,54 +3,50 @@
     font: 15px/1.55 system-ui, sans-serif;
     color: #303c46;
 }
-#library-search label {
-    display: block;
-    margin-bottom: .5em;
-    font-weight: 650;
-    font-size: 1.15em;
-}
-#library-search .search-field {
+#library-search form {
     display: flex;
-    align-items: center;
-    padding: 0 .8em;
-    gap: .6em;
-    color: #536b7f;
-    border: 1px solid #98aebe;
-    border-radius: 7px;
-    background: white;
-}
-#library-search .search-field:focus-within {
-    border-color: #176998;
-    box-shadow: 0 0 0 3px #217eb826;
+    gap: .5em;
+    margin: 0;
 }
 #library-query {
     flex: 1;
     min-width: 0;
-    padding: .75em 0;
+    padding: .7em .8em;
     font: 16px/1.4 system-ui, sans-serif;
     color: #182e3c;
-    background: transparent;
-    border: 0;
-    outline: none;
+    background: white;
+    border: 1px solid #98aebe;
+    border-radius: 6px;
 }
-#library-search .search-examples {
+#library-search button {
+    font: inherit;
+    cursor: pointer;
+}
+#library-search button[type="submit"] {
+    padding: 0 1.25em;
+    background: #12618b;
+    color: white;
+    border: 0;
+    border-radius: 6px;
+}
+#library-search button[type="submit"]:hover {
+    background: #0c4d71;
+}
+#library-suggestions:not(:empty) {
     display: flex;
     align-items: baseline;
     flex-wrap: wrap;
     gap: .3em .8em;
-    margin-top: .5em;
+    margin-top: .8em;
     color: #556675;
-    font-size: .88em;
 }
-#library-search button {
+#library-suggestions button {
     padding: .15em 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
     color: #12618b;
     background: transparent;
     border: 0;
-    font: inherit;
-    cursor: pointer;
-}
-#library-search button:hover, #library-search button:focus {
     text-decoration: underline;
 }
 #library-search [role="status"]:not(:empty) {

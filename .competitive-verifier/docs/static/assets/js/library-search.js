@@ -1,6 +1,28 @@
 // Explicit semantic analysis: each bilingual library page is a concept.
 "use strict";
 
+// Edit distance with adjacent transpositions, e.g. "dijsktra" → "dijkstra".
+function spellingDistance(a, b, limit) {
+    let previous = Array.from({length: b.length + 1}, (_, j) => j);
+    let older = [];
+    let current = [];
+    for (let i = 1; i <= a.length; ++i) {
+        current[0] = i;
+        let best = i;
+        for (let j = 1; j <= b.length; ++j) {
+            current[j] = Math.min(previous[j] + 1, current[j - 1] + 1,
+                previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
+            if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+                current[j] = Math.min(current[j], older[j - 2] + 1);
+            }
+            best = Math.min(best, current[j]);
+        }
+        if (best > limit) return limit + 1;
+        [older, previous, current] = [previous, current, older];
+    }
+    return previous[b.length];
+}
+
 function createLibrarySearch(rows) {
     const stop = new Set("a an and are by for from how in is of on or the to with".split(" "));
     const normalize = text => text.normalize("NFKC").toLowerCase()
@@ -31,6 +53,7 @@ function createLibrarySearch(rows) {
     }
 
     const postings = new Map();
+    const spellings = new Map();
     const documents = rows.map((row, id) => {
         const name = row.title.split(" [")[0];
         const stem = row.path.split("/").pop();
@@ -49,15 +72,23 @@ function createLibrarySearch(rows) {
             if (!postings.has(term)) postings.set(term, []);
             postings.get(term).push(id);
         }
-        const tags = Array.from(row.title.matchAll(/\[([^\]]+)\]/g), m => key(m[1]));
-        const titles = name.split(/[()（）]/);
+        const labels = Array.from(row.title.matchAll(/\[([^\]]+)\]/g), m => m[1]);
+        const tags = labels.map(key);
+        const titles = name.split(/[()（）]/).map(part => part.trim()).filter(Boolean);
         const names = [stem, row.path, ...titles].map(key);
         const acronyms = row.aliases.match(/\b(?:[A-Z]{2,}\b|[A-Z]\*)/g) || [];
         names.push(...acronyms.map(key));
         for (const part of titles) {
             if (part.endsWith("法")) names.push(key(part.slice(0, -1)));
         }
-        const symbols = row.api.split(" ").map(key);
+        const api = row.api.split(" ");
+        const symbols = api.map(key);
+        for (const label of [stem.slice(0, -4), ...acronyms, ...labels, ...api]) {
+            const word = key(label);
+            if (word.length >= 3 && !spellings.has(word)) spellings.set(word, label);
+        }
+        // Prefer a readable title over a filename or identifier with the same key.
+        for (const title of titles) spellings.set(key(title), title);
         return {row, vector, tags, names, symbols};
     });
 
@@ -86,7 +117,7 @@ function createLibrarySearch(rows) {
         return scores;
     }
 
-    return function search(query) {
+    function search(query) {
         const needle = key(query);
         if (!needle) return [];
         const vector = new Map();
@@ -128,20 +159,44 @@ function createLibrarySearch(rows) {
         }
         results.sort((a, b) => b.score - a.score);
         return results.filter(hit => hit.score >= Math.min(0.15, results[0].score * 0.15));
+    }
+
+    search.suggest = query => {
+        const needle = key(query);
+        if (needle.length < 3 || needle.length > 48) return [];
+        if (postings.has(needle) || spellings.has(needle) || spellings.has(needle + "法")) return [];
+        const limit = needle.length < 6 ? 1 : 2;
+        const candidates = [];
+        for (const [word, label] of spellings) {
+            if (Math.abs(word.length - needle.length) > limit) continue;
+            const distance = spellingDistance(needle, word, limit);
+            if (distance <= limit) candidates.push({label, distance});
+        }
+        candidates.sort((a, b) => a.distance - b.distance || a.label.length - b.label.length);
+        return candidates.slice(0, 3).map(candidate => candidate.label);
     };
+    return search;
 }
 
 function setupLibrarySearch(root) {
     const input = root.querySelector("input");
     const list = root.querySelector("ol");
     const status = root.querySelector('[role="status"]');
-    const more = root.querySelector(".search-more");
+    const suggestions = root.querySelector("#library-suggestions");
     let search, loading = false, timer;
     let hits = [];
 
-    function showMore() {
+    // Observe the last result, never a separate control that can steal focus.
+    const observer = "IntersectionObserver" in window ? new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting && entry.target === list.lastElementChild)) {
+            appendResults();
+        }
+    }, {rootMargin: "0px 0px 180px"}) : null;
+
+    function appendResults() {
+        observer?.disconnect();
         const start = list.childElementCount;
-        for (const {row} of hits.slice(start, start + 8)) {
+        for (const {row} of hits.slice(start, observer ? start + 8 : hits.length)) {
             const item = document.createElement("li");
             const link = document.createElement("a");
             link.href = row.path + ".html";
@@ -154,23 +209,43 @@ function setupLibrarySearch(root) {
             item.append(link);
             list.append(item);
         }
-        more.hidden = list.childElementCount === hits.length;
-        status.textContent = hits.length
-            ? "関連度順に " + list.childElementCount + " 件を表示"
-            : "該当する項目がありません。別の言葉で検索してください。";
+        if (list.childElementCount < hits.length) observer?.observe(list.lastElementChild);
+    }
+
+    function suggest(query) {
+        const labels = search.suggest(query);
+        if (!labels.length) return;
+        suggestions.append("もしかして？");
+        for (const label of labels) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = label;
+            button.addEventListener("click", () => {
+                input.value = label;
+                input.focus();
+                update();
+            });
+            suggestions.append(button);
+        }
     }
 
     function update() {
         clearTimeout(timer);
         timer = null;
+        observer?.disconnect();
+        hits = [];
         list.replaceChildren();
-        more.hidden = true;
+        suggestions.replaceChildren();
         status.textContent = "";
         const query = input.value.trim();
         if (!query) return;
         if (search) {
             hits = search(query);
-            showMore();
+            suggest(query);
+            status.textContent = hits.length
+                ? "検索結果 " + hits.length + " 件（関連度順）"
+                : "該当する項目がありません。";
+            appendResults();
             return;
         }
 
@@ -192,6 +267,10 @@ function setupLibrarySearch(root) {
     }
 
     root.hidden = false;
+    root.querySelector("form").addEventListener("submit", event => {
+        event.preventDefault();
+        update();
+    });
     input.addEventListener("input", event => {
         clearTimeout(timer);
         if (!event.isComposing) timer = setTimeout(update, 100);
@@ -202,25 +281,11 @@ function setupLibrarySearch(root) {
         if (event.key === "Escape") {
             input.value = "";
             update();
-        } else if (event.key === "Enter" || event.key === "ArrowDown") {
+        } else if (event.key === "ArrowDown") {
             event.preventDefault();
             if (timer) update();
-            const first = list.querySelector("a");
-            if (first && event.key === "Enter") first.click();
-            else if (first) first.focus();
+            list.querySelector("a")?.focus();
         }
-    });
-    for (const button of root.querySelectorAll(".search-examples button")) {
-        button.addEventListener("click", () => {
-            input.value = button.textContent;
-            input.focus();
-            update();
-        });
-    }
-    more.addEventListener("click", () => {
-        const next = list.childElementCount;
-        showMore();
-        list.children[next].firstChild.focus();
     });
     if (input.value) update();
 }

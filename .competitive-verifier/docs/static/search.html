@@ -1,0 +1,21 @@
+---
+layout: page
+title: ライブラリ検索
+lang: ja
+---
+<link rel="stylesheet" href="assets/css/library-search.css">
+<p><a href="index.html">トップページに戻る</a></p>
+<h1>{{ page.title }}</h1>
+<noscript>検索には JavaScript を有効にしてください。</noscript>
+<div id="library-search" hidden>
+  <form role="search" aria-label="ライブラリ検索">
+    <input id="library-query" type="search" autocomplete="off" spellcheck="false"
+           maxlength="180" enterkeyhint="search" autofocus aria-label="検索語"
+           placeholder="用途、名前、問題 ID で検索" aria-controls="library-results">
+    <button type="submit">検索</button>
+  </form>
+  <div id="library-suggestions" aria-live="polite"></div>
+  <div role="status" aria-live="polite"></div>
+  <ol id="library-results"></ol>
+</div>
+<script defer src="assets/js/library-search.js"></script>

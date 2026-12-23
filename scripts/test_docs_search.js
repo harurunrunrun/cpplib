@@ -24,6 +24,15 @@ expectInTop("route with zero or one cost", "zero_one_bfs", 3);
 expectInTop("cluster vectors around centroids", "kmeans", 3);
 for (const query of ["", "  ", "zyxqnomatch12345"]) assert.deepEqual(search(query), []);
 
+// Corrections are opt-in. A misspelling must never silently replace the query.
+assert.equal(search.suggest("dijsktra")[0], "Dijkstra");
+assert.equal(search.suggest("セグメト木")[0], "セグメント木");
+assert.equal(search.suggest("ＦｅｎｗｉｋＴｒｅｅ")[0], "Fenwick Tree");
+for (const query of ["", "ab", "ＤＳＵ", "A*", "Dijkstra", "ダイクストラ", "tree", "GRL_1_A", "zyxqnomatch12345"]) {
+    assert.deepEqual(search.suggest(query), []);
+}
+assert.deepEqual(search("dijsktra"), []);
+
 // No term in the query occurs in the second page. A shared concept connects it.
 function page(title, summary) {
     return {path: "src/" + title + ".hpp", title, summary, api: "", aliases: ""};
