@@ -58,24 +58,34 @@ BellmanFordResult<T> bellman_ford(
                 updated = true;
             }
         }
-        if(!updated) break;
+        if(!updated) return result;
     }
 
-    for(int iter = 0; iter < n; iter++){
-        for(const auto& e: edges){
-            if(!result.reachable[static_cast<std::size_t>(e.from)]) continue;
-            T nd = result.dist[static_cast<std::size_t>(e.from)] + e.cost;
-            if(nd < result.dist[static_cast<std::size_t>(e.to)] ||
-               result.negative[static_cast<std::size_t>(e.from)]){
-                result.negative[static_cast<std::size_t>(e.to)] = 1;
-            }
-        }
+    // After n - 1 passes, a still-relaxable edge leads to an affected vertex.
+    std::vector<int> queue;
+    const auto mark_negative = [&](int v){
+        const auto index = static_cast<std::size_t>(v);
+        if(result.negative[index]) return;
+        result.negative[index] = 1;
+        queue.push_back(v);
+    };
+    for(const auto& e: edges){
+        const auto from = static_cast<std::size_t>(e.from);
+        if(!result.reachable[from]) continue;
+        const T candidate = result.dist[from] + e.cost;
+        if(candidate < result.dist[static_cast<std::size_t>(e.to)]) mark_negative(e.to);
     }
-    for(char x: result.negative){
-        if(x){
-            result.has_negative_cycle = true;
-            break;
-        }
+    if(queue.empty()) return result;
+    result.has_negative_cycle = true;
+
+    // Build outgoing adjacency only when multi-source BFS is needed.
+    std::vector<std::vector<int>> outgoing(static_cast<std::size_t>(n));
+    for(const auto& e: edges){
+        outgoing[static_cast<std::size_t>(e.from)].push_back(e.to);
+    }
+    for(std::size_t head = 0; head < queue.size(); ++head){
+        const auto from = static_cast<std::size_t>(queue[head]);
+        for(int to: outgoing[from]) mark_negative(to);
     }
     return result;
 }
