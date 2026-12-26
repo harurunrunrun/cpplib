@@ -207,8 +207,7 @@ private:
     static void nearest_impl(
         const Node* node, const Point& point, NearestResult& best, bool& found
     ) {
-        if (!node || (found && box_distance(*node, point)
-            > best.squared_distance)) return;
+        if (!node) return;
         if (node->active) {
             const long double distance =
                 point_distance(node->entry.point, point);
@@ -221,12 +220,25 @@ private:
         }
         const Node* first = node->left.get();
         const Node* second = node->right.get();
-        if (first && second
-            && box_distance(*second, point) < box_distance(*first, point)) {
-            std::swap(first, second);
+        if (!first) std::swap(first, second);
+        if (!first) return;
+
+        long double first_bound = box_distance(*first, point);
+        long double second_bound = 0;
+        if (second) {
+            second_bound = box_distance(*second, point);
+            if (second_bound < first_bound) {
+                std::swap(first, second);
+                std::swap(first_bound, second_bound);
+            }
         }
-        nearest_impl(first, point, best, found);
-        nearest_impl(second, point, best, found);
+        if (!(found && first_bound > best.squared_distance)) {
+            nearest_impl(first, point, best, found);
+        }
+        // The first search may have tightened the bound. Keep ties for IDs.
+        if (second && !(found && second_bound > best.squared_distance)) {
+            nearest_impl(second, point, best, found);
+        }
     }
 
 public:
