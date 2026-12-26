@@ -42,6 +42,16 @@ void assert_matches(
 }
 
 void self_test(){
+    using Item = std::pair<int, int>;
+    auto by_key = [](const Item& a, const Item& b){ return a.first < b.first; };
+    DynamicMedianMultiset<Item, decltype(by_key)> tied(by_key);
+    for(int i = 0; i < 4; ++i) tied.insert({1, i});
+    assert(tied.lower_median().second == 2);
+    assert(tied.upper_median().second == 1);
+    assert(tied.erase_one({1, 0}));
+    assert(tied.lower_median().second == 1);
+    assert(tied.count({1, 0}) == 3);
+
     DynamicMedianMultiset<int> values;
     std::multiset<int> expected;
     assert_matches(values, expected);

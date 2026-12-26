@@ -22,12 +22,16 @@ private:
     void rebalance(){
         const size_type required_lower = (size() + 1) / 2;
         while(lower_.size() > required_lower){
-            auto node = lower_.extract(std::prev(lower_.end()));
-            upper_.insert(std::move(node));
+            auto last = std::prev(lower_.end());
+            // Preserve insertion order among equivalent keys.
+            if(upper_.empty() || upper_.key_comp()(*last, *upper_.begin())){
+                upper_.insert(upper_.begin(), lower_.extract(last));
+            }else{
+                upper_.insert(lower_.extract(last));
+            }
         }
         while(lower_.size() < required_lower){
-            auto node = upper_.extract(upper_.begin());
-            lower_.insert(std::move(node));
+            lower_.insert(lower_.end(), upper_.extract(upper_.begin()));
         }
     }
 
@@ -76,15 +80,12 @@ public:
     }
 
     bool erase_one(const value_type& value){
-        auto iterator = lower_.find(value);
-        if(iterator != lower_.end()){
-            lower_.erase(iterator);
-            rebalance();
-            return true;
-        }
-        iterator = upper_.find(value);
-        if(iterator == upper_.end()) return false;
-        upper_.erase(iterator);
+        if(empty()) return false;
+        auto& half = lower_.key_comp()(*std::prev(lower_.end()), value)
+            ? upper_ : lower_;
+        auto iterator = half.find(value);
+        if(iterator == half.end()) return false;
+        half.erase(iterator);
         rebalance();
         return true;
     }
