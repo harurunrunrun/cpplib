@@ -3,6 +3,7 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -238,7 +239,32 @@ void test_exceptions(){
     assert(thrown);
 }
 
+struct ConcatenationMonoid{
+    using S = std::string;
+
+    S op(const S& a, const S& b) const{ return a + b; }
+    S e() const{ return {}; }
+};
+
+void test_neighbor_order(){
+    auto add_vertex = [](const std::string& children, int v){
+        return static_cast<char>('A' + v) + children;
+    };
+    auto add_edge = [](const std::string& value, int, int, int){ return value; };
+    RerootingDP<ConcatenationMonoid{}, decltype(add_vertex), decltype(add_edge)> dp(
+        5, add_vertex, add_edge
+    );
+    dp.add_edge(1, 2);
+    dp.add_edge(0, 1);
+    dp.add_edge(1, 3);
+    dp.add_edge(3, 4);
+    // Preorder with neighbors visited in edge insertion order, for every root.
+    const std::vector<std::string> expected{"ABCDE", "BCADE", "CBADE", "DBCAE", "EDBCA"};
+    for(int root = 0; root < dp.size(); ++root) assert(dp.solve(root) == expected);
+}
+
 int main(){
+    test_neighbor_order();
     int case_count;
     if(std::cin >> case_count){
         auto add_ecc_vertex = [](int aggregate, int vertex){
