@@ -102,6 +102,13 @@ void test_exceptions(){
 int main(){
     // Dynamic wrappers: runtime capacities.
     {
+        StaticIntervalMaximumOverlap<int, 4> closed({{7, 1}, {7, 11}, {7, 7}, {4, 11}});
+        assert(closed.interval_count() == 4);
+        assert(closed.maximum_overlap(7, 7) == 4);
+        assert(closed.maximum_overlap(6, 5) == 2);
+        assert(closed.maximum_overlap(8, 10) == 2);
+        assert(closed.maximum_overlap(0, 0) == 0);
+        assert(closed.maximum_overlap(12, 13) == 0);
         StaticIntervalCoverage<> coverage(129, {{0, 100}, {64, 128}});
         assert(coverage.coverage_at(0) == 1 && coverage.coverage_at(64) == 2 && coverage.coverage_at(128) == 1);
         StaticIntervalMaximumOverlap<int> overlap({{0, 100}, {64, 128}});

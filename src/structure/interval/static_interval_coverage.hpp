@@ -22,25 +22,23 @@ public:
             );
         }
         (void)cpplib_detail::checked_int_size(closed_intervals.size());
-        std::vector<int> difference(
-            static_cast<std::size_t>(coordinate_count) + 1,
-            0
-        );
-        for(const auto [left, right]: closed_intervals){
+        // Use the output buffer for differences, including a right sentinel.
+        coverage_.resize(static_cast<std::size_t>(coordinate_count) + 1);
+        for(const auto& [left, right]: closed_intervals){
             if(left < 0 || right < left || coordinate_count <= right)[[unlikely]]{
                 throw std::runtime_error(
                     "library assertion fault: interval out of range "
                     "(StaticIntervalCoverage)."
                 );
             }
-            ++difference[static_cast<std::size_t>(left)];
-            --difference[static_cast<std::size_t>(right + 1)];
+            ++coverage_[static_cast<std::size_t>(left)];
+            --coverage_[static_cast<std::size_t>(right + 1)];
         }
-        coverage_.resize(static_cast<std::size_t>(coordinate_count));
+        coverage_.pop_back();
         int current = 0;
-        for(int index = 0; index < coordinate_count; ++index){
-            current += difference[static_cast<std::size_t>(index)];
-            coverage_[static_cast<std::size_t>(index)] = current;
+        for(int& count: coverage_){
+            current += count;
+            count = current;
         }
     }
 

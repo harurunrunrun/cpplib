@@ -35,7 +35,7 @@ private:
         auto upper = runs_.upper_bound(position);
         auto current = std::prev(upper);
         if(current->first == position) return current;
-        return runs_.emplace(position, current->second).first;
+        return runs_.emplace_hint(upper, position, current->second);
     }
 
     void subtract_frequency(const T& value, std::size_t count){
@@ -80,12 +80,12 @@ public:
         Compare compare = Compare{}
     ) : element_count_(values.size()),
         compare_(std::move(compare)), frequencies_(compare_){
-        for(std::size_t index = 0; index < values.size(); ++index){
-            auto [found, inserted] = frequencies_.try_emplace(values[index], 0);
-            ++found->second;
-            if(index == 0 || !equivalent(values[index - 1], values[index])){
-                runs_.emplace(index, values[index]);
-            }
+        for(std::size_t first = 0; first < values.size(); ){
+            std::size_t last = first + 1;
+            while(last < values.size() && equivalent(values[first], values[last])) ++last;
+            runs_.emplace_hint(runs_.end(), first, values[first]);
+            frequencies_[values[first]] += last - first;
+            first = last;
         }
     }
 
@@ -151,8 +151,7 @@ public:
             subtract_frequency(current->second, segment_right - current->first);
         }
         runs_.erase(first, last);
-        auto [inserted, created] = runs_.emplace(left, value);
-        (void)created;
+        auto inserted = runs_.emplace_hint(last, left, value);
         auto [count, count_created] = frequencies_.try_emplace(value, 0);
         (void)count_created;
         count->second += right - left;
