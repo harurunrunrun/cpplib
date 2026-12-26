@@ -1,7 +1,9 @@
 #ifndef CPPLIB_SRC_STRUCTURE_SEGTREE_BASIC_SEGTREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_BASIC_SEGTREE_HPP_INCLUDED
 #include "../../array/static_or_vector.hpp"
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <vector>
 #include <stdexcept>
 #include <type_traits>
@@ -98,9 +100,7 @@ struct Segtree{
         S sm = Monoid.e();
         l += sz;
         do {
-            while((l & 1) == 0) {
-                l >>= 1;
-            }
+            l >>= std::countr_zero(static_cast<unsigned>(l));
             if(!std::invoke(f, Monoid.op(sm, data[l]), args...)) {
                 while(l < sz) {
                     l <<= 1;
@@ -129,9 +129,8 @@ struct Segtree{
         r += sz;
         do {
             r--;
-            while(r > 1 && (r & 1)) {
-                r >>= 1;
-            }
+            // When r is all ones, stop at the root instead of shifting past it.
+            r = std::max(1, r >> std::countr_one(static_cast<unsigned>(r)));
             if(!std::invoke(f,Monoid.op(data[r], sm), args...)) {
                 while(r < sz) {
                     r = 2 * r + 1;
@@ -241,9 +240,7 @@ struct Segtree<Monoid, -1>{
         S sm = Monoid.e();
         l += sz;
         do {
-            while((l & 1) == 0) {
-                l >>= 1;
-            }
+            l >>= std::countr_zero(static_cast<unsigned>(l));
             if(!std::invoke(f, Monoid.op(sm, data[l]), args...)) {
                 while(l < sz) {
                     l <<= 1;
@@ -272,9 +269,8 @@ struct Segtree<Monoid, -1>{
         r += sz;
         do {
             r--;
-            while(r > 1 && (r & 1)) {
-                r >>= 1;
-            }
+            // When r is all ones, stop at the root instead of shifting past it.
+            r = std::max(1, r >> std::countr_one(static_cast<unsigned>(r)));
             if(!std::invoke(f,Monoid.op(data[r], sm), args...)) {
                 while(r < sz) {
                     r = 2 * r + 1;

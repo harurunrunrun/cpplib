@@ -318,7 +318,24 @@ void check(){
 }
 }
 
+void check_search_boundaries(){
+    const std::vector<long long> ones(64, 1);
+    const Segtree<range_sum> dynamic(ones);
+    const Segtree<range_sum, 64> fixed(ones);
+    for(int p = 0; p <= 64; ++p){
+        for(int limit = 0; limit <= 64; ++limit){
+            const int right = std::min(64, p + limit);
+            const int left = std::max(0, p - limit);
+            assert(dynamic.max_right(p, leq_limit, limit) == right);
+            assert(dynamic.min_left(p, leq_limit, limit) == left);
+            assert(fixed.max_right(p, leq_limit, limit) == right);
+            assert(fixed.min_left(p, leq_limit, limit) == left);
+        }
+    }
+}
+
 int main(){
+    check_search_boundaries();
     vector_segtree_checks::check();
     int n, q;
     if(!(std::cin >> n >> q)){
