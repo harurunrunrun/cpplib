@@ -49,6 +49,25 @@ TF-IDF の類似度、名前の一致を組み合わせてブラウザ内で順�
 Node.js がある環境では、`python3 scripts/test_reorder_competitive_verifier_index.py`
 で実際の文書を使った検索順位も検査する。
 
+### ライブラリ横断検索
+
+トップページや `search.html` から「ライブラリ横断検索」（`cross-search.html`）を開く。
+リポジトリ名、概要、C++ ファイルのパスを検索できる。たとえば「セグメント木」と
+`segment_tree` は同じ結果になり、`atcoder DSU` のように作者名と併用できる。
+ライセンスを複数選ぶと、いずれかに該当するリポジトリを表示する。「不明」は利用許可を意味しない。
+ファイル名から収録時のコミット、リポジトリ名から GitHub のトップ、ライセンス名から確認できた利用条件を開ける。
+
+検索データは静的ファイルとして配布し、閲覧時や文書ビルド時に GitHub API は使用しない。
+コード本文は収録しない。更新する場合は以下の手順で行う。
+
+1. `.competitive-verifier/docs/static/assets/js/cross-library-catalog.js` の各項目の
+   `repo` と `rev`（コミット SHA）を指定し、その版の `license` と `terms`（条件の記載箇所）を確認する。
+   必要に応じて `root` に検索対象のディレクトリを末尾の `/` 付きで指定する。
+2. 認証済みの GitHub CLI がある環境で `python3 scripts/update_cross_library_paths.py` を実行する。
+   新規・変更分のみ取得する。除外規則を変更した場合は `--all` を付けて全件を再取得する。
+3. `node scripts/test_cross_search.js` で検索・絞り込み・リンクを検査し、
+   生成された `cross-library-paths.js` も一緒にコミットする。
+
 ## Test layout
 
 - `test/onlinejudge/*.test.cpp`: online judgeを使うverification

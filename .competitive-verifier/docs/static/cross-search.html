@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ライブラリ横断検索 | cpplib</title>
+  <link rel="stylesheet" href="assets/css/cross-search.css">
+  <script defer src="assets/js/cross-library-catalog.js"></script>
+  <script defer src="assets/js/cross-library-paths.js"></script>
+  <script defer src="assets/js/cross-search.js"></script>
+</head>
+<body>
+  <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol viewBox="0 0 24 24" id="layers"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
+    <symbol viewBox="0 0 24 24" id="external"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+    <symbol viewBox="0 0 24 24" id="magnify"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol viewBox="0 0 24 24" id="file"><path d="M14 3H5v18h14V8zM14 3v5h5M10 12l-2 2 2 2m4-4 2 2-2 2"/></symbol>
+    <symbol viewBox="0 0 24 24" id="repo"><path d="M19 3H7a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h12zM4 19a2 2 0 0 0 2 2h2m7 0h5l-1-5M8 7h5M10 16v5l2-1 1 1v-5"/></symbol>
+  </svg>
+
+  <header>
+    <nav class="wrap" aria-label="サイト内">
+      <a class="brand" href="index.html"><svg aria-hidden="true"><use href="#layers"/></svg>cpplib</a>
+      <a href="search.html">ライブラリ検索</a>
+      <a href="cross-search.html" aria-current="page">横断検索</a>
+      <a class="project" href="https://github.com/harurunrunrun/cpplib">GitHub<svg aria-hidden="true"><use href="#external"/></svg></a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="finder" aria-labelledby="heading">
+      <h1 id="heading">ライブラリ横断検索</h1>
+      <p>競技プログラミング用の C++ ライブラリから実装を探し、GitHub で開けます。</p>
+      <form role="search">
+        <svg aria-hidden="true"><use href="#magnify"/></svg>
+        <input type="search" id="query" aria-label="アルゴリズム名、ファイル名、作者名で検索"
+               placeholder="アルゴリズム名、ファイル名、作者名" maxlength="180"
+               aria-controls="results" enterkeyhint="search" spellcheck="false" autocomplete="off">
+        <button type="submit">検索</button>
+      </form>
+      <div id="examples" aria-label="検索例">
+        <span>検索例</span>
+        <button type="button">セグメント木</button>
+        <button type="button">Union-Find</button>
+        <button type="button">最小費用流</button>
+        <button type="button">FPS</button>
+      </div>
+    </section>
+    <noscript>検索には JavaScript を有効にしてください。</noscript>
+
+    <div class="workspace" hidden>
+      <aside>
+        <details id="filters" open>
+          <summary>ライセンス<span id="selected"></span></summary>
+          <div id="options"></div>
+          <button type="button" class="text-button" id="reset-filters">選択を解除</button>
+          <p>複数選ぶと、いずれかに該当するライブラリを表示します。</p>
+          <p>「不明」は利用許可を確認できていないものです。利用前に各ファイルの条件をご確認ください。</p>
+        </details>
+      </aside>
+
+      <section aria-label="検索結果">
+        <div class="result-head">
+          <div id="count" role="status" aria-live="polite"></div>
+          <button type="button" class="text-button" id="reset-all">すべてクリア</button>
+        </div>
+        <div id="results"></div>
+        <button type="button" id="more" hidden>さらに表示</button>
+      </section>
+    </div>
+    <p id="loading" role="status">検索データを読み込んでいます…</p>
+    <footer>
+      <p id="coverage"></p>
+      <p>検索対象はリポジトリ名・概要・C++ ファイルのパスです。コード本文は検索しません。ファイルのリンクは収録時の版を開きます。</p>
+      <p>ライセンスはリポジトリ単位で表示しています。ライセンス名から、確認できた利用条件を開けます。</p>
+    </footer>
+  </main>
+</body>
+</html>
