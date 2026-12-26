@@ -6,7 +6,6 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 template<class T, class Compare = std::less<T>>
 class PairingHeap {
@@ -55,25 +54,26 @@ class PairingHeap {
 
     std::unique_ptr<Node> merge_pairs(std::unique_ptr<Node> node) {
         if (!node || !node->sibling) return node;
-        std::vector<std::unique_ptr<Node>> trees;
+        // The paired roots have no siblings. Chain them in reverse order
+        // for the right-to-left pass instead of allocating a temporary array.
+        std::unique_ptr<Node> pairs;
         while (node) {
             auto first = std::move(node);
             node = std::move(first->sibling);
-            first->sibling.reset();
             if (node) {
                 auto second = std::move(node);
                 node = std::move(second->sibling);
-                second->sibling.reset();
-                trees.push_back(meld_nodes(std::move(first), std::move(second)));
-            } else {
-                trees.push_back(std::move(first));
+                first = meld_nodes(std::move(first), std::move(second));
             }
+            first->sibling = std::move(pairs);
+            pairs = std::move(first);
         }
-        auto result = std::move(trees.back());
-        trees.pop_back();
-        while (!trees.empty()) {
-            result = meld_nodes(std::move(trees.back()), std::move(result));
-            trees.pop_back();
+        auto result = std::move(pairs);
+        pairs = std::move(result->sibling);
+        while (pairs) {
+            auto first = std::move(pairs);
+            pairs = std::move(first->sibling);
+            result = meld_nodes(std::move(first), std::move(result));
         }
         return result;
     }

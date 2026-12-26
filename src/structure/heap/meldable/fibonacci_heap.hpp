@@ -1,13 +1,15 @@
 #ifndef CPPLIB_SRC_STRUCTURE_HEAP_MELDABLE_FIBONACCI_HEAP_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_HEAP_MELDABLE_FIBONACCI_HEAP_HPP_INCLUDED
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <list>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 template<class T, class Compare = std::less<T>>
 class FibonacciHeap {
@@ -79,24 +81,18 @@ private:
         ++parent->degree;
     }
 
-    std::vector<Node*> list_nodes(Node* start) const {
-        std::vector<Node*> result;
-        if (!start) return result;
-        Node* current = start;
-        do {
-            result.push_back(current);
-            current = current->right;
-        } while (current != start);
-        return result;
-    }
-
     void consolidate() {
         const std::size_t limit =
             2 * static_cast<std::size_t>(std::bit_width(size_)) + 2;
-        std::vector<Node*> by_degree(limit, nullptr);
-        auto roots = list_nodes(minimum_);
-        for (Node* node : roots) {
-            if (!node->active || node->parent) continue;
+        std::array<Node*, 2 * std::numeric_limits<std::size_t>::digits + 2> by_degree;
+        std::fill_n(by_degree.begin(), limit, nullptr);
+        // Only roots already visited can become children. Save the successor
+        // before linking and stop at the original last root.
+        Node* const last = minimum_->left;
+        Node* next = minimum_;
+        while (next) {
+            Node* node = next;
+            next = node == last ? nullptr : node->right;
             std::size_t degree = node->degree;
             while (by_degree[degree]) {
                 Node* other = by_degree[degree];
@@ -108,7 +104,8 @@ private:
             by_degree[degree] = node;
         }
         minimum_ = nullptr;
-        for (Node* node : by_degree) {
+        for (std::size_t i = 0; i < limit; ++i) {
+            Node* node = by_degree[i];
             if (!node) continue;
             remove_from_list(node);
             insert_root(node);
@@ -180,10 +177,12 @@ public:
     void pop() {
         if (!minimum_) throw std::out_of_range("FibonacciHeap::pop");
         Node* removed = minimum_;
-        auto children = list_nodes(removed->child);
-        for (Node* child : children) {
+        Node* child = removed->child;
+        for (std::size_t i = 0; i < removed->degree; ++i) {
+            Node* next = child->right;
             remove_from_list(child);
             insert_root(child);
+            child = next;
         }
         removed->child = nullptr;
         if (removed->right == removed) {
