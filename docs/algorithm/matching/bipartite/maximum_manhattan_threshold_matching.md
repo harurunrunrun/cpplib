@@ -29,4 +29,4 @@ $L$ を `left_points.size()`、$R$ を `right_points.size()`、距離条件を�
 
 - `maximum_distance` は非負でなければならず、違反時は `invalid_argument` を送出する。
 - 各点集合の要素数は `int` に収まる必要があり、違反時は `length_error` を送出する。
-- 座標差と距離の計算には符号付き 128 ビット整数を用いるため、`long long` の端の値を含む座標でも差がオーバーフローしない。
+- 各軸の絶対差は `unsigned long long` の減算で求め、和は符号なし 128 ビット整数で計算する。`long long` の両端の値を含む座標でも正しく判定できる。
