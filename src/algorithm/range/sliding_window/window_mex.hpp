@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_ALGORITHM_RANGE_SLIDING_WINDOW_WINDOW_MEX_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_RANGE_SLIDING_WINDOW_WINDOW_MEX_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -43,25 +44,33 @@ inline std::size_t minimum_fixed_window_mex(
     if(window == 0 || window > values.size()){
         throw std::out_of_range("minimum_fixed_window_mex: invalid window length");
     }
-    const std::size_t universe = values.size() + 1;
-    std::vector<std::size_t> last_plus_one(universe, 0);
-    std::vector<bool> absent_from_a_window(universe, false);
-    for(std::size_t index = 0; index < values.size(); index++){
-        const std::int64_t value = values[index];
-        if(value < 0 || static_cast<std::uint64_t>(value) >= universe) continue;
-        const std::size_t converted = static_cast<std::size_t>(value);
-        if(index + 1 - last_plus_one[converted] > window){
-            absent_from_a_window[converted] = true;
-        }
-        last_plus_one[converted] = index + 1;
+    // A window of length K has MEX at most K. Only smaller values can improve best.
+    // Map all out-of-range values to a spare slot that cannot improve the bound.
+    const auto slot = [](std::int64_t value, std::size_t limit){
+        return std::min<std::uint64_t>(static_cast<std::uint64_t>(value), limit);
+    };
+    std::vector<std::size_t> last_plus_one(window + 1, 0);
+    for(std::size_t index = 0; index < window; ++index){
+        last_plus_one[slot(values[index], window)] = index + 1;
     }
-    for(std::size_t value = 0; value < universe; value++){
-        if(values.size() + 1 - last_plus_one[value] > window){
-            absent_from_a_window[value] = true;
+    std::size_t best = 0;
+    while(best < window && last_plus_one[best] != 0) ++best;
+    if(best == 0 || window == values.size()) return best;
+
+    // Values at least as large as the first MEX no longer matter.
+    const std::size_t limit = best;
+    for(std::size_t index = window; index < values.size(); ++index){
+        const std::size_t candidate = slot(values[index], limit);
+        if(index - last_plus_one[candidate] >= window){
+            best = std::min(best, candidate);
+            if(best == 0) return 0;
         }
-        if(absent_from_a_window[value]) return value;
+        last_plus_one[candidate] = index + 1;
     }
-    return universe;
+    for(std::size_t value = 0; value < best; ++value){
+        if(values.size() - last_plus_one[value] >= window) return value;
+    }
+    return best;
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_RANGE_SLIDING_WINDOW_WINDOW_MEX_HPP_INCLUDED

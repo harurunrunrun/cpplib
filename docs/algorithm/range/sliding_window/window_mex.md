@@ -21,7 +21,10 @@ vector<size_t> sliding_window_mexes(const vector<int64_t>& values, size_t window
 size_t minimum_fixed_window_mex(const vector<int64_t>& values, size_t window)
 ```
 
-各値の出現位置の間隔を調べ、全窓の MEX の最小値だけを線形時間で返す。
+最初の窓の MEX を上限として、それより小さい各値の出現位置の間隔を調べる。
+同じ値が現れない区間の長さが `window` 以上なら、その値を含まない窓が存在する。
+末尾までの区間も含めてこの条件を満たす最小の値を返す。候補がなければ最初の窓の MEX を返す。
+最初の窓の MEX は高々 `window` なので、記録する出現位置は `window + 1` 個で足りる。
 
 ## 時間計算量
 
@@ -30,7 +33,7 @@ $N$ を `values.size()`、$K$ を `window` とする。
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
 | `sliding_window_mexes` | $O(N\log K)$ | $O(K)$（戻り値を除く） |
-| `minimum_fixed_window_mex` | $O(N)$ | $O(N)$ |
+| `minimum_fixed_window_mex` | $O(N)$ | $O(K)$ |
 
 ## 注意点
 
