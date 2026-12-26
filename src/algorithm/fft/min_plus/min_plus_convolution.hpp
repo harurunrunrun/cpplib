@@ -8,6 +8,7 @@
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace min_plus_convolution_internal{
@@ -142,6 +143,14 @@ class MonotoneMinima{
     void solve(index_type row_left, index_type row_right,
                index_type candidate_left, index_type candidate_right){
         if(row_right <= row_left) return;
+        // Monotonicity fixes the minimizing column for every row in this range.
+        if(candidate_left == candidate_right){
+            for(index_type row = row_left; row < row_right; ++row){
+                result[static_cast<std::size_t>(row)] =
+                    evaluate(row, candidate_left).checked_value();
+            }
+            return;
+        }
         const index_type row = row_left + (row_right - row_left) / 2;
         const index_type valid_left = std::max<index_type>(0, row - (convex_size - 1));
         const index_type valid_right = std::min(arbitrary_size - 1, row);
@@ -168,12 +177,12 @@ public:
         convex_values(convex_sequence),
         arbitrary_values(arbitrary_sequence),
         convex_size(static_cast<index_type>(convex_sequence.size())),
-        arbitrary_size(static_cast<index_type>(arbitrary_sequence.size())),
-        result(convex_sequence.size() + arbitrary_sequence.size() - 1){}
+        arbitrary_size(static_cast<index_type>(arbitrary_sequence.size())){}
 
     std::vector<T> run(){
+        result.resize(convex_values.size() + arbitrary_values.size() - 1);
         solve(0, static_cast<index_type>(result.size()), 0, arbitrary_size - 1);
-        return result;
+        return std::move(result);
     }
 };
 
@@ -186,6 +195,14 @@ std::vector<T> convolution(const std::vector<T>& convex_values,
     if(index_limit < convex_values.size() || index_limit < arbitrary_values.size() ||
        index_limit - (convex_values.size() - 1) < arbitrary_values.size()){
         throw std::length_error("min-plus convolution input is too large");
+    }
+    if(convex_values.size() == 1){
+        std::vector<T> result;
+        result.reserve(arbitrary_values.size());
+        for(T value: arbitrary_values){
+            result.push_back(ExactSum<T>(convex_values.front(), value).checked_value());
+        }
+        return result;
     }
     return MonotoneMinima<T>(convex_values, arbitrary_values).run();
 }
