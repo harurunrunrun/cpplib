@@ -154,9 +154,9 @@ public:
         U value = prefix;
         for(int bit = bit_count - 1; bit >= 0; --bit){
             const auto& dictionary = *state->matrix[bit];
-            const bool one = dictionary[k];
-            if(one) value |= U{1} << bit;
-            k = (one ? state->middle[bit] : 0) + dictionary.rank(one, k);
+            const auto [one, ones] = dictionary.bit_and_ones_before(k);
+            value |= static_cast<U>(one) << bit;
+            k = one ? state->middle[bit] + ones : k - ones;
         }
         return decode(value);
     }

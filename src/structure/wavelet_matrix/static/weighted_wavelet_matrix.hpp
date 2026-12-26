@@ -205,9 +205,9 @@ public:
         U value = prefix;
         for(int bit = bit_count - 1; bit >= 0; --bit){
             const auto& level = *state->levels[bit];
-            const bool one = level.dictionary[k];
-            if(one) value |= U{1} << bit;
-            k = (one ? level.middle : 0) + level.dictionary.rank(one, k);
+            const auto [one, ones] = level.dictionary.bit_and_ones_before(k);
+            value |= static_cast<U>(one) << bit;
+            k = one ? level.middle + ones : k - ones;
         }
         return decode(value);
     }
