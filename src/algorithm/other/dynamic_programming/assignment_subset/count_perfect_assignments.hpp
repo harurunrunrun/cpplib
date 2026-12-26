@@ -10,16 +10,16 @@
 inline long long count_perfect_assignments(
     const std::vector<std::vector<int>>& preferences
 ){
-    const int n = static_cast<int>(preferences.size());
-    if(n >= 31)[[unlikely]]{
+    if(preferences.size() >= 31)[[unlikely]]{
         throw std::runtime_error(
             "library assertion fault: too many students (count_perfect_assignments)."
         );
     }
+    const int n = static_cast<int>(preferences.size());
     std::array<unsigned int, 30> allowed;
     for(int student = 0; student < n; ++student){
         const auto& row = preferences[student];
-        if(static_cast<int>(row.size()) != n)[[unlikely]]{
+        if(row.size() != preferences.size())[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: non-square preferences "
                 "(count_perfect_assignments)."

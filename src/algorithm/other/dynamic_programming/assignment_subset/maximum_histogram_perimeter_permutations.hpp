@@ -14,14 +14,14 @@ struct HistogramPerimeterPermutations {
 inline HistogramPerimeterPermutations maximum_histogram_perimeter_permutations(
     const std::vector<int>& heights
 ){
-    const int n = static_cast<int>(heights.size());
-    if(n == 0) return {0, 1};
-    if(n >= 31)[[unlikely]]{
+    if(heights.empty()) return {0, 1};
+    if(heights.size() >= 31)[[unlikely]]{
         throw std::runtime_error(
             "library assertion fault: too many bars "
             "(maximum_histogram_perimeter_permutations)."
         );
     }
+    const int n = static_cast<int>(heights.size());
     // Check duplicates only before the first invalid height, as in input order.
     std::array<int, 30> sorted;
     auto end = sorted.begin();
