@@ -4,15 +4,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <stdexcept>
-#include <string>
 
 namespace math{
 
 namespace prime_alternating_digit_sum_internal{
 
-inline bool is_prime(int value){
+inline constexpr bool is_prime(int value){
     if(value < 2) return false;
     for(int divisor = 2; divisor * divisor <= value; ++divisor){
         if(value % divisor == 0) return false;
@@ -20,44 +18,52 @@ inline bool is_prime(int value){
     return true;
 }
 
+// A uint64_t has at most 20 digits. At most ten digits have either sign.
+// A free suffix has at most 19 digits, so its count fits in uint64_t.
+inline constexpr int offset = 90;
+inline constexpr auto suffix_counts = []{
+    std::array<std::array<std::uint64_t, 2 * offset + 1>, 20> ways{};
+    for(int diff = -offset; diff <= offset; ++diff){
+        ways[0][offset + diff] = is_prime(diff);
+    }
+    for(int length = 1; length < 20; ++length){
+        // Only fill differences reachable before this suffix.
+        const int low = -offset + 9 * ((length + 1) / 2);
+        const int high = offset - 9 * (length / 2);
+        // The ten possible next differences form a sliding window.
+        const auto& previous = ways[length - 1];
+        int first = offset + low - (length % 2 == 0 ? 0 : 9);
+        std::uint64_t sum = 0;
+        for(int i = 0; i < 10; ++i) sum += previous[first + i];
+        ways[length][offset + low] = sum;
+        for(int diff = low + 1; diff <= high; ++diff){
+            sum -= previous[first];
+            sum += previous[first + 10];
+            ++first;
+            ways[length][offset + diff] = sum;
+        }
+    }
+    return ways;
+}();
+
 inline std::uint64_t count_up_to(std::uint64_t limit){
-    const std::string digits = std::to_string(limit);
-    constexpr int DIFFERENCE_OFFSET = 90;
-    std::array<std::array<std::uint64_t, 181>, 20> memo{};
-    std::array<std::array<bool, 181>, 20> seen{};
-
-    std::function<std::uint64_t(std::size_t, int, bool)> search =
-        [&](std::size_t position, int difference, bool tight)
-            -> std::uint64_t{
-            if(position == digits.size()){
-                return is_prime(difference) ? 1 : 0;
-            }
-            const std::size_t difference_index =
-                static_cast<std::size_t>(difference + DIFFERENCE_OFFSET);
-            if(!tight && seen[position][difference_index]){
-                return memo[position][difference_index];
-            }
-
-            const int maximum_digit =
-                tight ? digits[position] - '0' : 9;
-            const bool even_position_from_right =
-                (digits.size() - position) % 2 == 0;
-            std::uint64_t result = 0;
-            for(int digit = 0; digit <= maximum_digit; ++digit){
-                result += search(
-                    position + 1,
-                    difference +
-                        (even_position_from_right ? digit : -digit),
-                    tight && digit == maximum_digit
-                );
-            }
-            if(!tight){
-                seen[position][difference_index] = true;
-                memo[position][difference_index] = result;
-            }
-            return result;
-        };
-    return search(0, 0, true);
+    std::array<int, 20> digits;
+    int length = 0;
+    while(limit != 0){
+        digits[length++] = static_cast<int>(limit % 10);
+        limit /= 10;
+    }
+    std::uint64_t result = 0;
+    int index = offset;
+    while(length > 0){
+        const int sign = length % 2 == 0 ? 1 : -1;
+        const int current = digits[--length];
+        for(int digit = 0; digit < current; ++digit){
+            result += suffix_counts[length][index + sign * digit];
+        }
+        index += sign * current;
+    }
+    return result + suffix_counts[0][index];
 }
 
 } // namespace prime_alternating_digit_sum_internal

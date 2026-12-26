@@ -26,7 +26,9 @@ std::uint64_t count_prime_alternating_digit_sum_numbers(
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
-| `count_prime_alternating_digit_sum_numbers` | $O(10D^2)$ | $O(D^2)$ |
+| `count_prime_alternating_digit_sum_numbers` | $O(10D)$ | $O(D)$ |
+
+上の表は 1 回の問い合わせに必要な時間と作業領域を示す。これとは別に、残りの桁数と確定した上位桁の交互桁和を添字とする $20 \times 181$ 個の `std::uint64_t` の表をコンパイル時に作り、全問い合わせで共有する。上位桁から順に、初めて上限より小さい数字を選ぶ位置を決め、残りの桁の選び方を表から取得する。自由に選べる桁は最大 19 桁なので、各項は $10^{19}$ 以下である。
 
 ## 注意点
 
