@@ -146,7 +146,6 @@ private:
         if(b != -1) state->parent[b] = p;
         state->parent[p] = v;
         pull(p);
-        pull(v);
     }
     void rotate_to_auxiliary_root(int v){
         while(!is_splay_root(v)){
@@ -158,6 +157,8 @@ private:
             }
             rotate(v);
         }
+        // Only demoted nodes need their aggregates during the rotations.
+        pull(v);
     }
     void splay(int v){
         if(is_splay_root(v)){
@@ -306,7 +307,11 @@ public:
         check_vertex(u, "library assertion fault: range violation (connected).");
         check_vertex(v, "library assertion fault: range violation (connected).");
         if(u == v) return true;
-        return find_root_unchecked(u) == find_root_unchecked(v);
+        // access(u) leaves u parentless. Only an access in the same
+        // represented tree can move u below the new auxiliary root v.
+        access(u);
+        access(v);
+        return state->parent[u] != -1;
     }
 
     bool link(int u, int v){

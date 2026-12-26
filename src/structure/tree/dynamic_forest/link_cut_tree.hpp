@@ -201,7 +201,6 @@ private:
         toggle(state->right[v]);
         state->reversed[v] = false;
     }
-    template<bool PullRoot = true>
     void rotate(int v){
         int p = state->parent[v];
         int g = state->parent[p];
@@ -222,7 +221,6 @@ private:
         if(b != -1) state->parent[b] = p;
         state->parent[p] = v;
         pull(p);
-        if constexpr(PullRoot) pull(v);
     }
     void rotate_to_auxiliary_root(int v){
         while(!is_splay_root(v)){
@@ -230,11 +228,12 @@ private:
             int g = state->parent[p];
             if(!is_splay_root(p)){
                 bool zigzig = (state->left[p] == v) == (state->left[g] == p);
-                // The second rotation recomputes the first rotation's new root.
-                rotate<false>(zigzig ? p : v);
+                rotate(zigzig ? p : v);
             }
             rotate(v);
         }
+        // Only demoted nodes need their aggregates during the rotations.
+        pull(v);
     }
     void splay(int v){
         if(is_splay_root(v)){
@@ -405,7 +404,11 @@ public:
         check_vertex(u, "library assertion fault: range violation (connected).");
         check_vertex(v, "library assertion fault: range violation (connected).");
         if(u == v) return true;
-        return find_root_unchecked(u) == find_root_unchecked(v);
+        // access(u) leaves u parentless. Only an access in the same
+        // represented tree can move u below the new auxiliary root v.
+        access(u);
+        access(v);
+        return state->parent[u] != -1;
     }
 
     bool link(int u, int v){
