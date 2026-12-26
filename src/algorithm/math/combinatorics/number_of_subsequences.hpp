@@ -17,11 +17,12 @@ std::uint32_t number_of_distinct_subsequences(
             "number_of_distinct_subsequences requires modulus > 0"
         );
     }
+    if(modulus == 1) return 0;
     std::unordered_map<T, std::uint32_t, Hash, Equal> previous(
         0, hash, equal
     );
     previous.reserve(values.size());
-    std::uint32_t including_empty = 1 % modulus;
+    std::uint32_t including_empty = 1;
     for(const T& value: values){
         const auto iterator = previous.find(value);
         std::uint32_t duplicated = 0;
@@ -33,13 +34,11 @@ std::uint32_t number_of_distinct_subsequences(
         }
         const std::uint64_t doubled =
             static_cast<std::uint64_t>(including_empty) * 2;
-        including_empty = static_cast<std::uint32_t>(
-            (doubled + modulus - duplicated) % modulus
-        );
+        const std::uint64_t reduced = doubled >= modulus ? doubled - modulus : doubled;
+        const std::uint64_t adjusted = reduced < duplicated ? reduced + modulus : reduced;
+        including_empty = static_cast<std::uint32_t>(adjusted - duplicated);
     }
-    return static_cast<std::uint32_t>(
-        (static_cast<std::uint64_t>(including_empty) + modulus - 1) % modulus
-    );
+    return including_empty == 0 ? modulus - 1 : including_empty - 1;
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_MATH_COMBINATORICS_NUMBER_OF_SUBSEQUENCES_HPP_INCLUDED

@@ -68,6 +68,10 @@ def main() -> None:
         ))
     write_case(args.out_dir, 40, random_cases)
     write_case(args.out_dir, 41, [
+        (list(range(32)), 2**32 - 1),
+        (list(range(32)) + [31, 0, 31], 2**32 - 1),
+        (list(range(31)) + [0, 30, 1, 30], 2**31 + 1),
+        ([0, 1, 0, 2, 1] * 100, 2**32 - 2),
         ([7] * 500000, 998244353),
         (list(range(500000)), 998244353),
     ])
