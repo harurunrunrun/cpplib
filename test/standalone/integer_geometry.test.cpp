@@ -108,6 +108,16 @@ void fixed_tests(){
     assert(Rational(21, 10) * Rational(-15, 14) == Rational(-9, 4));
     assert(Rational(21, 10) / Rational(-15, 14) == Rational(-49, 25));
     assert(Rational(-3, 5) < Rational(-1, 2));
+    assert(Rational(-3, 5) < Rational(-2, 5));
+    assert(Rational(1, 6) + Rational(5, 6) == Rational(1));
+    assert(Rational(5, 6) - Rational(1, 6) == Rational(2, 3));
+    Rational value(-3, 8);
+    value *= value;
+    assert(value == Rational(9, 64));
+    value += value;
+    assert(value == Rational(9, 32));
+    value -= value;
+    assert(value == Rational(0));
     assert(abs(Rational(-12, 35)) == Rational(12, 35));
     assert(throws<std::invalid_argument>([]{ (void)Rational(1, 0); }));
     assert(throws<std::domain_error>([]{
