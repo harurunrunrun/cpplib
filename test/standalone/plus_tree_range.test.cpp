@@ -354,6 +354,9 @@ int main(){
     SparseTable2D<int, std::function<int(int, int)>> sparse(
         {{5, 2, 7}, {3, 4, 1}}, [](int a, int b){ return std::min(a, b); });
     assert(sparse.prod(0, 1, 2, 3) == 1);
+    assert(sparse.prod(0, 0, 1, 3) == 2);
+    assert(sparse.prod(0, 0, 2, 1) == 3);
+    assert(sparse.prod(1, 1, 2, 2) == 4);
     PlusMinusOneRMQ pm({0, 1, 0, -1, 0});
     assert(pm.argmin(0, 5) == 3);
     std::vector<int> periodic(80);

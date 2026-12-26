@@ -24,6 +24,7 @@ class SparseTable2D;
 - 構築: $O(HW\log H\log W)$
 - `prod`, `height`, `width`: $O(1)$
 
+高さと幅の各レベルの組ごとに、行を連続した 1 本の配列に格納する。
 空間計算量は $O(HW\log H\log W)$。
 
 ## 注意点
