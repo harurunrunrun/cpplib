@@ -385,6 +385,13 @@ def hist2(out: Path) -> None:
     cases += [source.sample(range(1,60),source.randint(2,10)) for _ in range(18)]; cases.append(list(range(1,16)))
     data=[]; answers=[]
     for values in cases: data += [str(len(values))," ".join(map(str,values))]; answers.append("%d %d"%solve(values))
+    # Beyond the subset DP's memory limit, check both parities and a 64-bit perimeter.
+    for values, perimeter, count in [
+        (list(range(24, 0, -1)), 360, 458_885_065_605_120_000),
+        (list(range(2_000_000_001, 2_000_000_026)), 4_000_000_388, 2_982_752_926_433_280_000),
+    ]:
+        data.extend([str(len(values)), " ".join(map(str, values))])
+        answers.append(f"{perimeter} {count}")
     data.append("0"); write(out,"all","\n".join(data)+"\n","\n".join(answers)+"\n")
 
 
