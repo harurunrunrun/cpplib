@@ -52,8 +52,13 @@ int main(){
     tree.build({{-1, 0, 0}, {1, 0, 0}, {0, 2, 0}, {-1, 0, 0}});
     const auto tied = tree.nearest({0, 0, 0});
     if(!tied || tied->first != 0 || tied->second != 1) return 1;
-    if(tree.k_nearest({0, 0, 0}, 99).size() != 4
+    const std::vector<std::pair<std::size_t, long double>> ordered{
+        {0, 1}, {1, 1}, {3, 1}, {2, 2},
+    };
+    if(!same(tree.k_nearest({0, 0, 0}, 99), ordered)
        || tree.radius_query({0, 0, 0}, 1).size() != 3) return 1;
+    const auto two = tree.k_nearest({0, 0, 0}, 2);
+    if(two.size() != 2 || two[0] != ordered[0] || two[1] != ordered[1]) return 1;
     bool bad_radius = false;
     try{ static_cast<void>(tree.radius_query({0, 0, 0}, -1)); }
     catch(const std::invalid_argument&){ bad_radius = true; }
