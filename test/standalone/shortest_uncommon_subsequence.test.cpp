@@ -15,6 +15,13 @@ int main(){
         std::vector<int>{1, 2}, std::vector<int>{1, 2}
     ) == -1);
 
+    assert(shortest_uncommon_subsequence_length(
+        std::vector<int>{1, 2, 1}, std::vector<long>{0, 1, 3, 2, 4, 1}
+    ) == -1);
+    assert(shortest_uncommon_subsequence_length(
+        std::vector<int>{1, 2, 1}, std::vector<long>{1, 1, 2}
+    ) == 2);
+
     int query_count;
     if(!(std::cin >> query_count)) return 0;
     while(query_count--){
