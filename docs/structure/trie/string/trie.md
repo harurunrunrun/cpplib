@@ -59,7 +59,7 @@ int terminal_count(int state)
 void clear()
 ```
 
-登録済みの文字列とノードをすべて破棄し、空の Trie に戻す。
+根ノードと要素数・ノード数を初期化し、空の Trie に戻す。確保済みの領域は保持し、根以外のノードは再利用時に初期化する。
 
 ## `is_prefix_free`
 
@@ -81,7 +81,7 @@ $L$ を入力文字列の長さとする。
 - `node`, `count`, `contains`, `prefix_count`: 最悪 $O(L)$
 - `insert`: $O(L + K \cdot \texttt{ALPHABET})$。$K \le L$ は新しく作るノードの個数（各ノードの子配列を初期化する）
 - `erase`: $O(L)$。ノードは回収しない
-- `clear`: $O(V\cdot\texttt{ALPHABET})$。$V$ は呼び出し直前の `node_count()`
+- `clear`: $O(\texttt{ALPHABET})$
 
 ## 空間計算量
 
