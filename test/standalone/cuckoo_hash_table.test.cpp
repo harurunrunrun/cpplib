@@ -8,7 +8,23 @@ struct ConstantHash {
     std::size_t operator()(int) const noexcept { return 0; }
 };
 
+struct CountingHash {
+    static inline int calls = 0;
+    std::size_t operator()(int x) const noexcept {
+        ++calls;
+        return static_cast<std::size_t>(x);
+    }
+};
+
 int main() {
+    CuckooHashTable<int, int, CountingHash> counted;
+    assert(!counted.find(1));
+    assert(CountingHash::calls == 1);
+    assert(counted.insert_or_assign(1, 2));
+    assert(CountingHash::calls == 2);
+    assert(!counted.erase(3));
+    assert(CountingHash::calls == 3);
+
     CuckooHashTable<int, int> table;
     for (int x = 0; x < 1000; ++x) assert(table.insert_or_assign(x, x * x));
     for (int x = 0; x < 1000; x += 3) assert(table.erase(x));
