@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -20,13 +21,12 @@ constexpr WideBitCount count_bit_ones_inclusive(
             "library assertion fault: bit out of range (count_bit_ones_inclusive)."
         );
     }
-    const WideBitCount length = static_cast<WideBitCount>(maximum) + 1;
-    const WideBitCount half_cycle = WideBitCount{1} << bit;
-    const WideBitCount cycle = half_cycle << 1;
-    const WideBitCount complete = length / cycle;
-    const WideBitCount remainder = length % cycle;
-    return complete * half_cycle
-        + (remainder > half_cycle ? remainder - half_cycle : 0);
+    const std::uint64_t mask = std::uint64_t{1} << bit;
+    // Each complete cycle contributes half its length. Strip the
+    // incomplete cycle after halving to avoid a shift by 64 at bit 63.
+    const std::uint64_t complete = (maximum >> 1) & ~(mask - 1);
+    const std::uint64_t tail = (maximum & mask) ? (maximum & (mask - 1)) + 1 : 0;
+    return complete + tail;
 }
 
 constexpr WideBitCount count_bit_ones_half_open(
@@ -64,18 +64,20 @@ constexpr std::array<WideBitCount, 64> bit_one_counts_half_open(
 
 constexpr WideBitCount total_set_bits_inclusive(std::uint64_t maximum){
     WideBitCount result = 0;
-    for(const WideBitCount count: bit_one_counts_inclusive(maximum)){
-        result += count;
+    while(maximum != 0){
+        const unsigned bit = std::bit_width(maximum) - 1;
+        const std::uint64_t high = std::uint64_t{1} << bit;
+        // Below high, each lower bit is set in half of the numbers.
+        result += static_cast<WideBitCount>(bit) * (high >> 1);
+        maximum -= high;
+        // From high onward the leading bit is set, leaving [0, maximum].
+        result += maximum + 1;
     }
     return result;
 }
 
 constexpr WideBitCount total_set_bits_half_open(std::uint64_t right){
-    WideBitCount result = 0;
-    for(const WideBitCount count: bit_one_counts_half_open(right)){
-        result += count;
-    }
-    return result;
+    return right == 0 ? 0 : total_set_bits_inclusive(right - 1);
 }
 
 } // namespace math
