@@ -111,6 +111,19 @@ int main(){
        overflowing_distance->second != 1 ||
        !std::isinf(overflowing_distance->distance)) return 1;
 
+    const long double maximum = std::numeric_limits<long double>::max();
+    const auto opposite = closest_pair_3d({
+        {-maximum, 0, 0}, {maximum, 0, 0}, {0, 0, 0},
+    });
+    if(!opposite || opposite->first != 0 || opposite->second != 2 ||
+       opposite->distance != maximum) return 1;
+    const long double tiny = std::numeric_limits<long double>::min();
+    const auto small = closest_pair_3d({
+        {0, 0, 0}, {3 * tiny, 0, 0}, {2 * tiny, 0, 0},
+    });
+    if(!small || small->first != 1 || small->second != 2 ||
+       small->distance != tiny) return 1;
+
     std::mt19937_64 random(seed);
     std::uniform_int_distribution<int> coordinate(-1000, 1000);
     for(std::size_t iteration = 0; iteration < rounds; ++iteration){
