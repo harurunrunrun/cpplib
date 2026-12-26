@@ -12,6 +12,7 @@ long long count_perfect_assignments(const std::vector<std::vector<int>>& prefere
 ```
 
 行を人、列を対象とし、値が $1$ の組だけを使う。使用済みの対象の集合を状態とするビット DP で数える。
+各行をビットマスクに変換し、割当て数が正の状態について、次の人が選べる未使用の対象だけを下位ビットから順に列挙する。
 
 ## API別の時間計算量・空間計算量
 
