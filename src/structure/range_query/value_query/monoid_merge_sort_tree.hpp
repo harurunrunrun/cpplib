@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include "../../array/static_or_vector.hpp"
 #include <cstddef>
 #include <functional>
@@ -35,8 +36,6 @@ private:
     }();
 
     int _n = 0;
-    int height = 0;
-    std::size_t capacity = 1;
     Compare compare;
     cpplib_detail::StaticOrVector<std::vector<Key>, (MAX_SIZE < 0 ? -1 : LEVEL_COUNT)> sorted_keys;
     cpplib_detail::StaticOrVector<std::vector<S>, (MAX_SIZE < 0 ? -1 : LEVEL_COUNT)> prefix;
@@ -60,12 +59,9 @@ private:
         }
 
         _n = cpplib_detail::checked_int_size(keys.size());
-        while(capacity < keys.size()){
-            capacity <<= 1U;
-            height++;
-        }
-        sorted_keys.resize(static_cast<std::size_t>(MAX_SIZE < 0 ? height + 1 : LEVEL_COUNT));
-        prefix.resize(static_cast<std::size_t>(MAX_SIZE < 0 ? height + 1 : LEVEL_COUNT));
+        const std::size_t levels = MAX_SIZE < 0 ? std::bit_width(keys.size()) : LEVEL_COUNT;
+        sorted_keys.resize(levels);
+        prefix.resize(levels);
         if(keys.empty()) return;
 
         sorted_keys[0] = keys;
@@ -125,10 +121,6 @@ private:
         }
     }
 
-    S node_fold(int level, std::size_t left, std::size_t length) const{
-        return prefix[level][left + length - 1U];
-    }
-
     S node_fold_bound(
         int level,
         std::size_t left,
@@ -147,61 +139,24 @@ private:
         return prefix[level][left + count - 1U];
     }
 
-    S fold_impl(
-        std::size_t node_left,
-        std::size_t node_right,
-        int level,
-        int query_left,
-        int query_right
-    ) const{
-        if(node_right <= static_cast<std::size_t>(query_left)
-            || static_cast<std::size_t>(query_right) <= node_left){
-            return Monoid.e();
+    template<class NodeFold>
+    S fold_impl(unsigned left, unsigned right, NodeFold node_fold) const{
+        if(left == right) return Monoid.e();
+        S left_result = Monoid.e();
+        S right_result = Monoid.e();
+        while(left < right){
+            // Skip levels where both endpoints are aligned to the next block.
+            const int level = std::countr_zero(left | right);
+            const unsigned length = 1U << level;
+            if(left & length){
+                left_result = Monoid.op(left_result, node_fold(level, left, length));
+                left += length;
+            }
+            if(right & length){
+                right -= length;
+                right_result = Monoid.op(node_fold(level, right, length), right_result);
+            }
         }
-        if(static_cast<std::size_t>(query_left) <= node_left
-            && node_right <= static_cast<std::size_t>(query_right)
-            && node_right <= static_cast<std::size_t>(_n)){
-            return node_fold(level, node_left, node_right - node_left);
-        }
-        const std::size_t middle = (node_left + node_right) >> 1U;
-        const S left_result = fold_impl(
-            node_left, middle, level - 1, query_left, query_right
-        );
-        const S right_result = fold_impl(
-            middle, node_right, level - 1, query_left, query_right
-        );
-        return Monoid.op(left_result, right_result);
-    }
-
-    S fold_bound_impl(
-        std::size_t node_left,
-        std::size_t node_right,
-        int level,
-        int query_left,
-        int query_right,
-        const Key& upper,
-        bool inclusive
-    ) const{
-        if(node_right <= static_cast<std::size_t>(query_left)
-            || static_cast<std::size_t>(query_right) <= node_left){
-            return Monoid.e();
-        }
-        if(static_cast<std::size_t>(query_left) <= node_left
-            && node_right <= static_cast<std::size_t>(query_right)
-            && node_right <= static_cast<std::size_t>(_n)){
-            return node_fold_bound(
-                level, node_left, node_right - node_left, upper, inclusive
-            );
-        }
-        const std::size_t middle = (node_left + node_right) >> 1U;
-        const S left_result = fold_bound_impl(
-            node_left, middle, level - 1,
-            query_left, query_right, upper, inclusive
-        );
-        const S right_result = fold_bound_impl(
-            middle, node_right, level - 1,
-            query_left, query_right, upper, inclusive
-        );
         return Monoid.op(left_result, right_result);
     }
 
@@ -253,8 +208,9 @@ public:
             left, right,
             "library assertion fault: range violation (fold)."
         );
-        if(left == right) return Monoid.e();
-        return fold_impl(0, capacity, height, left, right);
+        return fold_impl(left, right, [&](int level, std::size_t start, std::size_t length) -> S{
+            return prefix[level][start + length - 1];
+        });
     }
 
     S fold_less(int left, int right, const Key& upper) const{
@@ -262,10 +218,9 @@ public:
             left, right,
             "library assertion fault: range violation (fold_less)."
         );
-        if(left == right) return Monoid.e();
-        return fold_bound_impl(
-            0, capacity, height, left, right, upper, false
-        );
+        return fold_impl(left, right, [&](int level, std::size_t start, std::size_t length){
+            return node_fold_bound(level, start, length, upper, false);
+        });
     }
 
     S fold_less_equal(int left, int right, const Key& upper) const{
@@ -273,10 +228,9 @@ public:
             left, right,
             "library assertion fault: range violation (fold_less_equal)."
         );
-        if(left == right) return Monoid.e();
-        return fold_bound_impl(
-            0, capacity, height, left, right, upper, true
-        );
+        return fold_impl(left, right, [&](int level, std::size_t start, std::size_t length){
+            return node_fold_bound(level, start, length, upper, true);
+        });
     }
 };
 

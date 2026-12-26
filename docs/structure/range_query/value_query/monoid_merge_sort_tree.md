@@ -69,7 +69,7 @@ struct MonoidMergeSortTree;
 ## 空間計算量（API 別の追加領域）
 
 - 2 種類のコンストラクタ: $O(N)$
-- `fold`, `fold_less`, `fold_less_equal`: $O(\log N)$
+- `fold`, `fold_less`, `fold_less_equal`: $O(1)$
 - `size`, `empty`, `key`, `weight`: $O(1)$
 
 構築済みのオブジェクトの保存領域は $O(N\log N)$ である。
