@@ -334,6 +334,13 @@ int main(){
     FenwickOrderedSets<int> ordered(3, {{0, 4}, {1, 2}, {2, 7}});
     ordered.add(0, 4); ordered.add(1, 2); ordered.add(2, 7);
     assert(ordered.count_less(0, 3, 5) == 2);
+    assert(ordered.count_less(2, 3, 5) == 0);
+    assert(ordered.count(2, 3, 7, 8) == 1);
+    assert(ordered.count_less(3, 3, 8) == 0);
+    FenwickOrderedSets<int> shared(7, {{0, 1}, {4, 2}, {5, 3}, {6, 3}});
+    shared.add(0, 1); shared.add(4, 2); shared.add(5, 3); shared.add(6, 3);
+    assert(shared.count_less(5, 7, 4) == 2);
+    assert(shared.count_less(5, 7, 3) == 0);
     for(const int negative_size: {-1, -2}){
         bool negative_thrown = false;
         try{
