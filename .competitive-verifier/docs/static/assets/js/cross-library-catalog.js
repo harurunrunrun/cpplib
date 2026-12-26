@@ -13,7 +13,6 @@ window.crossLibraryCatalog = [
   {"repo":"achapi/CppLibrary","rev":"ddfed880c3b93a9f6728ed04e845fc16690ee9bb","license":"不明","summary":"C++20。Mo法・関節点と橋・接尾辞配列。依存コードの展開に対応","note":"コピー手順の案内があり、READMEに一部の利用者への使用料の記載もある。適用条件は不明。","details":"README.md"},
   {"repo":"ADJA/algos","rev":"244d382be168208d669db0f90ea64cc6be06e3d2","license":"MIT","summary":"DP・Fenwick木・グラフ。計算量の説明と検証に使った問題付き","terms":"LICENSE"},
   {"repo":"admu-progvar/progvar-library","rev":"d2caf713c1673c1538fa117f302464b8b8d8a15a","license":"MIT","summary":"二次元Sparse Table・幾何・グラフ・Algorithm X","terms":"LICENSE"},
-  {"repo":"akinonasu/my_cpp_library","rev":"b9fff8f4999dbe94dad1f1d3892a9db82731e9d3","license":"競技利用禁止","summary":"C++23。区間クエリ・最小費用流・行列式","note":"無断での複製・改変・再配布・利用を禁止。第三者によるコンテストでの複製・使用・提出も明示的に禁止。","terms":"LICENSE","details":"README.md"},
   {"repo":"alpha0314alpha/kyopuro","rev":"faf1c2e46809bf56b8a95423b70bef55b1beb1bd","license":"独自の利用条件","summary":"永続Union-Find・接尾辞配列・トライ木・セグメント木","note":"READMEで自由な利用を認めている。標準ライセンス名の指定は確認できず。","terms":"README.md"},
   {"repo":"anqooqie/proconlib","rev":"b3c86a07ca2a0bedf84e2b6c55af613b55db76ce","license":"ファイル別・一部のみ","summary":"C++23以降。文字列検索・畳み込み・補助木など","docs":"https://anqooqie.github.io/proconlib/","note":"各ファイルの解説ページで個別の条件を確認できる。例えば aho_corasick.hpp はCC0。","terms":"LICENSE","details":"README.md"},
   {"repo":"asi1024/competitive-library","rev":"0b6dc9ecd4d2762a103b029cada7decd02614f09","license":"MIT","summary":"C++14以降。FFT・強連結成分分解・最小共通祖先","terms":"LICENSE"},

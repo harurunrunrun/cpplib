@@ -162,7 +162,7 @@ function start(catalog, index) {
     };
 
     const custom = ["独自の利用条件", "ファイル別・一部のみ"];
-    const first = ["CC0-1.0", "Unlicense", "MIT", "不明", ...custom, "競技利用禁止"];
+    const first = ["CC0-1.0", "Unlicense", "MIT", "不明", ...custom];
     const other = [...new Set(catalog.map(lib => lib.license))].filter(l => !first.includes(l)).sort();
     const options = new Map();
     const extra = create("details");
@@ -194,13 +194,11 @@ function start(catalog, index) {
         const badge = lib.terms ? link(resolve(lib.terms), lib.license, "badge")
             : create("span", lib.license, "badge");
         if (lib.terms) badge.title = "利用条件を開く";
-        const restricted = lib.license === "競技利用禁止";
         if (lib.license === "不明") badge.dataset.status = "unknown";
-        else if (restricted) badge.dataset.status = "restricted";
         else if (custom.includes(lib.license)) badge.dataset.status = "custom";
         row.append(heading, badge);
         card.append(row, create("p", lib.summary));
-        if (lib.note) card.append(create("p", lib.note, restricted ? "warning" : "note"));
+        if (lib.note) card.append(create("p", lib.note, "note"));
         const actions = create("div", "", "actions");
         const paths = create("ul", "", "files");
         let shown = 0;

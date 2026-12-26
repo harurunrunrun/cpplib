@@ -99,10 +99,8 @@ h2 svg:last-child { width: 15px; color: #607c90; }
 .badge { font-size: 12px; padding: 2px 8px; color: #155a56; background: #e5f4f0; border-radius: 5px; font-weight: 600; }
 .badge[data-status="unknown"] { color: #526375; background: #edf1f5; }
 .badge[data-status="custom"] { color: #774f15; background: #fff3dc; }
-.badge[data-status="restricted"] { color: #982d28; background: #ffebe9; }
 article p { margin: 5px 0; color: #394c5c; font-size: 14px; }
 article .note { font-size: 13px; color: var(--muted); }
-article .warning { color: #982d28; font-weight: 600; }
 .actions { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; margin-top: 7px; }
 .actions button:hover { text-decoration: underline; }
 .files { padding: 0; list-style: none; margin: 10px 0 0; }
