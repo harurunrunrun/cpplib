@@ -197,6 +197,12 @@ void test_interval_mex(std::mt19937_64& rng){
 }
 
 void test_range_mex(std::mt19937_64& rng){
+    const StaticRangeMex repeated({0, 1, 0, 2});
+    assert(repeated.range_mex(0, 0) == 0);
+    assert(repeated.range_mex(1, 2) == 0);
+    assert(repeated.range_mex(1, 4) == 3);
+    assert(repeated.range_mex(2, 4) == 1);
+    assert(repeated.range_mex(3, 4) == 0);
     const std::size_t size = 35;
     std::vector<std::int64_t> values(size);
     for(auto& value: values) value = static_cast<std::int64_t>(rng() % 50) - 6;
