@@ -13,6 +13,18 @@
 #include "../../src/structure/convex_hull_trick/li_chao/persistent_dynamic_li_chao_tree.hpp"
 
 int main(){
+    {
+        PersistentDynamicLiChaoTree<-2, 2, 3> tree;
+        const auto low = std::numeric_limits<long long>::min();
+        const auto high = std::numeric_limits<long long>::max();
+        const int first = tree.add_line(0, high, 0);
+        const int second = tree.add_line(first, low, 0);
+        const int third = tree.add_line(first, 0, 1);
+        assert(tree.query(first, 2) == high);
+        assert(tree.query(second, 2) == low);
+        assert(tree.query(third, 2) == 1);
+        assert(tree.query(second, -2) == low);
+    }
     int input_q;
     if(std::cin >> input_q){
         PersistentDynamicLiChaoTree<-1000, 1000> cht;

@@ -89,27 +89,6 @@ private:
         return res;
     }
 
-    int add_line_impl(int current, long long l, long long r, Line line){
-        if(current == -1){
-            return new_node(line);
-        }
-
-        long long m = midpoint(l, r);
-
-        bool left_better = less_at(line, nodes[current].line, l);
-        bool mid_better = less_at(line, nodes[current].line, m);
-
-        if(mid_better) std::swap(line, nodes[current].line);
-        if(l == r) return current;
-
-        if(left_better != mid_better){
-            nodes[current].left = add_line_impl(nodes[current].left, l, m, line);
-        }else{
-            nodes[current].right = add_line_impl(nodes[current].right, m + 1, r, line);
-        }
-        return current;
-    }
-
 public:
     int nodes_used() const{ return node_count; }
     bool empty() const{ return root == -1; }
@@ -119,12 +98,37 @@ public:
     }
 
     void add_line(Line line){
-        if(needs_new_node(line) && node_count == MAX_NODE)[[unlikely]]{
+        if(node_count == MAX_NODE && needs_new_node(line))[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: node capacity exceeded (add_line)."
             );
         }
-        root = add_line_impl(root, X_MIN, X_MAX, line);
+        if(root == -1){
+            root = new_node(line);
+            return;
+        }
+        int current = root;
+        long long l = X_MIN, r = X_MAX;
+        while(true){
+            const long long m = midpoint(l, r);
+            const bool left_better = less_at(line, nodes[current].line, l);
+            const bool mid_better = less_at(line, nodes[current].line, m);
+            if(mid_better) std::swap(line, nodes[current].line);
+            if(l == r) return;
+
+            const bool left = left_better != mid_better;
+            const int child = left ? nodes[current].left : nodes[current].right;
+            if(child == -1){
+                // new_node may reallocate nodes, so look up the parent afterwards.
+                const int added = new_node(line);
+                if(left) nodes[current].left = added;
+                else nodes[current].right = added;
+                return;
+            }
+            current = child;
+            if(left) r = m;
+            else l = m + 1;
+        }
     }
 
     long long query(long long x) const{
@@ -135,13 +139,13 @@ public:
         }
 
         if(root == -1) return INF;
-        long long res = std::numeric_limits<long long>::max();
+        __int128 res = std::numeric_limits<long long>::max();
         int current = root;
         long long l = X_MIN;
         long long r = X_MAX;
 
         while(current != -1){
-            res = std::min(res, nodes[current].line.eval(x));
+            res = std::min(res, nodes[current].line.eval128(x));
             if(l == r) break;
 
             long long m = midpoint(l, r);
@@ -154,7 +158,10 @@ public:
             }
         }
 
-        return res;
+        if(res < std::numeric_limits<long long>::min()){
+            return std::numeric_limits<long long>::min();
+        }
+        return static_cast<long long>(res);
     }
 };
 
