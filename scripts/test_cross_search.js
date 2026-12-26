@@ -13,6 +13,7 @@ for (const lib of catalog) {
     assert.match(lib.repo, /^[\w.-]+\/[\w.-]+$/);
     assert.match(lib.rev, /^[a-f0-9]{40}$/);
     assert.ok(lib.summary && lib.license);
+    assert.doesNotMatch(lib.license, /利用禁止/, lib.repo);
     if (lib.license !== "不明") assert.ok(lib.terms, lib.repo);
     if (lib.docs && lib.docs !== "index.html") assert.equal(new URL(lib.docs).protocol, "https:");
     const {paths, rev, root} = index[lib.repo];
