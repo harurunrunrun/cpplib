@@ -268,7 +268,9 @@ public:
         if(values.size() > static_cast<std::size_t>(MAX_SIZE))[[unlikely]]{
             throw std::runtime_error("library assertion fault: capacity exceeded (constructor).");
         }
-        root_node = build(values, 0, cpplib_detail::checked_int_size(values.size()));
+        const int n = cpplib_detail::checked_int_size(values.size());
+        if constexpr(MAX_SIZE < 0) state->ensure(n);
+        root_node = build(values, 0, n);
     }
 
     LazyReversibleSplayTree(const LazyReversibleSplayTree&) = delete;

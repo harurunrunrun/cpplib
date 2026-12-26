@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include "../../array/static_or_vector.hpp"
 #include <stdexcept>
 #include <type_traits>
@@ -346,7 +347,13 @@ public:
     PersistentLazyWeightedBalancedTree(){ roots.ensure(1); roots.fill(-1); }
     explicit PersistentLazyWeightedBalancedTree(const std::vector<S>& values): PersistentLazyWeightedBalancedTree(){
         if(values.size() > static_cast<std::size_t>(MAX_NODE))[[unlikely]] throw_capacity();
-        roots[0] = build(values, 0, cpplib_detail::checked_int_size(values.size()));
+        const int n = cpplib_detail::checked_int_size(values.size());
+        if constexpr(MAX_NODE < 0){
+            // Keep room for path copies on subsequent updates.
+            if(n > 0) nodes.reserve(std::bit_ceil(values.size()));
+            nodes.resize(values.size());
+        }
+        roots[0] = build(values, 0, n);
     }
     int versions() const{ return version_count; }
     int size(int version = 0) const{ check_version(version); return size_or_zero(roots[static_cast<std::size_t>(version)]); }

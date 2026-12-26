@@ -256,6 +256,7 @@ public:
             throw std::runtime_error("library assertion fault: capacity exceeded (constructor).");
         }
         std::vector<int> stack;
+        if constexpr(MAX_SIZE < 0) state->ensure(cpplib_detail::checked_int_size(values.size()));
         stack.reserve(values.size());
         for(const S& x: values){
             int v = new_node(x);
