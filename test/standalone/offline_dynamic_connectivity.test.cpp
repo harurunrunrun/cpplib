@@ -52,6 +52,19 @@ int main(){
         dynamic.erase_edge(3, 0, 1);
         for(int repeat = 0; repeat < 2; ++repeat)
             dynamic.run([](int t, const auto& d){ assert(d.same(0, 2) == (t == 1 || t == 2)); });
+        OfflineDynamicConnectivity<3, 7, 3> parallel(3, 7);
+        parallel.add_edge(0, 0, 1);
+        parallel.add_edge(2, 1, 0);
+        parallel.add_edge(3, 1, 2);
+        parallel.erase_edge(5, 0, 1);
+        parallel.erase_edge(6, 1, 2);
+        for(int repeat = 0; repeat < 2; ++repeat){
+            parallel.run([](int t, const auto& d){
+                assert(d.same(0, 1));
+                assert(d.same(0, 2) == (3 <= t && t < 6));
+                assert(d.snapshot() == 1 + (2 <= t && t < 5) + (3 <= t && t < 6));
+            });
+        }
         OfflineDynamicConnectivity<> empty;
         empty.run([](int, const auto&){ assert(false); });
     }
