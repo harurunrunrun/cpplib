@@ -99,7 +99,7 @@ std::optional<L> kth_gt(L x, L k)
 - `kth_ge(x, k)`: `x <= y` を満たす要素を昇順に並べたときの `k` 番目
 - `kth_gt(x, k)`: `x < y` を満たす要素を昇順に並べたときの `k` 番目
 
-時間計算量: $O(16h)$
+時間計算量: $O(h)$
 
 ## kth_le / kth_lt
 
@@ -111,7 +111,9 @@ std::optional<L> kth_lt(L x, L k)
 - `kth_le(x, k)`: `y <= x` を満たす要素を降順に並べたときの `k` 番目
 - `kth_lt(x, k)`: `y < x` を満たす要素を降順に並べたときの `k` 番目
 
-時間計算量: $O(16h)$
+時間計算量: $O(h)$
+
+根から境界までの経路で累積個数を求め、集合全体での順位に換算する。次に、その順位を含む子を各段で累積個数の二分探索により選ぶ。
 
 `kth_*` には `x` と `k` の一方または両方が符号付きのオーバーロードもある。負の `k` に対しては `std::nullopt` を返す。
 
@@ -155,8 +157,8 @@ void clear()
 
 - コンストラクタ、コピーコンストラクタ、コピー代入、`clear`: 処理対象のノード数に比例（ノード本体、または解放時の再帰スタック）
 - ムーブコンストラクタ: $O(1)$、ムーブ代入: 旧ノード解放の再帰スタック $O(h)$
-- `insert`, `erase`, `contain`, `range_sum`, `least`, `more`, `most`, `less`, `kth_ge`, `kth_gt`, `kth_le`, `kth_lt`, `min`, `max`: $O(h)$ の再帰スタック
-- `empty`: $O(1)$
+- `insert`, `erase`, `contain`, `range_sum`, `least`, `more`, `most`, `less`, `min`, `max`: $O(h)$ の再帰スタック
+- `kth_ge`, `kth_gt`, `kth_le`, `kth_lt`, `empty`: $O(1)$
 - `list`: $O(h)$ のスタックと、戻り値の $O(n)$
 
 保存領域は生成されたノード数を $K$ として $O(K)$ である。
