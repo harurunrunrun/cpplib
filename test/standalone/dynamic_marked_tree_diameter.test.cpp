@@ -122,6 +122,22 @@ void test_negative_edges_and_duplicates(){
     assert(tree.diameter() == std::optional<Distance>(0));
 }
 
+void test_tied_branch_maximum(){
+    DynamicMarkedTreeDiameter<Distance> tree(7);
+    tree.add_edge(0, 1, 2);
+    tree.add_edge(1, 2, 3);
+    tree.add_edge(1, 3, 3);
+    tree.add_edge(0, 4, 8);
+    tree.add_edge(0, 5, 0);
+    tree.add_edge(0, 6, 0);
+    tree.build(true);
+    assert(tree.diameter() == 13);
+    assert(tree.unmark(2) && tree.diameter() == 13);
+    assert(tree.unmark(3) && tree.diameter() == 10);
+    assert(tree.mark(2) && tree.diameter() == 13);
+    assert(tree.mark(3) && tree.diameter() == 13);
+}
+
 void test_random(){
     std::mt19937 generator(20260714U);
     for(int repetition = 0; repetition < 35; ++repetition){
@@ -239,6 +255,7 @@ int main(){
 
     test_index();
     test_negative_edges_and_duplicates();
+    test_tied_branch_maximum();
     test_exceptions();
 
     int test_count;

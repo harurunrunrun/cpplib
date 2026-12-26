@@ -130,7 +130,7 @@ private:
         _branch_count = 0;
     }
 
-    void validate_tree(){
+    void validate_tree(std::vector<int>& nodes){
         if(_n == 0){
             if(edge_count != 0)[[unlikely]]{
                 throw std::runtime_error(
@@ -147,11 +147,11 @@ private:
 
         std::vector<int> stack = {0};
         state->component_parent[0] = -2;
-        int visited = 0;
         while(!stack.empty()){
             const int vertex = stack.back();
             stack.pop_back();
-            ++visited;
+            nodes.push_back(vertex);
+            state->subtree_size[vertex] = 1;
             for(int edge = state->head[vertex]; edge != -1; edge = state->next[edge]){
                 const int to = state->to[edge];
                 if(to == state->component_parent[vertex]) continue;
@@ -164,28 +164,10 @@ private:
                 stack.push_back(to);
             }
         }
-        if(visited != _n)[[unlikely]]{
+        if(static_cast<int>(nodes.size()) != _n)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: graph is not connected (build)."
             );
-        }
-    }
-
-    void collect_component(int start, std::vector<int>& nodes, std::vector<int>& stack){
-        nodes.clear();
-        stack.push_back(start);
-        state->component_parent[start] = -2;
-        while(!stack.empty()){
-            const int vertex = stack.back();
-            stack.pop_back();
-            nodes.push_back(vertex);
-            state->subtree_size[vertex] = 1;
-            for(int edge = state->head[vertex]; edge != -1; edge = state->next[edge]){
-                const int to = state->to[edge];
-                if(state->removed[to] || to == state->component_parent[vertex]) continue;
-                state->component_parent[to] = vertex;
-                stack.push_back(to);
-            }
         }
     }
 
@@ -256,29 +238,29 @@ public:
     void build(){
         built = false;
         initialize_metadata();
-        validate_tree();
+        std::vector<int> nodes;
+        nodes.reserve(static_cast<std::size_t>(_n));
+        validate_tree(nodes);
         if(_n == 0){
             built = true;
             return;
         }
 
-        std::vector<std::tuple<int, int, int>> pending = {{0, -1, 0}};
-        std::vector<int> nodes;
-        nodes.reserve(static_cast<std::size_t>(_n));
-        std::vector<int> traversal_stack;
+        // Validation and each distance traversal already visit the component
+        // in parent-before-child order. Reuse that order to find its centroid.
+        const auto find_centroid = [&]{
+            return tree_centroid_detail::find_rooted_centroids(
+                nodes, state->component_parent, state->subtree_size
+            ).first;
+        };
+        std::vector<std::tuple<int, int, int>> pending = {{find_centroid(), -1, 0}};
         std::vector<std::tuple<int, int, Distance>> distance_stack;
         distance_stack.reserve(static_cast<std::size_t>(_n));
         int processed = 0;
 
         while(!pending.empty()){
-            const auto [start, centroid_parent, centroid_depth] = pending.back();
+            const auto [centroid, centroid_parent, centroid_depth] = pending.back();
             pending.pop_back();
-            if(state->removed[start]) continue;
-
-            collect_component(start, nodes, traversal_stack);
-            const int centroid = tree_centroid_detail::find_rooted_centroids(
-                nodes, state->component_parent, state->subtree_size
-            ).first;
             state->removed[centroid] = 1;
             state->centroid_parent[centroid] = centroid_parent;
             state->centroid_depth[centroid] = centroid_depth;
@@ -292,7 +274,7 @@ public:
                 const int neighbor = state->to[edge];
                 if(state->removed[neighbor]) continue;
                 const int branch = make_branch(centroid);
-                pending.push_back({neighbor, centroid, centroid_depth + 1});
+                nodes.clear();
 
                 distance_stack.clear();
                 distance_stack.push_back({
@@ -301,6 +283,9 @@ public:
                 while(!distance_stack.empty()){
                     const auto [vertex, parent, distance] = distance_stack.back();
                     distance_stack.pop_back();
+                    nodes.push_back(vertex);
+                    state->component_parent[vertex] = parent;
+                    state->subtree_size[vertex] = 1;
                     append_entry(vertex, centroid, branch, distance);
                     for(int next_edge = state->head[vertex]; next_edge != -1;
                         next_edge = state->next[next_edge]){
@@ -315,6 +300,7 @@ public:
                         });
                     }
                 }
+                pending.push_back({find_centroid(), centroid, centroid_depth + 1});
             }
         }
 
