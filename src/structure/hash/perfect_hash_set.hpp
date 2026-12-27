@@ -22,11 +22,14 @@ class PerfectHashSet {
         std::uint64_t addend = 0;
     };
     struct Bucket {
+        // Without a second-level table, addend is zero for an empty bucket.
+        // Otherwise it is a one-based singleton index and multiplier is its hash.
         MultiplyShift family;
         std::vector<std::optional<Key>> slots;
     };
 
     std::vector<Bucket> buckets_;
+    std::vector<Key> singletons_;
     std::size_t size_ = 0;
     MultiplyShift first_family_;
     std::uint64_t random_state_ = 0;
@@ -96,7 +99,6 @@ class PerfectHashSet {
         constexpr std::size_t none =
             std::numeric_limits<std::size_t>::max();
         std::vector<std::size_t> group_first(table_size, none);
-        std::vector<std::size_t> group_last(table_size, none);
         std::vector<std::size_t> next;
         keys.reserve(input.size());
         hashes.reserve(input.size());
@@ -122,13 +124,8 @@ class PerfectHashSet {
                 const std::size_t index = keys.size();
                 keys.push_back(key);
                 hashes.push_back(hash_value);
-                next.push_back(none);
-                if (group_first[group] == none) {
-                    group_first[group] = index;
-                } else {
-                    next[group_last[group]] = index;
-                }
-                group_last[group] = index;
+                next.push_back(group_first[group]);
+                group_first[group] = index;
             }
         }
     }
@@ -161,6 +158,7 @@ public:
         const std::size_t new_size = keys.size();
         if (new_size == 0) {
             buckets_.clear();
+            singletons_.clear();
             size_ = 0;
             return;
         }
@@ -169,6 +167,7 @@ public:
         std::vector<std::size_t> group_offsets(first_size + 1);
         std::vector<std::size_t> group_indices(new_size);
         MultiplyShift first_family;
+        std::size_t singleton_count;
         constexpr std::size_t maximum =
             std::numeric_limits<std::size_t>::max();
         const std::size_t square_limit =
@@ -181,11 +180,13 @@ public:
                     hashes[index], candidate_family, first_size
                 ) + 1];
             }
+            singleton_count = 0;
             std::size_t square_sum = 0;
             bool excessive = false;
             for (std::size_t i = 1; i <= first_size; ++i) {
                 const std::size_t count = group_offsets[i];
                 if (count == 0) continue;
+                singleton_count += count == 1;
                 if (count > maximum / count) {
                     excessive = true;
                     break;
@@ -220,6 +221,8 @@ public:
         }
 
         std::vector<Bucket> new_buckets(first_size);
+        std::vector<Key> singletons;
+        singletons.reserve(singleton_count);
         for (std::size_t i = 0; i < first_size; ++i) {
             const std::size_t group_begin = group_offsets[i];
             const std::size_t group_end = group_offsets[i + 1];
@@ -227,8 +230,10 @@ public:
             if (group_size == 0) continue;
             Bucket& bucket = new_buckets[i];
             if (group_size == 1) {
-                bucket.slots.resize(1);
-                bucket.slots[0] = keys[group_indices[group_begin]];
+                const auto index = group_indices[group_begin];
+                auto&& key = keys[index];
+                singletons.push_back(std::move_if_noexcept(key));
+                bucket.family = {hashes[index], singletons.size()};
                 continue;
             }
             const std::size_t table_size =
@@ -253,6 +258,7 @@ public:
             }
         }
         buckets_ = std::move(new_buckets);
+        singletons_ = std::move(singletons);
         first_family_ = first_family;
         size_ = new_size;
     }
@@ -266,7 +272,11 @@ public:
         const Bucket& bucket = buckets_[
             index_with(hash_value, first_family_, buckets_.size())
         ];
-        if (bucket.slots.empty()) return false;
+        if (bucket.slots.empty()) {
+            const auto [stored_hash, index] = bucket.family;
+            return index != 0 && stored_hash == hash_value
+                && equal_(singletons_[index - 1], key);
+        }
         const auto& slot = bucket.slots[
             index_with(hash_value, bucket.family, bucket.slots.size())
         ];

@@ -36,6 +36,19 @@ int main() {
     assert(one.contains(7));
     assert(!one.contains(8));
 
+    // Hash zero is a valid singleton and does not denote an empty bucket.
+    auto copy = one;
+    copy.build({});
+    assert(copy.empty() && !copy.contains(7));
+    assert(one.contains(7));
+    copy.build({3});
+    assert(copy.contains(3) && !copy.contains(7));
+
+    PerfectHashSet<bool> flags({true, true});
+    assert(flags.contains(true) && !flags.contains(false));
+    flags.build({false, true});
+    assert(flags.contains(true) && flags.contains(false));
+
     bool rejected = false;
     try {
         one.build({1, 1, 2});

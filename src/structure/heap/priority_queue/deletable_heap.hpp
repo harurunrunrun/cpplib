@@ -18,10 +18,12 @@ class DeletableHeap {
     DeletableHeap(const DeletableHeap&) = delete;
     DeletableHeap& operator=(const DeletableHeap&) = delete;
 
-    void normalize() {
-        while (!erased_.empty() && !inserted_.empty()
-               && !compare_(inserted_.top(), erased_.top())
-               && !compare_(erased_.top(), inserted_.top())) {
+    void remove_top() {
+        inserted_.pop();
+        --size_;
+        // All pending deletions are still present in inserted_, so their
+        // top cannot have higher priority than the top of inserted_.
+        while (!erased_.empty() && !compare_(erased_.top(), inserted_.top())) {
             inserted_.pop();
             erased_.pop();
         }
@@ -39,25 +41,24 @@ public:
 
     void erase(const T& value) {
         if (size_ == 0) throw std::out_of_range("DeletableHeap::erase");
+        if (!compare_(value, inserted_.top())) {
+            remove_top();
+            return;
+        }
         erased_.push(value);
         --size_;
-        normalize();
     }
     const T& top() {
-        normalize();
         if (inserted_.empty()) {
             throw std::out_of_range("DeletableHeap::top on empty heap");
         }
         return inserted_.top();
     }
     void pop() {
-        normalize();
         if (inserted_.empty()) {
             throw std::out_of_range("DeletableHeap::pop on empty heap");
         }
-        inserted_.pop();
-        --size_;
-        normalize();
+        remove_top();
     }
 };
 
