@@ -31,6 +31,9 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     rng = random.Random(8100)
     cases = [make_case(rng, n) for n in (1, 2, 7, 18, 40)]
+    n = 65
+    cases.append(([(i, i, i) for i in range(n, 0, -1)], 1))
+    cases.append(([(i, i, n + 1 - i) for i in range(1, n + 1)], n))
     lines = [str(len(cases))]
     answers = []
     for triples, excellent in cases:
