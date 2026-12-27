@@ -26,9 +26,10 @@ std::vector<int> cartesian_tree_parent_array(
 
 ## 空間計算量
 
-Cartesian Tree 全体の一時的な結果と戻り値を含めて $O(N)$ である。
+親配列と単調スタックで $O(N)$ である。左右の子の配列は構築しない。
 
 ## 注意点
 
 - `Compare` は strict weak ordering を満たさなければならない。
+- `values.size()` が `int` の最大値を超える場合は `std::length_error` を送出する。
 - 入力と戻り値の添字は 0-indexed である。
