@@ -66,7 +66,6 @@ inline long long weighted_grid_shortest_path(
         );
     }
 
-    constexpr __int128 infinity = static_cast<__int128>(1) << 126;
     const std::size_t rows = static_cast<std::size_t>(row_count);
     const std::size_t columns = static_cast<std::size_t>(column_count);
     if(rows > std::numeric_limits<std::size_t>::max() / columns)[[unlikely]]{
@@ -75,26 +74,19 @@ inline long long weighted_grid_shortest_path(
         );
     }
     const std::size_t vertex_count = rows * columns;
-    std::vector<__int128> distance(vertex_count, infinity);
-    using State = std::tuple<__int128, int, int>;
+    const long long initial = cost[start_row][start_column];
+    if(start_row == target_row && start_column == target_column) return initial;
+
+    using State = std::tuple<long long, int, int>;
     std::priority_queue<State, std::vector<State>, std::greater<State>> queue;
-    const std::size_t start =
-        static_cast<std::size_t>(start_row) * columns +
-        static_cast<std::size_t>(start_column);
-    distance[start] =
-        cost[static_cast<std::size_t>(start_row)]
-            [static_cast<std::size_t>(start_column)];
-    queue.emplace(distance[start], start_row, start_column);
+    std::vector<unsigned char> seen(vertex_count);
+    seen[static_cast<std::size_t>(start_row) * columns + start_column] = 1;
+    queue.emplace(initial, start_row, start_column);
     constexpr std::array<int, 4> DR = {-1, 0, 1, 0};
     constexpr std::array<int, 4> DC = {0, 1, 0, -1};
     while(!queue.empty()){
         const auto [current, row, column] = queue.top();
         queue.pop();
-        const std::size_t index = static_cast<std::size_t>(row) *
-            static_cast<std::size_t>(column_count) +
-            static_cast<std::size_t>(column);
-        if(distance[index] != current) continue;
-        if(row == target_row && column == target_column) break;
         for(int direction = 0; direction < 4; ++direction){
             const int next_row = row + DR[static_cast<std::size_t>(direction)];
             const int next_column =
@@ -103,28 +95,21 @@ inline long long weighted_grid_shortest_path(
                column_count <= next_column){
                 continue;
             }
-            const long long add = cost[static_cast<std::size_t>(next_row)]
-                [static_cast<std::size_t>(next_column)];
-            const __int128 candidate = current + add;
-            const std::size_t next_index =
-                static_cast<std::size_t>(next_row) *
-                    static_cast<std::size_t>(column_count) +
-                static_cast<std::size_t>(next_column);
-            if(candidate < distance[next_index]){
-                distance[next_index] = candidate;
-                queue.emplace(candidate, next_row, next_column);
-            }
+            const std::size_t next =
+                static_cast<std::size_t>(next_row) * columns + next_column;
+            // All incoming edges cost the same, so the first settled neighbor
+            // already gives this cell its shortest distance.
+            if(seen[next]) continue;
+            seen[next] = 1;
+            const long long add = cost[next_row][next_column];
+            if(add > std::numeric_limits<long long>::max() - current) continue;
+            const long long candidate = current + add;
+            if(next_row == target_row && next_column == target_column) return candidate;
+            queue.emplace(candidate, next_row, next_column);
         }
     }
-    const std::size_t target = static_cast<std::size_t>(target_row) *
-        static_cast<std::size_t>(column_count) +
-        static_cast<std::size_t>(target_column);
-    if(distance[target] > std::numeric_limits<long long>::max())[[unlikely]]{
-        throw std::overflow_error(
-            "weighted_grid_shortest_path distance overflow"
-        );
-    }
-    return static_cast<long long>(distance[target]);
+    // The grid is connected, and nonnegative costs cannot undo overflow.
+    throw std::overflow_error("weighted_grid_shortest_path distance overflow");
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SPECIALIZED_WEIGHTED_GRID_SHORTEST_PATH_HPP_INCLUDED

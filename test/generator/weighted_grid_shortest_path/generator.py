@@ -49,6 +49,9 @@ def main() -> None:
         tuple[list[list[int]], tuple[int, int], tuple[int, int]]
     ] = [
         ([[maximum]], (0, 0), (0, 0)),
+        ([[maximum, 0, 0]], (0, 0), (0, 2)),
+        ([[1, maximum], [2, maximum - 3]], (0, 0), (1, 1)),
+        ([[0, 0, 0], [0, 0, 0]], (1, 2), (0, 0)),
         (
             [[maximum - 5, 10], [1, 1]],
             (0, 0),
