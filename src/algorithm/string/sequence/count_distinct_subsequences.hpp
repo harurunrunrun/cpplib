@@ -16,17 +16,20 @@ inline long long count_distinct_subsequences(
             "(count_distinct_subsequences)."
         );
     }
-    // previous_total[c]: total before the last occurrence of c (0 if none).
-    std::array<long long, 256> previous_total{};
-    long long total = 1 % modulus;
+    if(modulus == 1) return 0;
+    // Adding two residues fits in the unsigned counterpart of long long.
+    using Unsigned = unsigned long long;
+    const Unsigned mod = static_cast<Unsigned>(modulus);
+    std::array<Unsigned, 256> previous_total{};
+    Unsigned total = 1;
     for(unsigned char character: text){
-        const long long before = total;
-        const long long duplicate = previous_total[character];
-        total = (static_cast<__int128>(2) * total - duplicate) % modulus;
-        if(total < 0) total += modulus;
-        previous_total[character] = before;
+        const Unsigned duplicate = previous_total[character];
+        previous_total[character] = total;
+        const Unsigned doubled = total * 2;
+        const Unsigned reduced = doubled >= mod ? doubled - mod : doubled;
+        total = (reduced < duplicate ? reduced + mod : reduced) - duplicate;
     }
-    return total;
+    return static_cast<long long>(total);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_STRING_SEQUENCE_COUNT_DISTINCT_SUBSEQUENCES_HPP_INCLUDED

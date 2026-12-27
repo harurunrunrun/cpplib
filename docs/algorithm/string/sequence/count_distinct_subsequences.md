@@ -15,6 +15,8 @@ long long count_distinct_subsequences(const string& text,
 
 `text` の各バイト値を 1 文字として扱う。戻り値は $[0,\texttt{modulus})$ に入る。
 
+各段階で個数を法未満に保つ。2 倍した値は法の 2 倍未満なので、必要な場合だけ法を 1 回引く。重複分を引くときも、負になる場合だけ先に法を 1 回足す。どちらの中間値も `unsigned long long` に収まる。
+
 ## 時間計算量・空間計算量
 
 $N$ を `text` の長さとする。文字ごとの値は大きさ 256 の固定長配列で持つ。

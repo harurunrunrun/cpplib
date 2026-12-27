@@ -424,6 +424,7 @@ def dsubseq(out: Path) -> None:
         for ch in text: before=total; total=(2*total-last.get(ch,0))%1_000_000_007; last[ch]=before
         return total
     source=random.Random(171); cases=["AAA","ABCDEFG","CODECRAFT"]+["".join(source.choice("ABCDE") for _ in range(source.randint(1,100))) for _ in range(40)]+["A"*100_000]
+    cases.extend(["AB" * 50_000, "ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 3_000])
     write(out,"all",str(len(cases))+"\n"+"\n".join(cases)+"\n","\n".join(str(solve(x)) for x in cases)+"\n")
 
 
