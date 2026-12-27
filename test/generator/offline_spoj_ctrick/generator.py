@@ -23,7 +23,7 @@ def main():
     parser.add_argument("--out-dir", required=True)
     out_dir = Path(parser.parse_args().out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    sizes = [1, 2, 3, 10, 37, 101]
+    sizes = [1, 2, 3, 10, 37, 63, 64, 65, 101, 255, 256, 257, 1023, 1024, 1025]
     input_text = str(len(sizes)) + "\n" + "\n".join(map(str, sizes)) + "\n"
     output_text = "\n".join(" ".join(map(str, solve(size))) for size in sizes) + "\n"
     (out_dir / "case_00.in").write_text(input_text)
