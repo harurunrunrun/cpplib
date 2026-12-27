@@ -5,6 +5,7 @@
 #include <bit>
 #include <type_traits>
 #include "../array/static_or_vector.hpp"
+#include "fenwick_build.hpp"
 #include <cstddef>
 #include <stdexcept>
 #include <vector>
@@ -22,7 +23,8 @@ struct FenwickTree2D{
             throw std::runtime_error("library assertion fault: range violation (constructor).");
         }
         data.resize((static_cast<std::size_t>(_h) + 1) * (MAX_W < 0 ? static_cast<std::size_t>(_w) + 1 : static_cast<std::size_t>(MAX_W) + 1));
-        data.fill(T{});
+        // resize と固定長配列の値初期化で算術型は既に 0 になっている。
+        if constexpr(!std::is_arithmetic_v<T>) data.fill(T{});
     }
 
     explicit FenwickTree2D(const std::vector<std::vector<T>>& v)
@@ -34,13 +36,7 @@ struct FenwickTree2D{
         }
         const std::size_t h = static_cast<std::size_t>(_h), w = static_cast<std::size_t>(_w);
         for(std::size_t i = 1; i <= h; i++){
-            for(std::size_t j = 1; j <= w; j++) data[index(i, j)] = v[i - 1][j - 1];
-            for(std::size_t j = 1; j <= w; j++){
-                const std::size_t k = j + (j & -j);
-                if(k > w) continue;
-                if constexpr(std::is_same_v<T, bool>) data[index(i, k)] = static_cast<T>(data[index(i, k)]) + data[index(i, j)];
-                else data[index(i, k)] += data[index(i, j)];
-            }
+            cpplib_detail::build_fenwick_row(data.begin() + index(i, 0), v[i - 1]);
         }
         for(std::size_t i = 1; i <= h; i++){
             const std::size_t k = i + (i & -i);

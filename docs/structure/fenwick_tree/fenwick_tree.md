@@ -31,7 +31,7 @@ long long s = fw.sum(2, 5);
 - `T prefix_sum(int r) const`
     - $a_0 + \dots + a_{r-1}$ を返す。
 - `T sum(int l, int r) const`
-    - $a_l + \dots + a_{r-1}$ を返す。
+    - $a_l + \dots + a_{r-1}$ を返す。整数型（`bool` を除く）では、両端の接頭辞に共通するノードを除いて集計する。
 - `T get(int k) const`
     - $a_k$ を返す。整数型（`bool` を除く）では、点を含むノードの区間和から同じ区間内の先行要素の和を引く。
 - `void set(int k, T x)`
