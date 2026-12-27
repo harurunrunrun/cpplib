@@ -334,6 +334,52 @@ int main(){
         assert(duplicate_tree.report(8, 9, 0).empty());
     }
 
+    for(int repetition = 0; repetition < 100; ++repetition){
+        std::vector<std::vector<int>> catalogs(random() % 20);
+        for(auto& catalog: catalogs){
+            catalog.resize(random() % 25);
+            for(int& x: catalog) x = static_cast<int>(random() % 12);
+            std::sort(catalog.begin(), catalog.end());
+        }
+        const FractionalCascading<int> cascading(catalogs);
+        assert(cascading.catalog_count() == static_cast<int>(catalogs.size()));
+        for(int value = -1; value <= 12; ++value){
+            const auto answers = cascading.lower_bounds(value);
+            assert(answers.size() == catalogs.size());
+            for(std::size_t i = 0; i < catalogs.size(); ++i){
+                const auto& row = catalogs[i];
+                const auto it = std::lower_bound(row.begin(), row.end(), value);
+                assert(answers[i] == it - row.begin());
+            }
+        }
+    }
+    bool unsorted = false;
+    try{
+        FractionalCascading<int> invalid({{}, {0, 1, 0}, {}});
+    }catch(const std::invalid_argument&){
+        unsorted = true;
+    }
+    assert(unsorted);
+
+    // 同じ y が左右の子に分かれる場合と、同じ x に点が集中する場合。
+    using Range = RangeTree<int>;
+    for(int n: {0, 1, 2, 3, 7, 8, 9, 31, 32, 33}){
+        std::vector<Range::Point> points;
+        for(int i = 0; i < n; ++i) points.push_back({i % 5, i % 3, i});
+        const Range tree(points);
+        for(int a = -1; a <= 5; ++a) for(int b = a; b <= 5; ++b){
+            for(int c = -1; c <= 3; ++c) for(int d = c; d <= 3; ++d){
+                std::vector<int> expected;
+                for(const auto& p: points){
+                    if(a <= p.x && p.x < b && c <= p.y && p.y < d) expected.push_back(p.payload);
+                }
+                auto actual = tree.report(a, b, c, d);
+                std::sort(actual.begin(), actual.end());
+                assert(actual == expected);
+            }
+        }
+    }
+
     FractionalCascading<int> cascading({{1, 4, 9}, {2, 6}, {}, {0, 7, 8}});
     for(int value = -2; value <= 11; ++value){
         const auto answers = cascading.lower_bounds(value);
