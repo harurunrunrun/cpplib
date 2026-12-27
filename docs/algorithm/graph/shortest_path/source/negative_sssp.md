@@ -39,10 +39,10 @@ NegativeSSSP(const std::vector<std::vector<Edge>>& graph, int source)
 | メンバ | 意味 |
 | --- | --- |
 | `has_negative_cycle` | 始点から到達できる負閉路があるときに限り真。 |
-| `dist[v]` | 頂点 $v$ への最短距離。型は `NegativeSSSP::I`（`__int128_t`）。到達不能なら `NegativeSSSP::INF`（$2^{125}$）。 |
+| `dist[v]` | 頂点 $v$ への最短距離。型は `NegativeSSSP::I`（`long long`）。到達不能なら `NegativeSSSP::INF`（`LLONG_MAX`）。 |
 | `parent[v]` | 復元する経路で $v$ の直前にある頂点。始点では始点自身、到達不能なら $-1$。 |
 | `path_to(t)` | 始点と終点を含む最短経路を `std::vector<int>` で返す。到達不能または負閉路検出時は空。 |
-| `NegativeSSSP::decimal(x)` | 距離を十進文字列に変換する。`INF` の場合は文字列 `"INF"` を返す。 |
+| `NegativeSSSP::decimal(x)` | 符号付き 64 ビットの距離を十進文字列に変換する。`INF` の場合は文字列 `"INF"` を返す。 |
 
 負閉路を検出した場合は、`dist` と `parent` を添字で参照できない。負閉路の影響を頂点ごとに判定したい場合は `bellman_ford` を使う。
 
@@ -57,7 +57,7 @@ auto dist = solver.run(0);
 auto path = solver.path_to(2);
 ```
 
-`Solver(n, seed)` の乱数シードは省略できる。`reserve_edges(m)` は辺の格納領域を事前に確保する。`run(s)` は負閉路検出時に空の距離列を返す。`run_integer(s)` は整数の被約費用を使う処理を優先する。いずれかを 1 インスタンスにつき 1 回だけ呼ぶ。
+`Solver(n, seed)` の乱数シードは省略できる。`reserve_edges(m)` は辺の格納領域を事前に確保する。`run(s)` と `run_integer(s)` は `std::vector<long long>` を返し、負閉路検出時は空になる。`run_integer(s)` は整数の被約費用を使う処理を優先する。いずれかを 1 インスタンスにつき 1 回だけ呼ぶ。
 
 ## アルゴリズム
 
@@ -75,7 +75,8 @@ DAG ではトポロジカル順に辺を緩和する。一般のグラフでは�
 
 ## 注意点
 
-- 距離の計算には `__int128_t` を使う。64 ビットに収まらない距離の出力には `decimal` を使う。
+- 辺の重みの絶対値の最大値を $C$（辺がなければ $0$）とし、$\max(N,M)C \le 2^{63}-1$ を仮定する。有限な最短距離の絶対値は $(N-1)C$ 以下なので、`LLONG_MAX` を到達不能の印に使える。
+- スケーリングでは重みを部分問題の頂点数に応じて拡大するため、内部計算には `__int128_t` も使う。
 - $1 \le N \le \lfloor \mathrm{INT\_MAX}/4 \rfloor$、$0 \le M \le \mathrm{INT\_MAX}-N$ とする。始点や辺の端点が範囲外の場合、または頂点数や辺数が上限を超える場合は `std::out_of_range` を送出する。
 
 ## 参考文献

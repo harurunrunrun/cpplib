@@ -80,19 +80,21 @@ BruteDistance brute_force_dist(
 
 int main(){
     {
-        // Finite distances may exceed either bound of a signed 64-bit integer.
-        constexpr auto low = std::numeric_limits<long long>::min();
+        // Use the largest allowed weight for six vertices and five edges.
         constexpr auto high = std::numeric_limits<long long>::max();
+        constexpr auto w = high / 6;
+        static_assert(NegativeSSSP::INF == high);
         NegativeSSSP::Solver graph(6, 42);
-        graph.add(0, 1, low);
-        graph.add(1, 2, low);
-        graph.add(0, 3, high);
-        graph.add(3, 4, high);
+        graph.add(0, 1, -w);
+        graph.add(1, 2, -w);
+        graph.add(0, 3, w);
+        graph.add(3, 4, w);
         graph.add(5, 5, -1);
-        const auto dist = graph.run(0);
+        const std::vector<long long> dist = graph.run(0);
         assert(dist.size() == 6 && dist[5] == NegativeSSSP::INF);
-        assert(NegativeSSSP::decimal(dist[2]) == "-18446744073709551616");
-        assert(NegativeSSSP::decimal(dist[4]) == "18446744073709551614");
+        assert(dist[2] == -2*w && dist[4] == 2*w);
+        assert(NegativeSSSP::decimal(dist[2]) == "-3074457345618258602");
+        assert(NegativeSSSP::decimal(dist[5]) == "INF");
         assert((graph.path_to(2) == std::vector<int>{0, 1, 2}));
         assert(graph.path_to(5).empty());
     }

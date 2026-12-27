@@ -1,2160 +1,321 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SOURCE_NEGATIVE_SSSP_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SOURCE_NEGATIVE_SSSP_HPP_INCLUDED
-
-#include <algorithm>
-#include <array>
-#include <cassert>
-#include <chrono>
-#include <climits>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <deque>
-#include <memory>
-#include <new>
-#include <numeric>
-#include <random>
-#include <stdexcept>
-#include <string>
-#include <tuple>
-#include <type_traits>
-#include <utility>
-#include <vector>
-
-namespace negative_sssp_rim {
-using std::min; using std::max;
-using I = __int128_t;
-inline constexpr I INF = I(1) << 125;
-struct NegativeCycle {};
-
-inline std::vector<int> restore_path(const std::vector<int>& parent, int t){
-	if(parent.empty() || parent[t] < 0) return {};
-	std::vector<int> path;
-	for(;;){
-		path.push_back(t);
-		if(parent[t] == t) break;
-		t = parent[t];
-	}
-	std::reverse(path.begin(), path.end());
-	return path;
-}
-
+#include<algorithm>
+#include<array>
+#include<cassert>
+#include<chrono>
+#include<climits>
+#include<cstddef>
+#include<cstdint>
+#include<cstdlib>
+#include<deque>
+#include<memory>
+#include<new>
+#include<numeric>
+#include<random>
+#include<stdexcept>
+#include<string>
+#include<tuple>
+#include<type_traits>
+#include<utility>
+#include<vector>
+namespace negative_sssp_rim{
+using std::min;using std::max;
+using I=long long;
+inline constexpr I INF=LLONG_MAX;
+struct NegativeCycle{};
+inline std::vector<int>restore_path(const std::vector<int>&parent,int t){if(parent.empty()||parent[t]<0)return{};std::vector<int>path;for(;;){path.push_back(t);if(parent[t]==t)break;t=parent[t];}
+std::reverse(path.begin(),path.end());return path;}
 template<class T>struct LineAllocator{
-	using value_type=T;using is_always_equal=std::true_type;
-	LineAllocator()noexcept=default;
-	template<class U>LineAllocator(const LineAllocator<U>&)noexcept{}
-	T*allocate(std::size_t ct){
-		if(ct>SIZE_MAX/sizeof(T))throw std::bad_alloc();
-		return static_cast<T*>(::operator new(ct*sizeof(T),std::align_val_t(64)));
-	}
-	void deallocate(T*p,std::size_t)noexcept{::operator delete(p,std::align_val_t(64));}
-	template<class U>bool operator==(const LineAllocator<U>&)const noexcept{return true;}
-	template<class U>bool operator!=(const LineAllocator<U>&)const noexcept{return false;}
-};
-
+using value_type=T;using is_always_equal=std::true_type;LineAllocator()noexcept=default;
+template<class U>LineAllocator(const LineAllocator<U>&)noexcept{}T*allocate(std::size_t ct){if(ct>SIZE_MAX/sizeof(T))throw std::bad_alloc();
+return static_cast<T*>(::operator new(ct*sizeof(T),std::align_val_t(64)));}void deallocate(T*p,std::size_t)noexcept{::operator delete(p,std::align_val_t(64));}
+template<class U>bool operator==(const LineAllocator<U>&)const noexcept{return true;}
+template<class U>bool operator!=(const LineAllocator<U>&)const noexcept{return false;}};
 struct Solver{
-	using u64=std::uint64_t; using ll=long long; using ull=unsigned long long; using ui=unsigned;
-	using Vi=std::vector<int>; using Vd=std::vector<I>; using II=std::pair<int,int>;
-	template<class T> using Vec=std::vector<T>;
-	template<class T,class U> static void fill_all(T& a,U x){std::fill(a.begin(),a.end(),x);}
-	[[noreturn]] static void fail(){throw NegativeCycle{};}
-
-	static int tz(u64 x){return __builtin_ctzll(x);}
-	static int lz(ui x){return __builtin_clz(x);}
-	template<int W,int L>static void pref(const void*p){__builtin_prefetch(p,W,L);}
-
-	struct Edge{int to,id;};
-	struct Graph{
-		Vi off,stop;using Rows=std::vector<Edge,LineAllocator<Edge>>;Rows arc;
-		struct Range{
-			using It=Rows::const_iterator;It fst,lst;
-			It begin()const{return fst;}
-			It end()const{return lst;}
-			int size()const{return int(lst-fst);}
-			Edge operator[](int i)const{return fst[i];}
-		};
-		Range operator[](int u)const{
-			return{arc.begin()+off[u],arc.begin()+(stop.empty()?off[u+1]:stop[u])};
-		}
-		void build(int n,const Vec<II>&es,bool bwd,Vi*inc=nullptr){
-			stop.clear();off.assign(n+1,0);
-			if(inc){
-				for(auto[u,v]:es){++off[u];++(*inc)[v];}
-			}else{for(auto[u,v]:es)++off[bwd?v:u];}
-			std::partial_sum(off.begin(),off.end(),off.begin());arc.resize(es.size());
-			for(int i=(int)es.size()-1;i>=0;--i){
-				auto[u,v]=es[i];
-				if(bwd)std::swap(u,v);
-				arc[--off[u]]={v,i};
-			}
-		}
-	};
-
-	// Nonempty bucket indices
-	struct MinSet{
-		int mn=-1,shf=0;u64 msk=0;Vec<MinSet>ch;Vec<u64>wd0,gr;
-		void build(int bt){
-			if(bt<=6)return;
-			if(bt<=18){shf=-1;wd0.assign(1<<(bt-6),0);gr.assign(1<<max(0,bt-12),0);return;}
-			shf=bt/2;int hi0=bt-shf;ch.resize((1<<hi0)+1);ch[0].build(hi0);
-			for(int i=1;i<(int)ch.size();++i)ch[i].build(shf);
-		}
-		void insert(int x){
-			if(!shf){
-				msk|=u64(1)<<x;mn=tz(msk);
-			}else if(shf<0){
-				int i=x>>6,j=i>>6;
-				if(!wd0[i]){gr[j]|=1ULL<<(i&63);msk|=1ULL<<j;}
-				wd0[i]|=1ULL<<(x&63);
-				if(mn<0||x<mn)mn=x;
-			}else if(mn<0)mn=x;
-			else{
-				if(x<mn)std::swap(x,mn);
-				int hi=x>>shf;auto&c=ch[hi+1];
-				if(c.mn<0)ch[0].insert(hi);
-				c.insert(x&((1<<shf)-1));
-			}
-		}
-		void pop_min(){
-			if(!shf){
-				msk&=msk-1;mn=msk?tz(msk):-1;
-			}else if(shf<0){
-				int i=mn>>6;wd0[i]&=wd0[i]-1;
-				if(!wd0[i]){
-					int j=i>>6;gr[j]&=gr[j]-1;
-					if(!gr[j]){
-						msk&=msk-1;
-						if(!msk){mn=-1;return;}
-						j=tz(msk);
-					}
-					i=(j<<6)+tz(gr[j]);
-				}
-				mn=(i<<6)+tz(wd0[i]);
-			}else if(ch[0].mn<0)mn=-1;
-			else{
-				int hi=ch[0].mn;auto&c=ch[hi+1];mn=(hi<<shf)+c.mn;c.pop_min();
-				if(c.mn<0)ch[0].pop_min();
-			}
-		}
-	};
-	struct BucketQueue{
-		MinSet ks;Vec<ui>hd;Vec<std::pair<int,ui>>ent;
-		void init(int lb){hd.assign(lb,UINT_MAX);ks.build(32-lz((ui)(lb-1)));}
-		bool empty()const{return ks.mn<0;}
-		void push(int k,int u){
-			ui&h=hd[k];
-			if(h==UINT_MAX)ks.insert(k);
-			ent.emplace_back(u,h);h=ui(ent.size())-1;
-		}
-		II pop(){
-			int k=ks.mn;auto[u,nx]=ent[hd[k]];hd[k]=nx;
-			if(nx==UINT_MAX)ks.pop_min();
-			if(empty())ent.clear();
-			return{k,u};
-		}
-	};
-
-	// HOT queue
-	template<class Key>struct BasicHot{
-		struct Node{Key key;int sl0=-1,pv,nx;int pa,ch,lt,rt,dg;bool mk;};
-		Vec<Node>a;int rt0=-1;
-		void join(int&h,int u){
-			Node&x=a[u];
-			if(h<0){h=u;x.lt=x.rt=u;return;}
-			x.lt=h;x.rt=a[h].rt;a[x.rt].lt=u;a[h].rt=u;
-		}
-		void detach(int&h,int u){
-			Node&x=a[u];
-			if(x.lt==u)h=-1;
-			else{
-				if(h==u)h=x.rt;
-				a[x.rt].lt=x.lt;a[x.lt].rt=x.rt;
-			}
-		}
-		void add_root(int u){
-			a[u].pa=-1;a[u].mk=false;join(rt0,u);
-			if(a[u].key<a[rt0].key)rt0=u;
-		}
-		void fresh(int u){a[u].ch=-1;a[u].dg=0;add_root(u);}
-		void decreased(int u){
-			int x=u,y=a[x].pa;
-			if(y>=0&&a[y].key>a[x].key){
-				for(;;){
-					detach(a[y].ch,x);--a[y].dg;add_root(x);x=y;y=a[x].pa;
-					if(y<0)break;
-					if(!a[x].mk){a[x].mk=true;break;}
-				}
-			}
-			if(a[u].key<a[rt0].key)rt0=u;
-		}
-		void extract(){
-			int u=rt0;detach(rt0,u);
-			while(a[u].ch>=0){int v=a[u].ch;detach(a[u].ch,v);add_root(v);}
-			if(rt0<0)return;
-			int bin[64];int k=2*bt+2;std::fill(bin,bin+k,-1);
-			while(rt0>=0){
-				int v=rt0;detach(rt0,v);int d=a[v].dg;
-				while(bin[d]>=0){
-					int w=bin[d];bin[d]=-1;
-					if(a[w].key<a[v].key)std::swap(v,w);
-					a[w].pa=v;a[w].mk=false;join(a[v].ch,w);d=++a[v].dg;assert(d<k);
-				}
-				bin[d]=v;
-			}
-			for(int i=0;i<k;i++)if(bin[i]>=0)add_root(bin[i]);
-		}
-		struct Links{int pv,nx;};
-		Vec<Links>near;Vi fst;ui bs=0;
-		int order(int u)const{return rad?a[u].rt:int(a[u].key);}
-		struct Group{int parent,pv,size,it[8];};
-		Vec<Group>gs;int cp=0,av=-1,crs=0,top[16],best=INT_MAX;ui occ=0;
-		void forget(){crs=0;av=-1;occ=0;best=INT_MAX;}
-		int make_group(){
-			int g=av;
-			if(g>=0)av=gs[g].pv;
-			else{
-				g=crs++;
-				if(g==int(gs.size()))gs.emplace_back();
-			}
-			gs[g].size=0;gs[g].parent=-1;gs[g].pv=-1;
-			return g;
-		}
-		void release(int g){gs[g].pv=av;av=g;}
-		void put(int g,int u){
-			auto&t=gs[g];assert(t.size<cp);a[u].pa=g;a[u].lt=t.size;t.it[t.size++]=u;
-		}
-		void take(int u){auto&t=gs[a[u].pa];int v=t.it[--t.size];t.it[a[u].lt]=v;a[v].lt=a[u].lt;}
-		int least(int g)const{
-			const auto&t=gs[g];int u=t.it[0];
-			for(int i=1;i<t.size;i++)if(order(t.it[i])<order(u))u=t.it[i];
-			return u;
-		}
-		int minimum()const{
-			int v=-1;
-			for(ui z=occ;z;z&=z-1){
-				int u=least(top[__builtin_ctz(z)]);
-				if(v<0||order(u)<order(v))v=u;
-			}
-			return v;
-		}
-		void meld(int i,int g){
-			while(occ&(1u<<i)){
-				int h=top[i];
-				if(gs[g].size>gs[h].size)std::swap(g,h);
-				while(gs[g].size&&gs[h].size<cp){int x=gs[g].it[gs[g].size-1];take(x);put(h,x);}
-				if(!gs[g].size){release(g);top[i]=h;return;}
-				int x=gs[g].it[gs[g].size-1];take(x);int y=least(h);
-				if(order(y)<order(x)){take(y);put(h,x);x=y;}
-				gs[h].parent=x;gs[h].pv=a[x].ch;a[x].ch=h;++a[x].dg;
-				if(!gs[g].size){release(g);occ&=~(1u<<i);}
-				else top[i]=g;
-				g=make_group();put(g,x);++i;assert(i<16);
-			}
-			top[i]=g;occ|=1u<<i;
-		}
-		void single(int u){int g=make_group();put(g,u);meld(a[u].dg,g);}
-		void open_children(int u){
-			int g=a[u].ch;
-			for(int i=a[u].dg-1;i>=0;i--){
-				int nx=gs[g].pv;gs[g].parent=-1;gs[g].pv=-1;
-				if(gs[g].size)meld(i,g);else release(g);
-				g=nx;
-			}
-			a[u].dg=0;a[u].ch=-1;
-		}
-		void insert_grouped(int u){a[u].ch=-1;a[u].dg=0;best=min(best,order(u));single(u);}
-		void decrease_grouped(int u){
-			best=min(best,order(u));
-			if(gs[a[u].pa].parent<0)return;
-			int held[16],cnt=0,x=u;
-			for(;;){
-				int g=a[x].pa,y=gs[g].parent;take(x);
-				if(y<0){
-					if(!gs[g].size){occ&=~(1u<<a[x].dg);release(g);}
-					break;
-				}
-				if(gs[g].size>=cp/2)break;
-				held[cnt++]=y;x=y;
-			}
-			single(u);
-			while(cnt){int v=held[--cnt];open_children(v);single(v);}
-		}
-		int extract_grouped(){
-			int u=minimum(),g=a[u].pa;assert(order(u)==best);take(u);
-			if(!gs[g].size){occ&=~(1u<<a[u].dg);release(g);}
-			open_children(u);best=occ?order(minimum()):INT_MAX;
-			return u;
-		}
-		int bt=0,rad=0,lv=0,act=0,dep=0;int bk=0,ct=0;ui anc=0;Vi hd;
-		Vec<u64>mks;
-		void init(int lb,int n){
-			int p=32-lz(ui(lb-1));bt=1;while(2*bt*bt*bt<p*p)++bt;
-			lv=(p+bt-1)/bt;rad=1<<bt;cp=1<<min(3,(lv+3)/2);
-			assert(bt<=8&&lv<=4&&cp<=8);dep=lv;bk=lv*rad;
-			a.resize(n);hd.assign(bk+1,-1);mks.assign((bk+63)/64,0);
-			near.resize(n);fst.assign(bk+1,-1);
-		}
-		bool empty()const{return ct==0&&act==0;}
-		int place(ui key)const{
-			ui x=key^anc;
-			if(!x)return bk;
-			int i=(31-lz(x))/bt;
-			return i<dep?bk:i*rad+int((key>>(i*bt))&(rad-1));
-		}
-		int code(ui k)const{
-			ui x=k^bs;
-			if(!x)return 0;
-			int i=(31-lz(x))/bt;
-			return 1+i*rad+int((k>>(i*bt))&(rad-1));
-		}
-		void bind_code(int u,int c){
-			int v=fst[c];near[u]={-1,v};
-			if(v>=0)near[v].pv=u;
-			fst[c]=u;a[u].rt=c;
-		}
-		void unbind_code(int u){
-			auto[p,q]=near[u];
-			if(p>=0)near[p].nx=q;else fst[a[u].rt]=q;
-			if(q>=0)near[q].pv=p;
-		}
-		void lower_code(int u,int c){
-			if(a[u].rt==c)return;
-			assert(c<a[u].rt);unbind_code(u);bind_code(u,c);decrease_grouped(u);
-		}
-		bool refine(int cap){
-			if(!best)return true;
-			if(cap!=INT_MAX&&code(cap)<best)return false;
-			int c=best,v=fst[c];assert(v>=0);ui nx=ui(cap);
-			for(int u=v;u>=0;u=near[u].nx)nx=min(nx,ui(a[u].key));
-			assert(nx>bs&&code(nx)==c);bs=nx;
-			while(fst[c]>=0){int u=fst[c];lower_code(u,code(a[u].key));}
-			return best==0;
-		}
-		void ln(int u,int b){
-			Node&x=a[u];x.pv=-1;x.nx=hd[b];x.sl0=b;
-			if(x.nx>=0)a[x.nx].pv=u;
-			hd[b]=u;
-			if(b==bk){
-				++ct;x.rt=-1;
-				if(dep&&ct<=rad){bind_code(u,code(x.key));insert_grouped(u);}
-			}else{mks[b>>6]|=u64(1)<<(b&63);act|=1<<(b>>6);}
-		}
-		void unlink(int u){
-			Node&x=a[u];int b=x.sl0;
-			if(x.nx>=0)a[x.nx].pv=x.pv;
-			if(x.pv>=0)a[x.pv].nx=x.nx;else hd[b]=x.nx;
-			x.sl0=-1;
-			if(b==bk)--ct;
-			else if(hd[b]<0){
-				mks[b>>6]&=~(u64(1)<<(b&63));
-				if(!mks[b>>6])act&=~(1<<(b>>6));
-			}
-		}
-		void expand(){
-			while(dep&&ct>rad){
-				--dep;
-				for(int v=hd[bk];v>=0;v=a[v].nx)
-					if(a[v].rt>=0)fst[a[v].rt]=-1;
-				forget();ct=0;int u=hd[bk];hd[bk]=-1;
-				while(u>=0){int t=a[u].nx;ln(u,place(a[u].key));u=t;}
-			}
-		}
-		void push(int k,int u){
-			if(empty()){anc=bs=0;dep=lv;}
-			assert(ui(k)>=anc&&ui(k)>=bs);Node&x=a[u];
-			if(x.sl0>=0){
-				assert(k<x.key);
-				if(x.sl0==bk){assert(dep&&place(k)==bk);x.key=k;lower_code(u,code(k));return;}
-				unlink(u);
-			}
-			x.key=k;ln(u,place(k));expand();
-		}
-		bool ready(int cap){
-			while(!ct&&act){
-				int m=__builtin_ctz(ui(act)),b=64*m+tz(mks[m]);
-				int i=b/rad,j=b%rad;ull pre=anc;pre=(pre>>((i+1)*bt))<<((i+1)*bt);
-				pre|=(u64(j)<<(i*bt));
-				if(pre>ui(cap))return false;
-				anc=ui(pre);dep=i;bs=max(bs,anc);
-				while(hd[b]>=0){int u=hd[b];unlink(u);ln(u,bk);}
-				expand();
-			}
-			return ct&&(dep?refine(cap):a[hd[bk]].key<=cap);
-		}
-		II pop(){
-			int u=dep?extract_grouped():hd[bk];
-			if(dep){assert(a[u].rt==0);unbind_code(u);}
-			unlink(u);return{a[u].key,u};
-		}
-	};
-	struct ScanQueue{
-		Vec<ui>hd;Vec<u64>live,sm;Vec<std::pair<int,ui>>cell;ui cur=0,ct=0;
-		void init(int lb){
-			hd.assign(lb,UINT_MAX);live.assign((ui(lb)+63)/64,0);
-			sm.assign((ui(lb)+4095)/4096,0);
-		}
-		void push(int x,int u){
-			ui g=ui(x)>>6;
-			if(!ct||(g>>6)<cur)cur=g>>6;
-			if(!live[g])sm[g>>6]|=u64(1)<<(g&63);
-			++ct;live[g]|=u64(1)<<(x&63);
-			cell.emplace_back(u,hd[x]);hd[x]=ui(cell.size()-1);
-		}
-		II pop(){
-			while(!sm[cur])++cur;
-			ui g=64*cur+tz(sm[cur]);ui x=64*g+tz(live[g]);
-			auto[u,nx]=cell[hd[x]];hd[x]=nx;
-			if(nx==UINT_MAX){
-				live[g]&=live[g]-1;
-				if(!live[g])sm[cur]&=sm[cur]-1;
-			}
-			if(!--ct)cell.clear();
-			return{int(x),u};
-		}
-	};
-	struct AdaptiveQueue{
-		ScanQueue scan;bool us=false,ws=false;BucketQueue lit;BasicHot<int>hot;
-		Vec<char>hv;int lb=0,th=0;
-		void init(int bd,int n){
-			assert(empty());
-			if(lb&&lb!=bd){
-				lit=BucketQueue{};scan=ScanQueue{};
-				if(!hot.a.empty()){hot.forget();hot.init(bd,n);}
-			}
-			lb=bd;int p=32-lz(ui(bd-1)),r=1;
-			int t=max(1,Solver::lg2(p));
-			while(2*r*r*r<p*p)++r;
-			th=max(1,8*((p+r-1)/r)/t);hv.resize(n);
-		}
-		bool empty()const{return!scan.ct&&lit.empty()&&hot.empty();}
-		void push(int key,int u){
-			assert(0<=key&&key<lb);
-			if(us){
-				if(scan.hd.empty())scan.init(lb);
-				scan.push(key,u);return;
-			}
-			if(hv[u]){
-				if(hot.a.empty())hot.init(lb,int(hv.size()));
-				hot.push(key,u);
-			}else{
-				if(lit.hd.empty())lit.init(lb);
-				lit.push(key,u);
-			}
-		}
-		II pop(){
-			if(us)return scan.pop();
-			int cap=lit.empty()?INT_MAX:lit.ks.mn;
-			if(hot.ready(cap))return hot.pop();
-			return lit.pop();
-		}
-	}bq;
-
-	int n;Graph out,rev;Vec<II>es;Vd w,d,p;Vi ord,len,hp,tmp;Vi parent;Vec<char>ins,iq,mk;
-	std::mt19937_64 rng;
-	Vd take_dist(){return std::move(d);}
-	bool used_scaling=false;
-
-	static int checked_size(int n){
-		if(n < 1 || n > INT_MAX/4) throw std::out_of_range("vertex count");
-		return n;
-	}
-	bool started = false;
-	void start(int s){
-		if(started) throw std::logic_error("Use a fresh Solver for each run");
-		if(unsigned(s) >= unsigned(n)) throw std::out_of_range("source");
-		started = true;
-	}
-
-	explicit Solver(int n, u64 seed = std::chrono::steady_clock::now().time_since_epoch().count())
-		: n(checked_size(n)), d(n,INF), hp(n), parent(n,-1), iq(n), mk(n), rng(seed){}
-
-	void reserve_edges(int m){
-		if(m < 0 || m > INT_MAX-n) throw std::out_of_range("edge count");
-		es.reserve(m);
-		w.reserve(m);
-	}
-
-	void add(int u, int v, long long cost){
-		if(unsigned(u) >= unsigned(n) || unsigned(v) >= unsigned(n) || es.size() >= unsigned(INT_MAX-n))
-			throw std::out_of_range("edge");
-		es.emplace_back(u,v);
-		w.push_back(cost);
-	}
-
-	std::vector<int> path_to(int t) const{
-		if(unsigned(t) >= unsigned(n)) throw std::out_of_range("target");
-		return restore_path(parent,t);
-	}
-
-	void improve(int u,int v,I nd,int h){
-		d[v]=nd;hp[v]=hp[u]+1;
-		if(hp[v]>h)fail();
-	}
-
-	// Budgeted relaxations
-	bool quick(int l,int r,int h,int s,ll bud){
-		std::deque<int>q;
-		for(int i=l;i<r;++i){int u=ord[i];d[u]=(s<0||u==s)?0:INF;hp[u]=0;iq[u]=true;}
-		int i=l;
-		while(i<r||!q.empty()){
-			int u;
-			if(i<r)u=ord[i++];
-			else{u=q.front();q.pop_front();}
-			iq[u]=false;
-			if(d[u]==INF)continue;
-			bud-=1LL+out[u].size();
-			if(bud<0){
-				for(;i<r;++i)iq[ord[i]]=false;
-				for(int v:q)iq[v]=false;
-				return false;
-			}
-			for(auto[v,e]:out[u])if(ins[v]&&d[u]+w[e]<d[v]){
-				if(v==s||v==u)fail();
-				if(s>=0)parent[v]=u;
-				improve(u,v,d[u]+w[e],h);
-				if(!iq[v]){iq[v]=true;q.push_back(v);}
-			}
-		}
-		return true;
-	}
-	bool sweep(int s,int rnd=-1){
-		const int N=int(ord.size());
-		for(int u:ord)mk[u]=(d[u]!=INF);
-		if(rnd<0)rnd=lg2(N);
-		for(int rd0=0;rd0<rnd+2;++rd0){
-			bool chg=false;
-			for(int pass=0;pass<2;++pass){
-				for(int i=0;i<N;++i){
-					int u=ord[pass?N-1-i:i];
-					if(!mk[u])continue;
-					mk[u]=false;
-					for(auto[v,e]:out[u])if(d[u]+w[e]<d[v]){
-						if(v==s||u==v)fail();
-						improve(u,v,d[u]+w[e],N-1);parent[v]=u;mk[v]=true;chg=true;
-					}
-				}
-			}
-			if(!chg)return true;
-		}
-		for(int v:ord)mk[v]=false;
-		mk[s]=2;
-		for(int v:ord)if(!mk[v]&&d[v]!=INF){
-			int x=v;
-			while(!mk[x]){mk[x]=1;x=parent[x];}
-			if(mk[x]==1)fail();
-			for(x=v;mk[x]==1;x=parent[x])mk[x]=2;
-		}
-		for(int v:ord)mk[v]=false;
-		return false;
-	}
-
-	Vi ball(const Graph&g,int x,int R){
-		auto&q=bq;Vi sn;tmp[x]=0;q.push(0,x);
-		while(!q.empty()){
-			auto[a,u]=q.pop();
-			if(tmp[u]!=a)continue;
-			sn.push_back(u);
-			for(auto[v,e]:g[u])if(ins[v]&&len[e]<=R-a){
-				if(a+len[e]<tmp[v]){tmp[v]=a+len[e];q.push(tmp[v],v);}
-			}
-		}
-		for(int u:sn)tmp[u]=INT_MAX;
-		return sn;
-	}
-	static int lg2(int x){return x<=1?0:32-lz((ui)(x-1));}
-	bool ms=false,alt=false;Vd oth;Vi pi,ni;Vec<char>mp;int pk=0;
-	int prepare_pivot(int l,int r,int sz0){
-		if(pi.empty()){pi.resize(n);ni.resize(n);mp.resize(n);}
-		Vi todo;todo.reserve(r-l);
-		for(int i=l;i<r;i++){int u=ord[i];ni[u]=pi[u]=mp[u]=0;}
-		for(int i=l;i<r;i++)for(auto[v,e]:out[ord[i]])if(w[e]<0)++ni[v];
-		for(int i=l;i<r;i++)if(!ni[ord[i]])todo.push_back(ord[i]);
-		int low=0;
-		for(int i=0;i<int(todo.size());i++){
-			int u=todo[i];low=min(low,pi[u]);
-			for(auto[v,e]:out[u])if(w[e]<0){
-				pi[v]=min(pi[v],pi[u]+int(w[e]));
-				if(!--ni[v])todo.push_back(v);
-			}
-		}
-		if(int(todo.size())!=r-l)fail();
-		const int sz=min(-low,2*sz0);Vi hd(sz+1,-1);Vec<II>lk;
-		auto push=[&](int u,int key){
-			pi[u]=key;int j=int(lk.size());lk.emplace_back(u,hd[key]);hd[key]=j;
-		};
-		for(int u:todo)push(u,max(0,sz+pi[u]));
-		for(int z=0;z<=sz;++z)while(hd[z]>=0){
-			auto[u,nx]=lk[hd[z]];hd[z]=nx;
-			if(pi[u]!=z)continue;
-			for(auto[v,e]:out[u])if(w[e]>=0&&z+w[e]<pi[v])
-				push(v,z+int(w[e]));
-		}
-		int k=0;
-		for(int u:todo)if(!mp[u])for(auto[v,e]:out[u])
-			if(!mp[v]&&pi[u]+w[e]<pi[v]){assert(w[e]<0);mp[u]=mp[v]=true;k+=2;break;}
-		if(k>=sz0){
-			for(int u:todo)pi[u]=0;
-			k=sz0;
-		}
-		return k;
-	}
-	Vi cr;
-	ull cover_cost(int l,int r,int k){
-		const int P=1+lg2(k);const int pr=max(1,(k+P-1)/P);
-		if(cr.empty())cr.resize(n);
-		for(int i=l;i<r;i++)cr[ord[i]]=0;
-		ull tot=0;
-		for(int i=l;i<r;i++){
-			int u=ord[i],lt=pr;
-			for(auto[v,e]:out[u]){
-				int&b=cr[v];int take=min(lt,min(pr,len[e])-b);
-				if(take<=0)continue;
-				b+=take;lt-=take;
-				if(!lt)break;
-			}
-			tot+=pr-lt;
-		}
-		return 2*tot;
-	}
-	static bool mask_bound(int k,int q,ll V,ull lam,int bt=64){
-		I msk=I(bt)*bt;int P=1+lg2(k),T=1+lg2(P);
-		return lam<=msk*V||I(k)*k*q<=msk*msk*V*V*P*T;
-	}
-	Vec<char>ngc;Vi nh;int nl=0;
-	struct Part{int l,r,h;};
-
-	// Randomized low-diameter decomposition
-	Vec<Part>split(int l,int r,int H,int bs,int sts,int stg,int h,int size){
-		int a=l,b=r;int lg=lg2(bs);int exp=min(lg,1<<stg);
-		int cap=int(min<ll>(size,(16LL*lg)<<exp));int k=1+lg2(cap);
-		auto wd=[&](int i){return H/(8*sts)+H/(16<<i);};
-		int D=wd(stg),lo=0;
-		for(int j=stg+1;j<sts;++j)lo+=wd(j);
-		Vi cs(ord.begin()+l,ord.begin()+r);std::shuffle(cs.begin(),cs.end(),rng);
-		Vec<Part>parts;std::uniform_int_distribution<int>draw(0,2*D-1);int tr=0;
-		for(int x:cs)if(ins[x]&&ngc[x]){
-			if(tr==cap)break;
-			++tr;int z;
-			do{
-				z=draw(rng);
-				for(int i=1;i<k&&z;++i)z=min(z,draw(rng));
-			}while(z>=D);
-			int R=lo+z;auto A=ball(out,x,R),C=ball(rev,x,R);int na=0,nc=0;
-			for(int v:A)na+=ngc[v];
-			for(int v:C)nc+=ngc[v];
-			bool bigA=4LL*na>3LL*size;bool bigC=4LL*nc>3LL*size;
-			if(bigA!=bigC)(bigA?A:C).clear();
-			for(int u:A)mk[u]=1;
-			for(int u:C)if(mk[u])mk[u]=2;
-			int st=a;
-			for(int u:C)if(!mk[u])ord[a++]=u;
-			if(a>st)parts.push_back({st,a,h});
-			st=a;
-			for(int u:C)if(mk[u])ord[a++]=u;
-			if(a>st)parts.push_back({st,a,H/2});
-			int end=b;
-			for(int u:A)if(mk[u]==1)ord[--b]=u;
-			if(b<end)parts.push_back({b,end,h});
-			for(int u:C)ins[u]=false;
-			for(int u:A)ins[u]=mk[u]=false;
-		}
-		if(a<b){
-			parts.push_back({a,b,-1});
-			for(int u:cs)if(ins[u]){ord[a++]=u;ins[u]=false;}
-		}
-		return parts;
-	}
-
-	struct Wave{int gn,hp,ng;};
-	Vec<Wave>pd;
-	template<bool Alt=false>void merge_parts(int l,int r,int h,int lb=-1){
-		if(Alt&&oth.empty())oth.assign(n,INF);
-		bool side=false,ib=true;const bool ss=bq.us;int ct=r-l;
-		if(pd.empty())pd.resize(n);
-		Vi sd,fin,hd;Vec<II>lk;sd.reserve(ct);fin.reserve(ct);
-		for(int i=l;i<r;i++){
-			int u=ord[i];d[u]=0;if constexpr(Alt)oth[u]=pi[u];pd[u]={0,0,0};
-			sd.push_back(u);
-		}
-		auto extend=[&](int u,int v,int e){
-			auto&c=pd[v];I df=d[v]-d[u]-w[e];
-			if(c.gn<0||df<=c.gn)return false;
-			int ln0=hp[u]+1,ns=nh[u]+int(w[e]<0);
-			if(ln0>h||ns>nl||u==v)fail();
-			assert(df<=2*ct+(Alt?pi[v]:0));c={int(df),ln0,ns};
-			return true;
-		};
-		bool fst=true;int peak=0;
-		while(!sd.empty()){
-			if constexpr(Alt){
-				bq.us=side&&ib?false:ss;if(side)ib=false;
-			}else if(lb>=0&&!fst){
-				if(!lb)fail();
-				--lb;
-			}
-			const int sz=fst?2*ct:peak;bool dial=fst||sz<=64+4LL*int(sd.size());
-			if(dial){hd.assign(sz+1,-1);lk.clear();}
-			int crs=0;auto key=[&](int v){return(fst?-int(p[v]):peak)-pd[v].gn;};
-			auto push=[&](int v){
-				int a=key(v);assert(a>=0&&a<=sz);
-				if(dial){
-					int z=int(lk.size());lk.emplace_back(v,hd[a]);hd[a]=z;
-				}else bq.push(a,v);
-			};
-			for(int v:sd)push(v);
-			fin.clear();
-			while(true){
-				int a,u;
-				if(dial){
-					while(crs<=sz&&hd[crs]<0)++crs;
-					if(crs>sz)break;
-					a=crs;auto x=lk[hd[a]];u=x.first;hd[a]=x.second;
-				}else{
-					if(bq.empty())break;
-					std::tie(a,u)=bq.pop();
-				}
-				auto&f=pd[u];
-				if(f.gn<0||a!=key(u))continue;
-				d[u]-=f.gn;hp[u]=f.hp;nh[u]=f.ng;f.gn=-1;fin.push_back(u);
-				for(auto[v,e]:out[u])if(ins[v]&&pd[v].gn>=0&&
-						(side?w[e]+pi[u]>=pi[v]:w[e]+p[u]>=p[v])&&extend(u,v,e))push(v);
-			}
-			for(int u:fin)pd[u].gn=0;
-			sd.clear();peak=0;
-			if constexpr(Alt){
-				for(int u:fin)if(d[u]<oth[u]){
-					int gn=int(oth[u]-d[u]);pd[u]={gn,hp[u],nh[u]};peak=max(peak,gn);
-					sd.push_back(u);
-				}
-				if(sd.empty())break;
-				fst=false;side=!side;d.swap(oth);
-			}else{
-				for(int u:fin)for(auto[v,e]:out[u])if(ins[v]&&w[e]+p[u]<p[v]){
-					bool fresh=pd[v].gn==0;
-					if(extend(u,v,e)){
-						if(fresh)sd.push_back(v);
-						peak=max(peak,pd[v].gn);
-					}
-				}
-				fst=false;
-			}
-		}
-		if(side)d.swap(oth);
-		bq.us=ss;
-	}
-
-	void solve(int l,int r,int hc,int bs=0,int stg=0,int H=0){
-		if(!bs){
-			if(ngc.empty()){ngc.resize(n);nh.resize(n);}
-			for(int i=l;i<r;i++)ngc[ord[i]]=false;
-			for(int i=l;i<r;i++){
-				int u=ord[i];
-				if(!ngc[u])for(auto[v,e]:out[u])if(w[e]<0&&!ngc[v]){ngc[u]=ngc[v]=true;break;}
-			}
-		}
-		int h=min(hc,r-l-1),sz0=0;ll vl=r-l;
-		for(int i=l;i<r;i++){int u=ord[i];ins[u]=true;vl+=out[u].size();sz0+=ngc[u];}
-		if(!bs){
-			if(3LL*(r-l)>=n){
-				int z=l;
-				for(int u=n-1;u>=0;--u)if(ins[u])ord[z++]=u;
-				assert(z==r);
-			}
-			bq.ws=2LL*sz0*sz0<=4096LL*vl*(1+lg2(sz0));pk=prepare_pivot(l,r,sz0);
-			alt=false;ms=bq.ws;
-			if(!ms){
-				ull lam=0;
-				for(int i=l;i<r;i++){
-					int mx=0;
-					for(auto e:rev[ord[i]])mx=max(mx,len[e.id]);
-					lam+=min<ll>(mx,4LL*sz0+2);
-				}
-				ms=mask_bound(sz0,r-l,vl,lam);
-				if(!ms&&cover_cost(l,r,sz0)<=4096ULL*vl)
-					ms=true;
-				if(!ms&&mask_bound(sz0,pk,vl,lam))
-					alt=ms=true;
-			}
-			bq.init(int(min(4LL*(r-l),6LL*max(1,sz0)+1)),n);
-			for(int i=l;i<r;i++){int u=ord[i];bq.hv[u]=1LL+out[u].size()+rev[u].size()>=bq.th;}
-			int lg=1+lg2(sz0);
-			if(sz0&&pk<=lg*(1+lg2(lg))){
-				nl=2*sz0;int hi0=0;
-				for(int i=l;i<r;i++)hi0=max(hi0,pi[ord[i]]);
-				for(int i=l;i<r;i++){int u=ord[i];p[u]=pi[u]-hi0;}
-				bq.us=true;merge_parts(l,r,h,2*pk);
-				for(int i=l;i<r;i++){int u=ord[i];p[u]=d[u];ins[u]=false;}
-				return;
-			}
-		}
-		if(stg==0){bs=sz0;H=min(h,2*sz0);}
-		if(!sz0){
-			for(int i=l;i<r;i++){int u=ord[i];p[u]=0;ins[u]=false;}
-			return;
-		}
-		int sts=1+lg2(lg2(bs));int small=max(32,8*sts);ll wl=4*vl;
-		if(!quick(l,r,h,-1,h<=small?LLONG_MAX:wl)){
-			bool linear=bq.ws||1LL*sz0*H<=4096LL*vl;
-			if(2*sz0<=small){
-				for(int i=l;i<r;i++)p[ord[i]]=0;
-			}else{
-				if(tmp.empty())tmp.assign(n,INT_MAX);
-				bq.us=linear;auto parts=split(l,r,H,bs,sts,stg,h,sz0);
-				for(auto[a,b,g]:parts){
-					if(g<0)solve(a,b,h,bs,stg+1,H);
-					else solve(a,b,g,-1);
-					for(int i=a;i<b;i++)p[ord[i]]-=2*(a-l);
-				}
-				for(int i=l;i<r;i++)ins[ord[i]]=true;
-			}
-			bq.us=linear||ms;nl=2*sz0;
-			if(alt&&2*sz0>small)merge_parts<true>(l,r,h);
-			else merge_parts(l,r,h);
-		}
-		for(int i=l;i<r;i++){int u=ord[i];p[u]=d[u];ins[u]=false;}
-	}
-
-	// Shortest paths after reweighting
-	bool rounded=false;
-	Vd dense_dijkstra(int s){
-		BasicHot<I>h;h.bt=lg2(int(ord.size()));h.a.resize(n);
-		h.a[s].key=d[s]=0;parent[s]=s;h.fresh(s);
-		while(h.rt0>=0){
-			int u=h.rt0;h.extract();
-			for(auto[v,e]:out[u]){
-				I z=d[u]+w[e];
-				if(z>=d[v])continue;
-				bool fst=d[v]==INF;h.a[v].key=d[v]=z;parent[v]=u;
-				if(fst)h.fresh(v);else h.decreased(v);
-			}
-		}
-		return take_dist();
-	}
-	Vd dijkstra(int s){
-		fill_all(d,INF);fill_all(parent,-1);
-		if(w.size()>8*ord.size())return dense_dijkstra(s);
-		Vi pos(n,-1),heap;
-		auto update=[&](int v){
-			int i=pos[v];
-			if(i<0){i=(int)heap.size();heap.push_back(v);}
-			while(i>0&&d[v]<d[heap[(i-1)/2]]){int a=heap[(i-1)/2];heap[i]=a;pos[a]=i;i=(i-1)/2;}
-			heap[i]=v;pos[v]=i;
-		};
-		d[s]=0;parent[s]=s;update(s);
-		while(!heap.empty()){
-			int u=heap.front(),lst=heap.back();heap.pop_back();pos[u]=-1;
-			if(!heap.empty()){
-				int i=0,lim=(int)heap.size();
-				while(2*i+1<lim){
-					int j=2*i+1;
-					if(j+1<lim&&d[heap[j+1]]<d[heap[j]])++j;
-					if(d[lst]<=d[heap[j]])break;
-					heap[i]=heap[j];pos[heap[i]]=i;i=j;
-				}
-				heap[i]=lst;pos[lst]=i;
-			}
-			for(auto[v,e]:out[u])if(d[u]+w[e]<d[v]){d[v]=d[u]+w[e];parent[v]=u;update(v);}
-		}
-		return take_dist();
-	}
-
-	template<bool Light=false>bool dag_try(int s,I cap=0){
-		d[s]=0;ord.reserve(n);ord.push_back(s);
-		for(int v=0;v<n;++v)if(v!=s&&!hp[v])ord.push_back(v);
-		for(std::size_t i=0;i<ord.size();++i){
-			int u=ord[i];I du=d[u];
-			for(auto[v,e]:out[u])if(!Light||w[e]<=cap){
-				if(du!=INF&&du+w[e]<d[v]){
-					if(v==s)fail();
-					d[v]=du+w[e];parent[v]=u;
-				}
-				if(v!=s&&--hp[v]==0)ord.push_back(v);
-			}
-		}
-		if((int)ord.size()==n)return true;
-		ord.clear();
-		return false;
-	}
-	bool light_dag_try(int s){
-		I low=0,hi0=0;
-		for(I x:w){low=min(low,x);hi0=max(hi0,x);}
-		I cap=-2*low;
-		if(low==0||hi0<=cap)return false;
-		fill_all(hp,0);
-		for(int i=0;i<(int)w.size();++i)if(w[i]<=cap)
-			++hp[es[i].second];
-		fill_all(d,INF);
-		if(dag_try<true>(s,cap)){
-			bool valid=true;
-			for(int i=0;i<(int)w.size();++i)if(w[i]>cap){
-				auto[u,v]=es[i];
-				if(d[u]!=INF&&d[u]+w[i]<d[v]){
-					if(v==s)fail();
-					valid=false;
-				}
-			}
-			if(valid)return true;
-		}
-		ord.clear();
-		return false;
-	}
-	I order_from(int s){
-		I low=0;ins.assign(n,false);
-		struct Frame{int u,i,end;};
-		Vec<Frame>stk;stk.reserve(n);
-		auto visit=[&](int v){ins[v]=true;stk.push_back({v,out.off[v],out.off[v+1]});};
-		visit(s);ord.reserve(n);
-		while(!stk.empty()){
-			auto&f=stk.back();
-			if(f.i==f.end){ord.push_back(f.u);stk.pop_back();continue;}
-			auto[v,e]=out.arc[f.i++];low=min(low,w[e]);
-			if(!ins[v])visit(v);
-		}
-		std::reverse(ord.begin(),ord.end());
-		return low;
-	}
-	void light_order(I cap){
-		Vi order,stk,at(n);order.reserve(ord.size());
-		for(int rt0:ord)if(!mk[rt0]){
-			stk.push_back(rt0);mk[rt0]=true;
-			while(!stk.empty()){
-				int u=stk.back();
-				if(at[u]==out[u].size()){order.push_back(u);stk.pop_back();continue;}
-				auto[v,e]=out[u][at[u]++];
-				if(!mk[v]&&w[e]<=cap){mk[v]=true;stk.push_back(v);}
-			}
-		}
-		for(int u:ord)mk[u]=false;
-		std::reverse(order.begin(),order.end());ord.swap(order);
-	}
-	void compact(){
-		Vi pos(n,-1),ke;ke.reserve(w.size());int used=0;
-		for(int u:ord){
-			int st=used;
-			for(auto[v,e]:out[u]){
-				if(pos[v]<st){
-					pos[v]=used;ke.push_back(e);++used;
-				}else{
-					int&id=ke[pos[v]];
-					if(w[e]<w[id])id=e;
-				}
-			}
-		}
-		if(used==(int)w.size())return;
-		Vec<II>E;Vd W;E.reserve(used);W.reserve(used);
-		for(int i=0;i<used;++i){int e=ke[i];E.push_back(es[e]);W.push_back(w[e]);}
-		es.swap(E);w.swap(W);out.build(n,es,false);
-	}
-	Vd sparse(int s,I low){
-		const int N=int(ord.size());Vi own(n,-1),fr;fr.reserve(N);
-		for(int u:ord)hp[u]=0;
-		for(int u:ord)for(auto z:out[u])++hp[z.to];
-		for(int u:ord)if(u==s||hp[u]>=2){own[u]=int(fr.size());fr.push_back(u);}
-		int k=int(fr.size()),src=own[s];int pe=int(w.size())-N+k;Solver sub(k,rng());
-		sub.reserve_edges(pe);Vi orig;orig.reserve(pe);
-		for(int i=0;i<k;i++){d[fr[i]]=0;parent[fr[i]]=-1;}
-		parent[s]=s;
-		for(int i=0;i<(int)fr.size();i++){
-			int u=fr[i];
-			for(auto[v,e]:out[u]){
-				if(v==s||hp[v]>=2){
-					orig.push_back(e);sub.es.emplace_back(own[u],own[v]);
-					sub.w.push_back(d[u]+w[e]);
-				}else{own[v]=own[u];parent[v]=u;d[v]=d[u]+w[e];fr.push_back(v);}
-			}
-		}
-		assert(int(fr.size())==N&&int(sub.w.size())==pe);sub.parent[src]=src;
-		sub.out.build(k,sub.es,false);sub.ins.assign(k,true);sub.ord.reserve(k);
-		auto scan=[&](){
-			sub.ord.clear();
-			for(int u:ord)if(u==s||hp[u]>=2)sub.ord.push_back(own[u]);
-			return sub.quick(0,k,k-1,src,4LL*(k+pe))||
-				sub.sweep(src,lg2(N));
-		};
-		Vd ans;
-		auto differs=[&](){for(I x:w)if(x>-2*low)return true;return false;};
-		if(scan()||(low<0&&differs()&&(light_order(-2*low),scan())))ans=std::move(sub.d);
-		else{
-			sub.ord.clear();fill_all(sub.hp,0);
-			fill_all(sub.parent,-1);
-			fill_all(sub.d,INF);ans=sub.base_run(src);
-			used_scaling=sub.used_scaling;rounded=sub.rounded;
-			if(ans.empty())fail();
-		}
-		for(int u:fr)d[u]+=ans[own[u]];
-		for(int e:orig){
-			auto[u,v]=es[e];
-			if(parent[v]<0&&own[u]==sub.parent[own[v]]&&d[u]+w[e]==d[v])
-				parent[v]=u;
-		}
-		return take_dist();
-	}
-	Vd restore(int s,Vi&tr0,[[maybe_unused]] int N){
-		fill_all(parent,-1);parent[s]=s;
-		tr0.clear();tr0.push_back(s);
-		for(int i=0;i<(int)tr0.size();i++){
-			int u=tr0[i];
-			for(auto[v,e]:out[u])if(parent[v]<0&&d[u]+w[e]==d[v]){parent[v]=u;tr0.push_back(v);}
-		}
-		assert(int(tr0.size())==N);
-		return take_dist();
-	}
-
-	// SCC contraction
-	bool dc=false;
-	Vd kernels(int s,I low){
-		int N=int(ord.size());ll vol=N+(ll)w.size();
-		if(32LL*((ll)w.size()-N+1)>=N){
-			if(quick(0,N,N-1,s,8*vol))return take_dist();
-			if(low<0){
-				auto dfs=ord;light_order(-2*low);
-				if(quick(0,N,N-1,s,4*vol))return take_dist();
-				ord.swap(dfs);
-			}
-		}
-		rev.build(n,es,true);
-		if(2LL*((ll)w.size()-N+1)>=N)Vec<II>().swap(es);
-		Vi cid(n,-1),vx,off(1,0),in(n),od(n);Vec<char>flip;ll wk=0;vx.reserve(N);
-		for(int rt0:ord)if(cid[rt0]<0){
-			int c=int(flip.size()),st=int(vx.size());vx.push_back(rt0);cid[rt0]=c;
-			for(int i=st;i<(int)vx.size();++i){
-				for(auto[v,e]:rev[vx[i]])if(cid[v]<0){cid[v]=c;vx.push_back(v);}
-			}
-			int nc=int(vx.size())-st;int ec=0,a=0,b=0;
-			for(int i=st;i<(int)vx.size();++i){
-				int u=vx[i];
-				for(auto[v,e]:out[u])if(cid[v]==c){
-					if(u==v){
-						if(w[e]<0)fail();
-						continue;
-					}
-					++in[v];++od[u];++ec;
-				}
-			}
-			for(int i=st;i<(int)vx.size();++i){int u=vx[i];a+=(in[u]>1);b+=(od[u]>1);}
-			off.push_back(int(vx.size()));flip.push_back(b<a);
-			if(nc>1){int k=max(1,min(a,b));wk+=1LL*k*(ec-nc+k);}
-		}
-		ll R=(ll)w.size()-N+1;bool thin=(2*R<N);ll cap=vol*(2+lg2(N));
-		if(thin)cap=min(cap,vol+2*R*(2+lg2(N)));
-		dc=wk<=cap;
-		if(!dc){
-			if(thin)return sparse(s,low);
-			if(!low)return dijkstra(s);
-			const bool dn=w.size()>8ULL*N;bool feas=dn&&quick(0,N,N-1,-1,4*vol);
-			if(!feas){
-				if(quick(0,N,N-1,s,8*vol)||sweep(s))return take_dist();
-				light_order(-2*low);
-				if(quick(0,N,N-1,s,4*vol)||sweep(s))return take_dist();
-				if(!dn)feas=quick(0,N,N-1,-1,4*vol);
-			}
-			if(feas){
-				p.swap(d);d.resize(n);
-				for(int u:ord)for(auto[v,e]:out[u])w[e]+=p[u]-p[v];
-				auto ans=dijkstra(s);
-				for(int v:ord)ans[v]+=p[v]-p[s];
-				return ans;
-			}
-		}
-		fill_all(d,INF);d[s]=0;Vd dt(n);Vi ow(n,-1),tr0;
-		struct Arc{int u,v;I wt;};
-		Vec<Arc>arcs;
-		for(int c=0;c<(int)flip.size();++c){
-			int l=off[c],r=off[c+1];
-			if(r-l>1){
-				bool back=flip[c];const Graph&g=back?rev:out;const auto&dg=back?od:in;
-				tr0.clear();arcs.clear();
-				for(int i=l;i<r;++i){
-					int u=vx[i];
-					if(dg[u]>1)tr0.push_back(u);
-				}
-				if(tr0.empty())tr0.push_back(vx[l]);
-				int k=int(tr0.size());
-				for(int i=0;i<k;++i)ow[tr0[i]]=i;
-				for(int i=0;i<(int)tr0.size();++i){
-					int u=tr0[i];
-					for(auto[v,e]:g[u])if(cid[v]==c&&v!=u){
-						if(dg[v]>1||v==tr0[0]){
-							int a=ow[u],b=ow[v];
-							if(back)std::swap(a,b);
-							arcs.push_back({a,b,dt[u]+w[e]});
-						}else{assert(ow[v]<0);ow[v]=ow[u];dt[v]=dt[u]+w[e];tr0.push_back(v);}
-					}
-				}
-				assert((int)tr0.size()==r-l);
-				auto prop=[&](int u){
-					if(d[u]==INF)return;
-					for(auto[v,e]:out[u])if(cid[v]==c&&d[u]+w[e]<d[v])
-						d[v]=d[u]+w[e];
-				};
-				auto fr=[&](){
-					if(!back){for(int i=k;i<r-l;++i)prop(tr0[i]);}
-					else{for(int i=r-l-1;i>=k;--i)prop(tr0[i]);}
-				};
-				fr();
-				if(dc){
-					for(int i=0;i<k;++i)hp[tr0[i]]=0;
-					for(int pass=0;pass<k;++pass){
-						bool chg=false;
-						for(auto[a,b,wt]:arcs){
-							int u=tr0[a],v=tr0[b];
-							if(d[u]!=INF&&d[u]+wt<d[v]){improve(u,v,d[u]+wt,k-1);chg=true;}
-						}
-						if(!chg)break;
-						if(pass==k-1)fail();
-					}
-				}else{
-					I bs=INF;int src=-1,sd=0;
-					for(int i=0;i<k;++i)if(d[tr0[i]]!=INF){src=i;++sd;bs=min(bs,d[tr0[i]]);}
-					assert(sd>0);Solver sub(k+(sd>1),rng());
-					sub.reserve_edges(int(arcs.size())+(sd>1?sd:0));
-					auto add128=[&](int a,int b,I wt){
-						sub.es.emplace_back(a,b);sub.w.push_back(wt);
-					};
-					for(auto[a,b,wt]:arcs)add128(a,b,wt);
-					if(sd>1){
-						src=k;
-						for(int i=0;i<k;++i)if(d[tr0[i]]!=INF)
-							add128(k,i,d[tr0[i]]-bs);
-					}
-					auto ans=sub.base_run(src);
-					used_scaling|=sub.used_scaling;rounded|=sub.rounded;
-					if(ans.empty())fail();
-					for(int i=0;i<k;++i)d[tr0[i]]=bs+ans[i];
-				}
-				for(int i=0;i<k;++i)prop(tr0[i]);
-				fr();
-			}
-			for(int i=l;i<r;++i){
-				int u=vx[i];assert(d[u]!=INF);
-				for(auto[v,e]:out[u])if(cid[v]!=c)
-					d[v]=min(d[v],d[u]+w[e]);
-			}
-		}
-		return restore(s,tr0,N);
-	}
-
-	// Cycle covers and early exits
-	struct Plain{
-		ll val=LLONG_MAX;int par=-1,len=0;
-	};
-	bool two_cover(int s,Vec<Plain>&a){
-		auto&e=out.arc;
-		struct Pairing{ll df;int mt[2];};
-		Vec<Pairing>wk(n);fill_all(hp,-1);
-		for(int u=0;u<n;u++){
-			if(out.off[u+1]-out.off[u]!=2)return false;
-			int j=2*u;
-			if(e[j].to==e[j+1].to)return false;
-			wk[u].df=1LL*e[j].id-e[j+1].id;
-			for(int i=0;i<2;i++){
-				int v=e[j+i].to;
-				if(v==u)return false;
-				int k=hp[v];
-				if(k==-2)return false;
-				if(k<0)hp[v]=j+i;
-				else{wk[k/2].mt[k&1]=j+i;wk[u].mt[i]=k;hp[v]=-2;}
-			}
-		}
-		for(int u=0;u<n;u++){
-			auto&t=wk[u];int a0=t.mt[0],a1=t.mt[1];
-			if(a0/2==u)continue;
-			auto&y=wk[a0/2];y.df+=(a0&1)?t.df:-t.df;y.mt[a0&1]=a1;wk[a1/2].mt[a1&1]=a0;
-		}
-		Vec<Edge>nx(n);
-		for(int u=n-1;u>=0;--u){
-			int k=wk[u].mt[0];int i=hp[u]=k/2==u?(wk[u].df>0):(hp[k/2]==(k&1));
-			nx[u]=e[2*u+i];
-		}
-		int u=s,len=0;ll tot=0;a[s]={0,s,0};
-		do{
-			auto[v,c]=nx[u];tot+=c;++len;
-			if(v==s)break;
-			a[v]={tot,u,len};u=v;
-		}while(true);
-		if(tot<0)fail();
-		if(len!=n)return false;
-		for(int i=0;i<n;i++)for(int j=2*i;j<2*i+2;j++)
-			if(a[i].val+e[j].id<a[e[j].to].val)return false;
-		return true;
-	}
-	bool cover(int s,Vec<Plain>&a,bool*tch=nullptr){
-		const bool full=out.arc.size()==2u*ui(n);auto&off=out.off;
-		struct Pair{Edge ed[2];int peer[2];int pick=-1;};
-		auto rd=[&](int u){
-			int deg=0;
-			for(auto e:out[u])if(e.to!=u&&off[e.to+1]-off[e.to]<=8)
-				for(auto z:out[e.to])if(z.to==u){++deg;break;}
-			return deg;
-		};
-		auto get2=[&](int u,Pair&p){
-			if(off[u+1]-off[u]>8)return false;
-			int ct=0;
-			for(auto e:out[u]){
-				int v=e.to;
-				if(u==v)continue;
-				bool ok=full;
-				if(!ok&&off[v+1]-off[v]<=8)
-					for(auto z:out[v])if(z.to==u){ok=true;break;}
-				if(ok){
-					if(ct==2){
-						int k=0;
-						for(auto z:out[u])if(z.to!=u&&off[z.to+1]-off[z.to]<=8){
-							for(auto f:out[z.to])if(f.to==u){
-								if(rd(z.to)==2){
-									if(k==2)return false;
-									p.ed[k++]=z;
-								}
-								break;
-							}
-						}
-						return k==2&&p.ed[0].to!=p.ed[1].to;
-					}
-					p.ed[ct++]=e;
-				}
-			}
-			return ct==2&&p.ed[0].to!=p.ed[1].to;
-		};
-		Pair pb;
-		if(!get2(s,pb))return false;
-		if(tch)*tch=true;
-		auto rcp=[&](){
-			for(auto e:pb.ed){
-				bool found=false;
-				for(auto z:out[e.to])if(z.to==s){found=true;break;}
-				if(!found)return false;
-			}
-			Vec<std::array<Edge,2>>nx;
-			if(!full)nx.resize(n);
-			for(int u=0;u<n;u++){
-				if(full){
-					if(off[u+1]-off[u]!=2)return false;
-					int v=out.arc[2*u].to,z=out.arc[2*u+1].to;
-					if(v==u||z==u||v==z)return false;
-					continue;
-				}
-				if(u+12<n){
-					for(auto e:out[u+12])if(off[e.to+1]!=off[e.to])
-						pref<0,2>(out.arc.data()+off[e.to]);
-				}
-				Pair p;
-				if(!get2(u,p))return false;
-				nx[u]={p.ed[0],p.ed[1]};
-			}
-			struct Step{int v,fwd,back;};
-			Vec<Step>pth(n);
-			auto row=[&](int v){
-				return full?std::array<Edge,2>{out.arc[2*v],out.arc[2*v+1]}:nx[v];
-			};
-			int x=s,y=s;Edge e=pb.ed[0],z=pb.ed[1];ll f=0,b=0;
-			for(int j=0;j<n/2;j++){
-				int u=e.to,v=z.to;auto a0=row(u),a1=row(v);
-				int i=a0[0].to==x?0:1,k=a1[0].to==y?0:1;
-				if(a0[i].to!=x||a1[k].to!=y)return false;
-				if(1LL*e.id+a0[i].id<0||1LL*z.id+a1[k].id<0)fail();
-				if(u==s||v==s||(u==y&&v==x))return false;
-				if((u==v)!=(2*j+2==n))return false;
-				pth[j]={u,e.id,a0[i].id};pth[n-1-j]={y,a1[k].id,z.id};
-				f+=1LL*e.id+a1[k].id;b+=1LL*z.id+a0[i].id;x=u;y=v;e=a0[i^1];z=a1[k^1];
-			}
-			if(n%2){
-				if(e.to!=y||z.to!=x)return false;
-				if(1LL*e.id+z.id<0)fail();
-				pth[n/2]={y,e.id,z.id};f+=e.id;b+=z.id;
-			}
-			if(min(f,b)<0)fail();
-			a[s]={0,s,0};int lst=s;ll fw=0,bw=b;
-			for(int j=0;j<n-1;j++){
-				if(j+16<n)pref<1,3>(a.data()+pth[j+16].v);
-				int v=pth[j].v;fw+=pth[j].fwd;bw-=pth[j].back;
-				if(fw<=bw)a[v]={fw,lst,j+1};
-				else a[v]={bw,pth[j+1].v,n-1-j};
-				lst=v;
-			}
-			if(full)return true;
-			for(int i=0;i<n;i++){
-				ll du=a[i].val;
-				for(auto[v,c]:out[i])if(du+c<a[v].val)return false;
-			}
-			return true;
-		};
-		if(rcp())return true;
-		if(full)return two_cover(s,a);
-		Vec<Pair>opt(n);Vi xr(n);fill_all(hp,0);
-		for(int u=0;u<n;++u){
-			if(!get2(u,opt[u]))return false;
-			for(auto[v,c]:opt[u].ed){
-				if(++hp[v]>2)return false;
-				xr[v]^=u;
-			}
-		}
-		for(int u=0;u<n;++u)for(int i=0;i<2;i++)
-			opt[u].peer[i]=xr[opt[u].ed[i].to]^u;
-		Vi ls1;ls1.reserve(n);
-		for(int st=0;st<n;st++)if(opt[st].pick<0){
-			ls1.clear();ll df=0;int u=st,t=-1;
-			do{
-				Pair&x=opt[u];int i=x.ed[0].to==t;x.pick=i;ls1.push_back(u);
-				df+=1LL*x.ed[i].id-x.ed[1-i].id;t=x.ed[i].to;u=x.peer[i];
-			}while(u!=st);
-			if(df>0)for(int v:ls1)opt[v].pick^=1;
-		}
-		int u=s,cnt=0;ll tot=0;a[s]={0,s,0};
-		for(;;){
-			auto[v,c]=opt[u].ed[opt[u].pick];tot+=c;++cnt;
-			if(v==s)break;
-			a[v]={tot,u,cnt};u=v;
-		}
-		if(tot<0)fail();
-		if(cnt!=n)return false;
-		for(int v=0;v<n;v++){
-			ll du=a[v].val;
-			for(auto[z,c]:out[v])if(du+c<a[z].val)return false;
-		}
-		return true;
-	}
-	bool first_try(int s){
-		const int m=int(w.size());
-		if(m<2*n)return false;
-		for(I x:w)if(x<INT_MIN||x>INT_MAX)return false;
-		auto&off=out.off;auto&arc=out.arc;off.assign(n+1,0);
-		for(auto[u,v]:es)++off[u];
-		int fx=n>=64?off[0]:0;
-		for(int u=0;u<n;++u){
-			if(off[u]<2)return false;
-			if(off[u]!=fx)fx=0;
-		}
-		std::partial_sum(off.begin(),off.end(),off.begin());arc.resize(m);
-		if(fx&&fx<=8){
-			for(int i=m-1;i>=0;--i){
-				if(i>=24)pref<1,1>(arc.data()+fx*es[i-24].first);
-				auto[u,v]=es[i];arc[--off[u]]={v,int(w[i])};
-			}
-		}else for(int i=m-1;i>=0;--i){
-			if(i>=40)pref<1,3>(off.data()+es[i-40].first);
-			if(i>=20)pref<1,1>(arc.data()+off[es[i-20].first]-1);
-			auto[u,v]=es[i];arc[--off[u]]={v,int(w[i])};
-		}
-		return first_csr(s,fx);
-	}
-
-	template<int D>bool frontier(int s,Vec<Plain>&a){
-		const int m=int(out.arc.size());auto&off=out.off;auto&arc=out.arc;Vi q(n+1);
-		int f=0,b=1;q[0]=s;a[s]={0,s,0};ll bud=6LL*(m+n);
-		while(f!=b){
-			int u=q[f++];if(f>n)f=0;
-			if constexpr(D==0){
-				if(n>=64&&(b>=f?b-f:b-f+n+1)>31){
-					int i=f+31;if(i>n)i-=n+1;pref<0,2>(off.data()+q[i]);
-					i=f+17;if(i>n)i-=n+1;pref<0,3>(a.data()+q[i]);
-					pref<0,2>(arc.data()+off[q[i]]);i=f+6;if(i>n)i-=n+1;
-					int y=q[i];int par=a[y].par;
-					if(par>=0)pref<0,3>(a.data()+par);
-					int j=off[y],k=min(8,off[y+1]-j);
-					for(int t=0;t<k;t++)pref<0,3>(a.data()+arc[j+t].to);
-				}
-			}
-			if constexpr(D>0)if((b>=f?b-f:b-f+n+1)>19){
-				int i=f+(D>=5?16:19);
-				if(i>n)i-=n+1;
-				int x=q[i];pref<0,2>(arc.data()+D*x);
-				if constexpr(D>=5&&D!=8)pref<0,2>(arc.data()+D*x+D-1);
-				pref<0,3>(a.data()+x);i=f+(D>=5?4:5);
-				if(i>n)i-=n+1;
-				int y=q[i];int par=a[y].par;
-				if(par>=0)pref<0,3>(a.data()+par);
-				int pos=D*y;
-				for(int t=0;t<D;t++)pref<0,3>(a.data()+arc[pos+t].to);
-			}
-			int begin=D?D*u:off[u];int end=D?begin+D:off[u+1];
-			if((bud-=1+end-begin)<0)break;
-			auto&x=a[u];int dep=x.len=std::abs(x.len);
-			if(a[x.par].len<0)continue;
-			ll val=x.val;
-			for(int i=begin;i<end;++i){
-				if constexpr(D==0)if(i<end-18)pref<0,3>(a.data()+arc[i+18].to);
-				auto[v,c]=arc[i];ll nd=val+c;auto&y=a[v];
-				if(nd>=y.val)continue;
-				if(v==s||v==u||dep+1>=n)fail();
-				if(y.val!=LLONG_MAX&&y.par>=0){if(x.par==v||a[x.par].par==v)fail();}
-				if(y.len>=0){q[b++]=v;if(b>n)b=0;}
-				y={nd,u,-dep-1};
-			}
-		}
-		return f==b&&bud>=0;
-	}
-	bool first_csr(int s,int fx=0){
-		const int m=int(out.arc.size());Vec<Plain>a(n);
-		auto output=[&](){
-			for(int i=0;i<n;++i){d[i]=a[i].val==LLONG_MAX?INF:I(a[i].val);parent[i]=a[i].par;}
-			ord.push_back(s);
-			return true;
-		};
-		if(n>=64&&m>=3LL*n&&m<=8LL*n&&out.off[s+1]-out.off[s]<=8){
-			int q[256]={s},fst=0,lst=1;a[s]={0,s,1};bool legal=true;
-			while(legal&&fst!=lst){
-				int u=q[fst++&255];auto&x=a[u];x.len=2;
-				if(fst<lst){
-					int t=q[fst&255];if(out.off[t]<m)pref<0,2>(out.arc.data()+out.off[t]);
-				}
-				for(auto[v,c]:out[u]){
-					ll cand=x.val+c;auto&y=a[v];
-					if(cand>=y.val)continue;
-					if(v==u||v==s)fail();
-					if(y.len==2){legal=false;continue;}
-					if(!y.len){
-						if(lst-fst>=32){legal=false;break;}
-						q[lst++&255]=v;
-					}
-					y={cand,u,1};
-				}
-			}
-			if(legal)return output();
-			if(lst<=256){for(int i=0;i<lst;++i)a[q[i]]=Plain{};}
-			else fill_all(a,Plain{});
-		}
-		bool tch=false;
-		if(m<=8LL*n&&cover(s,a,&tch))return output();
-		if(tch){fill_all(hp,0);fill_all(a,Plain{});}
-		bool ok;
-		switch(fx){
-			case 2:ok=frontier<2>(s,a);break;
-			case 3:ok=frontier<3>(s,a);break;
-			case 4:ok=frontier<4>(s,a);break;
-			case 5:ok=frontier<5>(s,a);break;
-			case 6:ok=frontier<6>(s,a);break;
-			case 7:ok=frontier<7>(s,a);break;
-			case 8:ok=frontier<8>(s,a);break;
-			default:ok=frontier<0>(s,a);
-		}
-		if(ok)return output();
-		mk[s]=2;
-		for(int v=0;v<n;++v)if(a[v].par>=0&&!mk[v]){
-			int u=v;
-			while(!mk[u]){mk[u]=1;u=a[u].par;}
-			if(mk[u]==1)fail();
-			for(u=v;mk[u]==1;u=a[u].par)mk[u]=2;
-		}
-		fill_all(mk,0);
-		return false;
-	}
-
-	struct RimStep{ll c=0;int v=-1;bool sn=false;};
-	template<class Get>bool rim(int s,int m,Get get){
-		Vec<RimStep>nx(n);
-		for(int i=0;i<m;++i){
-			if(i+24<m)pref<1,3>(nx.data()+get(i+24).u);
-			auto[u,v,c]=get(i);auto&t=nx[u];
-			if(t.v<0||c<t.c){t.v=v;t.c=c;}
-		}
-		int u=s;I wt=0;Vec<II>pth;pth.reserve(n);
-		for(int i=0;i<n;++i){
-			auto&e=nx[u];if(e.sn)return false;e.sn=true;
-			if(i+1==n){
-				if(e.v==s&&wt+e.c<0)fail();
-				break;
-			}
-			if(e.v<0)return false;
-			wt+=e.c;
-			if(e.v==s){if(wt<0)fail();return false;}
-			pth.emplace_back(u,e.v);u=e.v;
-		}
-		d[s]=0;wt=0;
-		for(int i=0;i<n-1;i++){
-			if(i+20<n-1){
-				auto[v,x]=pth[i+20];pref<0,3>(nx.data()+v);
-				pref<1,3>(d.data()+x);
-			}
-			auto[a,b]=pth[i];wt+=nx[a].c;d[b]=wt;
-		}
-		for(int i=0;i<m;++i){
-			if(i+28<m){
-				auto e=get(i+28);pref<0,3>(d.data()+e.u);
-				pref<0,3>(d.data()+e.v);
-			}
-			auto[a,b,c]=get(i);
-			if(d[a]+c<d[b]){
-				if(a==b||b==s)fail();
-				fill_all(d,INF);return false;
-			}
-		}
-		parent[s]=s;
-		for(auto[a,b]:pth)parent[b]=a;
-		ord.push_back(s);return true;
-	}
-	bool verify_path(int s){
-		for(int i=0;i<(int)es.size();++i){
-			auto[x,y]=es[i];
-			if(d[x]!=INF&&d[x]+w[i]<d[y]){
-				if(y==s)fail();
-				for(int j=0;x!=s;++j,x=parent[x])
-					if(x==y||j>=n)fail();
-				fill_all(hp,0);fill_all(d,INF);
-				fill_all(parent,-1);parent[s]=s;
-				return false;
-			}
-		}
-		ord.push_back(s);
-		return true;
-	}
-	struct Next{int v=-1;ll c=0;};
-	bool star_try(int s){
-		struct Row{int v=-1,deg=0;ll wt=0;};
-		const int m=int(w.size());int ct=1;d[s]=0;
-		auto reset=[&](){
-			fill_all(d,INF);fill_all(parent,-1);
-			parent[s]=s;
-			return false;
-		};
-		for(int j=0;j<m;j++)if(es[j].first==s){
-			int v=es[j].second;
-			if(w[j]>=d[v])continue;
-			if(v==s)fail();
-			if(d[v]==INF)++ct;
-			d[v]=w[j];parent[v]=s;
-		}
-		if(ct<n)return reset();
-		Vec<Row>a(n);
-		for(int j=0;j<m;j++){
-			auto[u,v]=es[j];
-			if(u==s||v==s)continue;
-			I z=w[j]-d[v];
-			if(z>-d[u])continue;
-			if(u==v){if(w[j]<0)fail();continue;}
-			auto&r=a[u];
-			if(r.v<0||z<r.wt-d[r.v]){r.v=v;r.wt=(ll)w[j];}
-		}
-		for(auto&x:a)if(x.v>=0)++a[x.v].deg;
-		auto go0=[&](int u){
-			int v=a[u].v;I z=d[u]+a[u].wt;
-			if(z<d[v]){d[v]=z;parent[v]=u;}
-			return v;
-		};
-		for(int j=0;j<n;++j)if(a[j].deg==0){
-			int u=j;
-			while(a[u].v>=0){
-				a[u].deg=-1;u=go0(u);
-				if(--a[u].deg)break;
-			}
-		}
-		for(int j=0;j<n;++j)if(a[j].deg>0){
-			int u=j;I sum=0;
-			do{
-				a[u].deg=-1;sum+=a[u].wt;u=go0(u);
-			}while(u!=j);
-			if(sum<0)fail();
-			do{u=go0(u);}while(u!=j);
-		}
-		for(int j=0;j<m;++j){
-			auto[u,v]=es[j];
-			if(d[u]+w[j]<d[v]){
-				if(v==s||v==u)fail();
-				return reset();
-			}
-		}
-		ord.push_back(s);return true;
-	}
-
-	int bl=0;
-	bool zero_attempt(int s){
-		const int m=int(w.size());
-		if(m<n||n<2)return false;
-		int th=max(8,2*(m/n));
-		for(auto e:es)++hp[e.first];
-		Vi tm(n,-1),rep;
-		for(int u=0;u<n;u++)if(hp[u]>=th){tm[u]=bl++;rep.push_back(u);}
-		ll vl=0;
-		for(int x:rep)vl+=hp[x];
-		if(!bl||vl+bl<n)return false;
-		for(auto[u,v]:es)if(hp[u]>=th&&hp[v]<th){
-			if(tm[v]!=-1&&tm[v]!=tm[u])return false;
-			tm[v]=tm[u];
-		}
-		if(std::find(tm.begin(),tm.end(),-1)!=tm.end())return false;
-		struct Arc{int v=-1;ll wt=0;};
-		Vec<Arc>nx(n);
-		for(int j=0;j<m;j++){
-			auto[u,v]=es[j];if(tm[u]!=tm[v]||u==v)continue;auto&a=nx[u];
-			if(a.v<0||w[j]<a.wt)a={v,(ll)w[j]};
-		}
-		Vec<char>bad(bl);int ct=0;
-		for(int i=0;i<bl;i++){
-			int b=rep[i],u=b;I x=0;
-			do{
-				if(d[u]!=INF||nx[u].v<0)return false;
-				++ct;d[u]=x;x+=nx[u].wt;parent[nx[u].v]=u;u=nx[u].v;
-			}while(u!=b);
-			if(x>0)return false;
-			bad[i]=x<0;
-		}
-		if(ct!=n)return false;
-		Vi deg(bl),fst(bl,-1),ln(m);
-		for(int j=0;j<m;++j){
-			auto[u,v]=es[j];int a=tm[u],b=tm[v];
-			if(a==b){
-				if(d[u]+w[j]<d[v])bad[a]=true;
-			}else{++deg[b];ln[j]=fst[a];fst[a]=j;}
-		}
-		Vd dist(bl,INF);Vi en(bl,-1),qu;dist[tm[s]]=-d[s];
-		for(int i=0;i<bl;++i)if(!deg[i])qu.push_back(i);
-		for(int i=0;i<int(qu.size());++i){
-			int a=qu[i];
-			if(bad[a]&&dist[a]!=INF)fail();
-			for(int j=fst[a];j!=-1;j=ln[j]){
-				auto[u,v]=es[j];int b=tm[v];
-				if(dist[a]!=INF){
-					I x=dist[a]+d[u]+w[j]-d[v];
-					if(x<dist[b]){dist[b]=x;en[b]=j;}
-				}
-				if(!--deg[b])qu.push_back(b);
-			}
-		}
-		if((int)qu.size()!=bl)return false;
-		for(int u=0;u<n;u++){
-			I x=dist[tm[u]];
-			if(x==INF){d[u]=INF;parent[u]=-1;}
-			else d[u]+=x;
-		}
-		for(int e:en)if(e>=0)parent[es[e].second]=es[e].first;
-		parent[s]=s;
-		return true;
-	}
-	bool path_try(int s){
-		if(n<64||w.size()<std::size_t(n-1))return false;
-		if(32LL*((ll)w.size()-n+1)<n){
-			Vec<Next>nx(n);
-			for(auto[u,v]:es)++hp[v];
-			for(int i=0;i<(int)es.size();++i){
-				auto[u,v]=es[i];
-				if(hp[v]==1||nx[u].v<0)nx[u]={v,(ll)w[i]};
-			}
-			d[s]=0;int u=s;
-			while(true){
-				auto[v,c]=nx[u];
-				if(v<0)break;
-				if(parent[v]!=-1){
-					if(d[u]+c<d[v])fail();
-					break;
-				}
-				parent[v]=u;d[v]=d[u]+c;u=v;
-			}
-		}else{
-			int ct=0;
-			for(auto[u,v]:es)ct+=u==s;
-			if(ct<n/2)return false;
-			if(ct>=n-1&&w.size()>=std::size_t(2*n)){
-				struct Item{int u,v;ll c;};
-				if(rim(s,int(w.size()),[&](int i){return Item{es[i].first,es[i].second,(ll)w[i]};}))return true;
-			}
-			if(ct>=n-1&&(ll)w.size()>=3LL*n-8&&star_try(s))return true;
-			Vec<Next>nx(n);d[s]=0;
-			for(int i=0;i<(int)es.size();++i){
-				auto[u,v]=es[i];ll c=(ll)w[i];
-				if(u==s){
-					if(c<d[v]){
-						if(v==s)fail();
-						d[v]=c;parent[v]=s;
-					}
-				}else if(nx[u].v<0||c<nx[u].c)nx[u]={v,c};
-			}
-			for(int i=0;i<2*n;++i){
-				int u=i<n?i:2*n-1-i;auto[v,c]=nx[u];
-				if(v<0||d[u]==INF)continue;
-				I nd=d[u]+c;
-				if(nd<d[v]){
-					if(v==s||u==v)fail();
-					d[v]=nd;parent[v]=u;
-				}
-			}
-		}
-		return verify_path(s);
-	}
-
-	std::vector<I> run(int s, bool tried=false){
-		start(s);
-		try{
-			parent[s]=s;
-			if(path_try(s))return take_dist();
-			if(w.size()>=2u*ui(n)){
-				if(zero_attempt(s)){return take_dist();}
-				fill_all(hp,0);
-				if(bl){
-					fill_all(parent,-1);parent[s]=s;
-					fill_all(d,INF);
-				}
-			}
-			if(!tried&&first_try(s))return take_dist();
-			out.build(n,es,false,&hp);
-			if(dag_try(s)||light_dag_try(s))return take_dist();
-			I low=order_from(s);compact();
-			return kernels(s,low);
-		}catch(NegativeCycle&){parent.clear();return{};}
-	}
-
-	// Integral reduced costs
-	struct Triggers{
-		using U=u64;Vec<U>top;std::unique_ptr<U[]>bot;std::unique_ptr<int[]>hd;
-		Vi ln;
-		void init(int sl,int m){
-			top.assign((sl+4095)/4096,0);bot.reset(new U[(sl+63)/64]);
-			hd.reset(new int[sl]);ln.resize(m);
-		}
-		void push(int x,int e){
-			int g=x>>6,h=g>>6;U a=U(1)<<(g&63),b=U(1)<<(x&63);
-			if(!(top[h]&a)){top[h]|=a;bot[g]=0;}
-			ln[e]=(bot[g]&b)?hd[x]:-1;hd[x]=e;bot[g]|=b;
-		}
-		int take(int&x,int end){
-			while(x<=end){
-				int g=x>>6,h=g>>6;U msk=top[h]&(~U(0)<<(g&63));
-				if(!msk){x=(h+1)<<12;continue;}
-				int a=(h<<6)+tz(msk);
-				if((a<<6)>end)return-1;
-				U b=bot[a];
-				if(a==g)b&=~U(0)<<(x&63);
-				if(!b){x=(a+1)<<6;continue;}
-				int y=(a<<6)+tz(b);
-				if(y>end)return-1;
-				x=y;int fst=hd[y];bot[a]&=~(U(1)<<(y&63));
-				if(!bot[a])top[h]&=~(U(1)<<(a&63));
-				return fst;
-			}
-			return-1;
-		}
-	};
-	bool ef=false;
-	std::vector<I> run_integer(int s){start(s);ef=true;return base_run(s);}
-	bool gain_try(int s){
-		if(n>(1<<25))return false;
-		const int N=int(ord.size()),m=int(w.size());ll et=0,vol=N+1LL*m;
-		const ll bud=vol*(1+lg2(N));const int lb=int(min(1LL<<27,4096LL*bud));
-		Vd up(n,INF);Vi wk;wk.reserve(N);wk.push_back(s);up[s]=0;
-		for(int i=0;i<N;++i){
-			int u=wk[i];
-			for(auto[v,e]:out[u])if(up[v]==INF){up[v]=up[u]+w[e];wk.push_back(v);}
-		}
-		auto red=[&](int e)->I{auto[u,v]=es[e];return w[e]+up[u]-up[v];};
-		I g=0;bool poss=false;
-		for(int e=0;e<m;++e){
-			I x=red(e);
-			if(x<0){
-				poss=true;
-				if(es[e].second==s||es[e].first==es[e].second)fail();
-				x=-x;
-			}
-			if(g!=1)while(x){I r=g%x;g=x;x=r;}
-		}
-		Vi gn(n);
-		auto finish=[&](){
-			fill_all(d,INF);
-			for(int u:ord)d[u]=up[u]-g*gn[u];
-			fill_all(parent,-1);parent[s]=s;
-			wk.clear();wk.push_back(s);
-			for(std::size_t i=0;i<wk.size();++i){
-				int u=wk[i];
-				for(auto[v,e]:out[u])if(parent[v]<0&&d[v]==d[u]+w[e]){
-					parent[v]=u;wk.push_back(v);
-				}
-			}
-			assert(int(wk.size())==N);
-			return true;
-		};
-		if(!poss)return finish();
-		auto costq=[&](int e)->I{I z=red(e);return g==1?z:z/g;};Vi cap(n),st(n);int tot=0;
-		{
-			Vi ls0(n);
-			for(int j=0;j<m;++j){
-				int v=es[j].second;I z=-costq(j);
-				if(z>ls0[v])ls0[v]=int(min<I>(z,lb+1));
-			}
-			ll D=0;
-			for(int u:ord)D+=ls0[u];
-			D=min(D,lb+1LL);
-			for(int u:ord)cap[u]=int(D);
-			cap[s]=0;Graph back;back.build(n,es,true);Vd ret(n,INF);ret[s]=0;
-			wk.clear();wk.push_back(s);
-			for(std::size_t i=0;i<wk.size();++i){
-				int u=wk[i];I bd=up[u]+ret[u];
-				if(bd<0)fail();
-				cap[u]=int(min<I>(cap[u],bd/g));
-				for(auto[v,e]:back[u])if(ret[v]==INF){ret[v]=ret[u]+w[e];wk.push_back(v);}
-			}
-			for(int v:ord){
-				if(cap[v]>=lb-tot)return false;
-				st[v]=tot;tot+=cap[v]+1;
-			}
-		}
-		Triggers ev;ev.init(tot,m);
-		auto sched=[&](int e,I c){
-			auto[u,v]=es[e];I fst=I(gn[v])+c+1;
-			if(fst<=cap[u])ev.push(st[u]+int(max<I>(0,fst)),e);
-		};
-		for(int j=0;j<m;++j)sched(j,costq(j));
-		Vi lst(n,-1);Vec<char>eq(n,false);std::deque<int>q;
-		for(int u:ord){q.push_back(u);eq[u]=true;}
-		while(!q.empty()){
-			int u=q.front();q.pop_front();eq[u]=false;
-			int x=st[u]+lst[u]+1,end=st[u]+gn[u];lst[u]=gn[u];
-			for(;;){
-				int e=ev.take(x,end);
-				if(e<0)break;
-				while(e>=0){
-					if(++et>bud)return false;
-					int nx=ev.ln[e],v=es[e].second;I c=costq(e),z=gn[u]-c;
-					if(z>gn[v]){
-						if(z>cap[v]||v==u||v==s)fail();
-						gn[v]=int(z);
-						if(!eq[v]){eq[v]=true;q.push_back(v);}
-					}
-					sched(e,c);e=nx;
-				}
-				++x;
-			}
-		}
-		return finish();
-	}
-
-	I divs=1;
-	I normalize(int s,I&low,Vd&rem){
-		Vi q;q.reserve(ord.size());q.push_back(s);
-		fill_all(parent,-1);d[s]=0;parent[s]=s;I g=0;
-		for(std::size_t i=0;i<q.size();i++){
-			int u=q[i];
-			for(auto[v,e]:out[u]){
-				I t=d[u]+w[e];
-				if(parent[v]<0){
-					parent[v]=u;d[v]=t;q.push_back(v);
-				}else{
-					I x=t<d[v]?d[v]-t:t-d[v];
-					while(x){I r=g%x;g=x;x=r;}
-					if(g==1)return 1;
-				}
-			}
-		}
-		if(!g)return 0;
-		rem.resize(n);
-		for(int v:ord){I x=d[v]%g;rem[v]=x<0?x+g:x;}
-		low=0;
-		for(int i=0;i<int(w.size());i++){
-			auto[u,v]=es[i];I x=w[i]+rem[u]-rem[v];assert(x%g==0);
-			w[i]=x/g;low=min(low,w[i]);
-		}
-		return g;
-	}
-	bool wide_probe(const Graph&all,const Vi&vs,const Vd&wt,
-					Vd&pot,I A){
-		const int N=int(vs.size());
-		for(int v:vs){I z=pot[v];d[v]=z/A-(z%A<0);hp[v]=0;iq[v]=true;}
-		ll bud=4LL*(N+(ll)wt.size());std::deque<int>q;int i=N;
-		while(i||!q.empty()){
-			int u;
-			if(i){--i;u=(N==n?i:vs[i]);}
-			else{u=q.front();q.pop_front();}
-			iq[u]=false;
-			if((bud-=1+all[u].size())<0){
-				for(int v:vs)iq[v]=false;
-				return false;
-			}
-			for(auto[v,e]:all[u])if(d[u]+wt[e]<d[v]){
-				if(u==v)fail();
-				improve(u,v,d[u]+wt[e],N-1);
-				if(!iq[v]){
-					iq[v]=true;
-					if(!q.empty()&&d[v]<d[q.front()])q.push_front(v);
-					else q.push_back(v);
-				}
-			}
-		}
-		for(int v:vs)pot[v]=d[v];
-		return true;
-	}
-	ll fb=LLONG_MAX;
-	bool repair(const Graph&all,const Vi&vs,const Vd&wt,
-				Vd&pot,I A,int K,bool detect=false){
-		std::deque<int>q;
-		for(int v:vs){
-			I y=pot[v];d[v]=y/A-(y%A<0);hp[v]=0;iq[v]=true;
-			if(detect)parent[v]=0;
-		}
-		std::size_t j=0;
-		while(j<vs.size()||!q.empty()){
-			int u;
-			if(j<vs.size())u=vs[j++];
-			else{u=q.front();q.pop_front();}
-			iq[u]=false;
-			if(detect&&(fb-=1LL+all[u].size())<0){
-				for(int y:vs)iq[y]=false;
-				return false;
-			}
-			I du=d[u]+hp[u];
-			for(auto[v,e]:all[u]){
-				I x=du+wt[e]-d[v];
-				if(x>=hp[v])continue;
-				if(detect&&(parent[v]=parent[u]+1)>=int(vs.size()))
-					fail();
-				if(x<-K){
-					for(int y:vs)iq[y]=false;
-					return false;
-				}
-				hp[v]=int(x);
-				if(!iq[v]){iq[v]=true;q.push_back(v);}
-			}
-		}
-		for(int v:vs){pot[v]=d[v]+hp[v];}
-		return true;
-	}
-
-	// Scaling
-	Vi sh,is,ls;Vec<char>vis;Vi td;
-	void shift_solve(){
-		ll vl=ord.size();
-		for(int u:ord){ins[u]=true;vl+=out[u].size();}
-		const int q=int(ord.size());bool ok0=quick(0,q,q-1,-1,4LL*vl);
-		for(int u:ord)ins[u]=false;
-		if(ok0){
-			for(int u:ord)p[u]=d[u];
-			return;
-		}
-		if(sh.empty()){sh.resize(n);is.resize(n);ls.resize(n);vis.resize(n);td.resize(n);}
-		Vi tp,ready,fr0;tp.reserve(q);ready.reserve(q);fr0.reserve(q);
-		for(int u:ord){
-			is[u]=ls[u]=vis[u]=0;sh[u]=int(d[u]);td[u]=rev[u].size();
-			for(auto a:rev[u]){if(w[a.id]<=0)++is[u];}
-			if(!td[u])fr0.push_back(u);
-			else if(!is[u])ready.push_back(u);
-		}
-		while(!fr0.empty()||!ready.empty()){
-			auto&ls1=fr0.empty()?ready:fr0;int u=ls1.back();ls1.pop_back();
-			if(vis[u])continue;
-			tp.push_back(u);vis[u]=1;
-			for(auto[v,e]:out[u])if(!vis[v]){
-				--td[v];
-				if(w[e]<=0)--is[v];
-				if(!td[v])fr0.push_back(v);
-				else if(w[e]<=0&&!is[v])ready.push_back(v);
-			}
-		}
-		if(int(tp.size())!=q){
-			if(used_scaling)fail();
-			for(int u:ord)if(!vis[u])tp.push_back(u);
-		}
-		for(int i=0;i<q;i++){int u=tp[i];vis[u]=0;td[u]=i;}
-		Vi hd;Vec<II>lk;int low=0;
-		for(int u:ord)low=min(low,sh[u]);
-		const int floor=-2*(q-1);const int rnd=1+lg2(q);bool clean=false;
-		for(int rd0=0;rd0<rnd;rd0++){
-			bool go=false;
-			for(int u:tp){
-				for(auto[v,e]:out[u]){
-					I val=sh[u]+w[e];
-					if(val>=sh[v])continue;
-					if(v==u||val<floor)fail();
-					if(td[v]<td[u])go=true;
-					sh[v]=int(val);low=min(low,sh[v]);
-				}
-			}
-			if(!go){clean=true;break;}
-			hd.assign(1-low,-1);lk.clear();
-			auto put=[&](int u,int val){
-				sh[u]=val;int z=val-low;
-				int j=int(lk.size());lk.emplace_back(u,hd[z]);hd[z]=j;
-			};
-			for(int u:ord)put(u,sh[u]);
-			for(int z=low;z<=0;z++)while(hd[z-low]>=0){
-				auto[u,nx]=lk[hd[z-low]];hd[z-low]=nx;
-				if(sh[u]!=z)continue;
-				for(auto[v,e]:out[u])if(z+len[e]<sh[v])put(v,z+len[e]);
-			}
-			bool viol=false;
-			for(int u:tp){
-				for(auto[v,e]:out[u])if(w[e]<0&&sh[u]+w[e]<sh[v]){viol=true;break;}
-				if(viol)break;
-			}
-			if(!viol){clean=true;break;}
-		}
-		if(clean){
-			for(int u:ord)p[u]=sh[u];
-			return;
-		}
-		int bd=0;
-		for(int u:ord)for(auto[v,e]:out[u]){
-			w[e]+=sh[u]-sh[v];
-			if(w[e]<0){
-				assert(w[e]>=-2);int b=-int(w[e]);
-				if(b>ls[v]){bd+=b-ls[v];ls[v]=b;}
-			}
-		}
-		for(int u:ord)p[u]=0;
-		if(bd){
-			Vi old;old.swap(ord);
-			auto filter=[&](Graph&g){
-				for(int u:old){
-					int pos=g.off[u];
-					for(auto[v,e]:g[u])if(w[e]<bd){
-						g.arc[pos++]={v,e};len[e]=int(max<I>(0,w[e]));
-						if(!vis[u]){vis[u]=1;ord.push_back(u);}
-					}
-					g.stop[u]=pos;
-				}
-			};
-			filter(out);filter(rev);int ct=int(ord.size());solve(0,ct,ct-1);old.swap(ord);
-		}
-		for(int u:ord){p[u]+=sh[u];assert(p[u]>=-2LL*(q-1)&&p[u]<=0);}
-	}
-
-	Vd base_run(int s){
-		try{
-			parent[s]=s;out.build(n,es,false,&hp);
-			if(dag_try(s))return take_dist();
-			I low=order_from(s);compact();int N=(int)ord.size();
-			if(ef&&gain_try(s))return take_dist();
-			if(low==0)return dijkstra(s);
-			const ll vol=N+(ll)w.size();
-			if(quick(0,N,N-1,s,8*vol)||sweep(s))return take_dist();
-			light_order(-2*low);
-			if(quick(0,N,N-1,s,4*vol)||sweep(s))return take_dist();
-			p.resize(n);
-			if(quick(0,N,N-1,-1,4*vol)){
-				p.swap(d);
-				for(int u:ord)for(auto[v,e]:out[u])w[e]+=p[u]-p[v];
-				auto ans=dijkstra(s);
-				for(int v:ord)ans[v]+=p[v]-p[s];
-				return ans;
-			}
-			if(!ef&&gain_try(s))return take_dist();
-			Vd rem;divs=normalize(s,low,rem);
-			if(!divs)return take_dist();
-			auto undo=[&](Vd ans){
-				if(divs>1)for(int v:ord)ans[v]=ans[v]*divs+rem[v]-rem[s];
-				return ans;
-			};
-			if(low==0)return undo(dijkstra(s));
-			used_scaling=true;const I F=N+1LL;const int m=int(w.size());
-			Graph all=std::move(out);Vi rch=std::move(ord);ord.clear();ord.reserve(N);
-			Vd pot(n),bs;bs.swap(w);w.resize(m);len.resize(m);const Vd wt=bs;
-			for(I&x:bs)x*=F;
-			Vi live(m),sel;std::iota(live.begin(),live.end(),0);sel.reserve(m);
-			Vi ls0(n,0);
-			for(int u:rch)ins[u]=false;
-			for(Graph*g:{&out,&rev}){g->off.assign(n+1,0);g->stop.resize(n);g->arc.resize(m);}
-			const int bitsN=1+lg2(N);
-			const int K=bitsN*(1+lg2(bitsN));
-			fb=(4LL+bitsN)*(N+1LL*m);I need=-low*F;
-			while(need>1){
-				if(need<(K+1)*F&&fb>=N+1LL*m&&(
-					((fb-=5LL*(N+1LL*m)),wide_probe(all,rch,wt,pot,F))||
-					repair(all,rch,wt,pot,F,K,true))){
-					rounded=true;break;
-				}
-				ull hi=(ull)(need>>64);
-				int msb=hi?127-__builtin_clzll(hi):63-__builtin_clzll((ull)need);
-				const int bit=max(0,msb-1);const I unit=I(1)<<bit,msk=unit-1;
-				int bd=0;
-				for(int e:live){
-					auto[u,v]=es[e];I x=bs[e]+pot[u]-pot[v];
-					w[e]=1+(x>=0?((x+msk)>>bit):-((-x)>>bit));
-					if(w[e]<0){
-						int b=int(-w[e]);assert(b<=2);
-						if(b>ls0[v]){bd+=b-ls0[v];ls0[v]=b;}
-					}
-				}
-				assert(bd>0);sel.clear();ord.clear();
-				auto include=[&](int u){
-					if(!ins[u]){ins[u]=true;ord.push_back(u);out.off[u]=rev.off[u]=0;}
-				};
-				for(int e:live)if(w[e]<bd){
-					auto[u,v]=es[e];include(u);include(v);++out.off[u];++rev.off[v];
-					len[e]=int(max<I>(0,w[e]));sel.push_back(e);
-				}
-				int no=0,nr=0;
-				for(int u:ord){
-					ins[u]=false;no+=out.off[u];nr+=rev.off[u];out.stop[u]=out.off[u]=no;
-					rev.stop[u]=rev.off[u]=nr;
-				}
-				for(int j=(int)sel.size()-1;j>=0;--j){
-					int e=sel[j];auto[u,v]=es[e];out.arc[--out.off[u]]={v,e};
-					rev.arc[--rev.off[v]]={u,e};
-				}
-				shift_solve();
-				for(int u:ord){pot[u]+=unit*p[u];ls0[u]=0;}
-				need=0;int keep=0;
-				for(int e:live){
-					auto[u,v]=es[e];I x=bs[e]+pot[u]-pot[v];assert(x>-2*unit);
-					need=max(need,-x);
-					if(x>=0&&(x>>bit)>=2*(N-1))continue;
-					live[keep++]=e;
-				}
-				live.resize(keep);
-			}
-			out=std::move(all);ord=std::move(rch);
-			for(int e=0;e<m;++e){
-				auto[u,v]=es[e];w[e]=(rounded?wt[e]:bs[e]+1)+pot[u]-pot[v];
-				assert(w[e]>=0);
-			}
-			auto ans=dijkstra(s);
-			for(int v:ord){I z=ans[v]-pot[s]+pot[v];ans[v]=rounded?z:z/F-(z%F<0);}
-			return undo(std::move(ans));
-		}catch(NegativeCycle&){parent.clear();return{};}
-	}
-};
-
-inline std::string decimal(I x){
-	if(x == INF) return "INF";
-	std::string s;
-	bool neg = x < 0;
-	do {
-		s += char('0' + std::abs(int(x % 10)));
-		x /= 10;
-	} while(x);
-	if(neg) s += '-';
-	std::reverse(s.begin(), s.end());
-	return s;
+using J=int;using B=bool;using Y=__int128_t;static constexpr Y ii=Y(1)<<125;
+template<class T>static auto Sz(const T&a){return a.size();}
+template<class T>static void Pb(T&a,const typename T::value_type&x){a.push_back(x);}
+template<class T>static bool Em(const T&a){return a.empty();}
+using u64=std::uint64_t;using ll=long long;using ull=unsigned long long;using ui=unsigned;
+using Vi=std::vector<J>;using Vd=std::vector<Y>;using II=std::pair<J,J>;
+template<class T>using V=std::vector<T>;
+template<class T,class U>static void Z(T&a,U x){std::fill(a.begin(),a.end(),x);}[[noreturn]]static void Q(){throw NegativeCycle{};}
+static J tz(u64 x){return __builtin_ctzll(x);}
+static J lz(ui x){return __builtin_clz(x);}
+template<J W,J L>static void pr(const void*p){__builtin_prefetch(p,W,L);}
+struct Ed{J to,id;};
+struct Gr{Vi o,so;using Ro=std::vector<Ed,LineAllocator<Ed>>;Ro S;
+struct Ra{
+using It=Ro::const_iterator;It P,lS;
+It begin()const{return P;}
+It end()const{return lS;}
+J size()const{return J(lS-P);}Ed operator[](J i)const{return P[i];}};Ra operator[](J u)const{return{S.begin()+o[u],S.begin()+(Em(so)?o[u+1]:so[u])};}
+void bu(J n,const V<II>&X,B bW,Vi*ic=nullptr){so.clear();o.assign(n+1,0);if(ic){for(auto[u,v]:X){++o[u];++(*ic)[v];}}else{for(auto[u,v]:X)++o[bW?v:u];}
+std::partial_sum(o.begin(),o.end(),o.begin());S.resize(Sz(X));for(J i=(J)Sz(X)-1;i>=0;--i){auto[u,v]=X[i];if(bW)std::swap(u,v);S[--o[u]]={v,i};}}};
+struct MS{J mn=-1,sf=0;u64 ms=0;V<MS>ch;V<u64>w0,gr;
+void bu(J bt){if(bt<=6)return;if(bt<=18){sf=-1;w0.assign(1<<(bt-6),0);gr.assign(1<<max(0,bt-12),0);return;}sf=bt/2;J h0=bt-sf;ch.resize((1<<h0)+1);ch[0].bu(h0);for(J i=1;i<(J)Sz(ch);++i)ch[i].bu(sf);
 }
-
-}  // namespace negative_sssp_rim
-
-struct NegativeSSSP{
-	using I = negative_sssp_rim::I;
-	using Solver = negative_sssp_rim::Solver;
-	static constexpr I INF = negative_sssp_rim::INF;
-	std::vector<I> dist;
-	std::vector<int> parent;
-	bool has_negative_cycle;
-
-	// graph[u] contains (to, cost) pairs.
-	template<class Edge>
-	NegativeSSSP(const std::vector<std::vector<Edge>>& graph, int source){
-		if(graph.size() > INT_MAX/4 || unsigned(source) >= graph.size())
-			throw std::out_of_range("source");
-		const int n = int(graph.size());
-		Solver solver(n);
-		int m = 0;
-		for(const auto& row : graph){
-			if(row.size() > unsigned(INT_MAX-n-m)) throw std::out_of_range("edge count");
-			m += int(row.size());
-		}
-		solver.reserve_edges(m);
-		for(int u = 0; u < n; ++u){
-			for(const auto& [to, cost] : graph[u]){
-				static_assert(std::is_integral_v<decltype(to)>);
-				static_assert(std::is_integral_v<decltype(cost)> &&
-					std::is_signed_v<decltype(cost)> && sizeof(cost) <= sizeof(long long));
-				if(static_cast<std::size_t>(to) >= graph.size()) throw std::out_of_range("vertex");
-				solver.add(u, int(to), cost);
-			}
-		}
-		dist = solver.run(source);
-		has_negative_cycle = dist.empty();
-		parent = std::move(solver.parent);
-	}
-
-	std::vector<int> path_to(int t) const{
-		if(has_negative_cycle) return {};
-		if(unsigned(t) >= parent.size()) throw std::out_of_range("target");
-		return negative_sssp_rim::restore_path(parent, t);
-	}
-
-	static std::string decimal(I x){ return negative_sssp_rim::decimal(x); }
+void ie(J x){if(!sf){ms|=u64(1)<<x;mn=tz(ms);}else if(sf<0){J i=x>>6,j=i>>6;if(!w0[i]){gr[j]|=1ULL<<(i&63);ms|=1ULL<<j;}w0[i]|=1ULL<<(x&63);if(mn<0||x<mn)mn=x;}else if(mn<0)mn=x;else{if(x<mn)std::swap(x,mn);
+J hi=x>>sf;auto&c=ch[hi+1];if(c.mn<0)ch[0].ie(hi);c.ie(x&((1<<sf)-1));}}
+void pm(){if(!sf){ms&=ms-1;mn=ms?tz(ms):-1;}else if(sf<0){J i=mn>>6;w0[i]&=w0[i]-1;if(!w0[i]){J j=i>>6;gr[j]&=gr[j]-1;if(!gr[j]){ms&=ms-1;if(!ms){mn=-1;return;}j=tz(ms);}i=(j<<6)+tz(gr[j]);}
+mn=(i<<6)+tz(w0[i]);}else if(ch[0].mn<0)mn=-1;else{J hi=ch[0].mn;auto&c=ch[hi+1];mn=(hi<<sf)+c.mn;c.pm();if(c.mn<0)ch[0].pm();}}};
+struct BQ{MS ks;V<ui>hd;V<std::pair<J,ui>>eN;
+void iI(J lb){hd.assign(lb,UINT_MAX);ks.bu(32-lz((ui)(lb-1)));}
+B empty()const{return ks.mn<0;}
+void pu(J k,J u){ui&h=hd[k];if(h==UINT_MAX)ks.ie(k);eN.emplace_back(u,h);h=ui(Sz(eN))-1;}
+II pp(){J k=ks.mn;auto[u,nx]=eN[hd[k]];hd[k]=nx;if(nx==UINT_MAX)ks.pm();if(empty())eN.clear();return{k,u};}};
+template<class Ke>struct BH{
+struct No{Ke ky;J sL=-1,pv,nx;J pa,ch,lt,rt,dg;B mk;};V<No>a;J r0=-1;
+void jo(J&h,J u){No&x=a[u];if(h<0){h=u;x.lt=x.rt=u;return;}x.lt=h;x.rt=a[h].rt;a[x.rt].lt=u;a[h].rt=u;}
+void da(J&h,J u){No&x=a[u];if(x.lt==u)h=-1;else{if(h==u)h=x.rt;a[x.rt].lt=x.lt;a[x.lt].rt=x.rt;}}
+void ad(J u){a[u].pa=-1;a[u].mk=0;jo(r0,u);if(a[u].ky<a[r0].ky)r0=u;}
+void fe(J u){a[u].ch=-1;a[u].dg=0;ad(u);}
+void ds(J u){J x=u,y=a[x].pa;if(y>=0&&a[y].ky>a[x].ky){for(;;){da(a[y].ch,x);--a[y].dg;ad(x);x=y;y=a[x].pa;if(y<0)break;if(!a[x].mk){a[x].mk=1;break;}}}if(a[u].ky<a[r0].ky)r0=u;}
+void er(){J u=r0;da(r0,u);while(a[u].ch>=0){J v=a[u].ch;da(a[u].ch,v);ad(v);}if(r0<0)return;J bi[64];J k=2*bt+2;std::fill(bi,bi+k,-1);while(r0>=0){J v=r0;da(r0,v);J d=a[v].dg;while(bi[d]>=0){J w=bi[d];bi[d]=-1;if(a[w].ky<a[v].ky)std::swap(v,w);
+a[w].pa=v;a[w].mk=0;jo(a[v].ch,w);d=++a[v].dg;assert(d<k);}bi[d]=v;}for(J i=0;i<k;i++)if(bi[i]>=0)ad(bi[i]);}
+struct Li{J pv,nx;};V<Li>ne;Vi P;ui bs=0;
+J oe(J u)const{return ra?a[u].rt:J(a[u].ky);}
+struct Go{J parent,pv,size,it[8];};V<Go>gs;J cp=0,av=-1,cr=0,tO[16],be=INT_MAX;ui oc=0;
+void fg(){cr=0;av=-1;oc=0;be=INT_MAX;}
+J mg(){J g=av;if(g>=0)av=gs[g].pv;else{g=cr++;if(g==J(Sz(gs)))gs.emplace_back();}gs[g].size=0;gs[g].parent=-1;gs[g].pv=-1;return g;}
+void rl(J g){gs[g].pv=av;av=g;}
+void pU(J g,J u){auto&t=gs[g];assert(t.size<cp);a[u].pa=g;a[u].lt=t.size;t.it[t.size++]=u;}
+void tk(J u){auto&t=gs[a[u].pa];J v=t.it[--t.size];t.it[a[u].lt]=v;a[v].lt=a[u].lt;}
+J lE(J g)const{const auto&t=gs[g];J u=t.it[0];for(J i=1;i<t.size;i++)if(oe(t.it[i])<oe(u))u=t.it[i];return u;}
+J mi()const{J v=-1;for(ui z=oc;z;z&=z-1){J u=lE(tO[__builtin_ctz(z)]);if(v<0||oe(u)<oe(v))v=u;}return v;}
+void me(J i,J g){while(oc&(1u<<i)){J h=tO[i];if(gs[g].size>gs[h].size)std::swap(g,h);while(gs[g].size&&gs[h].size<cp){J x=gs[g].it[gs[g].size-1];tk(x);pU(h,x);}if(!gs[g].size){rl(g);tO[i]=h;return;}
+J x=gs[g].it[gs[g].size-1];tk(x);J y=lE(h);if(oe(y)<oe(x)){tk(y);pU(h,x);x=y;}gs[h].parent=x;gs[h].pv=a[x].ch;a[x].ch=h;++a[x].dg;if(!gs[g].size){rl(g);oc&=~(1u<<i);}else tO[i]=g;
+g=mg();pU(g,x);++i;assert(i<16);}tO[i]=g;oc|=1u<<i;}
+void si(J u){J g=mg();pU(g,u);me(a[u].dg,g);}
+void oh(J u){J g=a[u].ch;for(J i=a[u].dg-1;i>=0;i--){J nx=gs[g].pv;gs[g].parent=-1;gs[g].pv=-1;if(gs[g].size)me(i,g);else rl(g);g=nx;}a[u].dg=0;a[u].ch=-1;}
+void ig(J u){a[u].ch=-1;a[u].dg=0;be=min(be,oe(u));si(u);}
+void dp(J u){be=min(be,oe(u));if(gs[a[u].pa].parent<0)return;J hl[16],cn=0,x=u;for(;;){J g=a[x].pa,y=gs[g].parent;tk(x);if(y<0){if(!gs[g].size){oc&=~(1u<<a[x].dg);rl(g);}break;}if(gs[g].size>=cp/2)break;
+hl[cn++]=y;x=y;}si(u);while(cn){J v=hl[--cn];oh(v);si(v);}}
+J eg(){J u=mi(),g=a[u].pa;assert(oe(u)==be);tk(u);if(!gs[g].size){oc&=~(1u<<a[u].dg);rl(g);}oh(u);be=oc?oe(mi()):INT_MAX;return u;}J bt=0,ra=0,lv=0,aC=0,de=0;J bk=0,ct=0;ui ac=0;Vi hd;V<u64>mK;
+void iI(J lb,J n){J p=32-lz(ui(lb-1));bt=1;while(2*bt*bt*bt<p*p)++bt;lv=(p+bt-1)/bt;ra=1<<bt;cp=1<<min(3,(lv+3)/2);assert(bt<=8&&lv<=4&&cp<=8);de=lv;bk=lv*ra;
+a.resize(n);hd.assign(bk+1,-1);mK.assign((bk+63)/64,0);ne.resize(n);P.assign(bk+1,-1);}
+B empty()const{return ct==0&&aC==0;}
+J pl(ui ky)const{ui x=ky^ac;if(!x)return bk;J i=(31-lz(x))/bt;return i<de?bk:i*ra+J((ky>>(i*bt))&(ra-1));}
+J cd(ui k)const{ui x=k^bs;if(!x)return 0;J i=(31-lz(x))/bt;return 1+i*ra+J((k>>(i*bt))&(ra-1));}
+void bc(J u,J c){J v=P[c];ne[u]={-1,v};if(v>=0)ne[v].pv=u;P[c]=u;a[u].rt=c;}
+void uc(J u){auto[p,q]=ne[u];if(p>=0)ne[p].nx=q;else P[a[u].rt]=q;if(q>=0)ne[q].pv=p;}
+void lc(J u,J c){if(a[u].rt==c)return;assert(c<a[u].rt);uc(u);bc(u,c);dp(u);}
+B rf(J ca){if(!be)return 1;if(ca!=INT_MAX&&cd(ca)<be)return 0;J c=be,v=P[c];assert(v>=0);ui nx=ui(ca);for(J u=v;u>=0;u=ne[u].nx)nx=min(nx,ui(a[u].ky));assert(nx>bs&&cd(nx)==c);bs=nx;while(P[c]>=0){J u=P[c];lc(u,cd(a[u].ky));}
+return be==0;}
+void ln(J u,J b){No&x=a[u];x.pv=-1;x.nx=hd[b];x.sL=b;if(x.nx>=0)a[x.nx].pv=u;hd[b]=u;if(b==bk){++ct;x.rt=-1;if(de&&ct<=ra){bc(u,cd(x.ky));ig(u);}}else{mK[b>>6]|=u64(1)<<(b&63);aC|=1<<(b>>6);}}
+void un(J u){No&x=a[u];J b=x.sL;if(x.nx>=0)a[x.nx].pv=x.pv;if(x.pv>=0)a[x.pv].nx=x.nx;else hd[b]=x.nx;x.sL=-1;if(b==bk)--ct;else if(hd[b]<0){mK[b>>6]&=~(u64(1)<<(b&63));if(!mK[b>>6])aC&=~(1<<(b>>6));
+}}
+void ex(){while(de&&ct>ra){--de;for(J v=hd[bk];v>=0;v=a[v].nx)if(a[v].rt>=0)P[a[v].rt]=-1;fg();ct=0;J u=hd[bk];hd[bk]=-1;while(u>=0){J t=a[u].nx;ln(u,pl(a[u].ky));u=t;}}}
+void pu(J k,J u){if(empty()){ac=bs=0;de=lv;}assert(ui(k)>=ac&&ui(k)>=bs);No&x=a[u];if(x.sL>=0){assert(k<x.ky);if(x.sL==bk){assert(de&&pl(k)==bk);x.ky=k;lc(u,cd(k));return;}un(u);}
+x.ky=k;ln(u,pl(k));ex();}
+B ry(J ca){while(!ct&&aC){J m=__builtin_ctz(ui(aC)),b=64*m+tz(mK[m]);J i=b/ra,j=b%ra;ull pE=ac;pE=(pE>>((i+1)*bt))<<((i+1)*bt);pE|=(u64(j)<<(i*bt));if(pE>ui(ca))return 0;
+ac=ui(pE);de=i;bs=max(bs,ac);while(hd[b]>=0){J u=hd[b];un(u);ln(u,bk);}ex();}return ct&&(de?rf(ca):a[hd[bk]].ky<=ca);}
+II pp(){J u=de?eg():hd[bk];if(de){assert(a[u].rt==0);uc(u);}un(u);return{a[u].ky,u};}};
+struct SQ{V<ui>hd;V<u64>li,sm;V<std::pair<J,ui>>ce;ui cu=0,ct=0;
+void iI(J lb){hd.assign(lb,UINT_MAX);li.assign((ui(lb)+63)/64,0);sm.assign((ui(lb)+4095)/4096,0);}
+void pu(J x,J u){ui g=ui(x)>>6;if(!ct||(g>>6)<cu)cu=g>>6;if(!li[g])sm[g>>6]|=u64(1)<<(g&63);++ct;li[g]|=u64(1)<<(x&63);ce.emplace_back(u,hd[x]);hd[x]=ui(Sz(ce)-1);}
+II pp(){while(!sm[cu])++cu;ui g=64*cu+tz(sm[cu]);ui x=64*g+tz(li[g]);auto[u,nx]=ce[hd[x]];hd[x]=nx;if(nx==UINT_MAX){li[g]&=li[g]-1;if(!li[g])sm[cu]&=sm[cu]-1;}if(!--ct)ce.clear();return{J(x),u};}
 };
-
+struct AQ{SQ sc;B us=0,ws=0;BQ lI;BH<J>ho;V<char>hv;J lb=0,th=0;
+void iI(J bd,J n){assert(empty());if(lb&&lb!=bd){lI=BQ{};sc=SQ{};if(!Em(ho.a)){ho.fg();ho.iI(bd,n);}}lb=bd;J p=32-lz(ui(bd-1)),r=1;J t=max(1,Solver::l2(p));while(2*r*r*r<p*p)++r;
+th=max(1,8*((p+r-1)/r)/t);hv.resize(n);}
+B empty()const{return!sc.ct&&Em(lI)&&Em(ho);}
+void pu(J ky,J u){assert(0<=ky&&ky<lb);if(us){if(Em(sc.hd))sc.iI(lb);sc.pu(ky,u);return;}if(hv[u]){if(Em(ho.a))ho.iI(lb,J(Sz(hv)));ho.pu(ky,u);}else{if(Em(lI.hd))lI.iI(lb);lI.pu(ky,u);}}
+II pp(){if(us)return sc.pp();J ca=Em(lI)?INT_MAX:lI.ks.mn;if(ho.ry(ca))return ho.pp();return lI.pp();}}bq;int n;Gr G,re;V<II>X;Vd w,d,p;Vi O,le,hp,tM;Vi parent;V<char>iN,iq,mk;std::mt19937_64 rn;
+Vd ta(){return std::move(d);}bool used_scaling=0;
+static J cc(J n){if(n<1||n>INT_MAX/4)throw std::out_of_range("vertex count");return n;}B sa=0;
+void sT(J s){if(sa)throw std::logic_error("Use a fresh Solver for each run");if(unsigned(s)>=unsigned(n))throw std::out_of_range("source");sa=1;}
+explicit Solver(int n,u64 seed=std::chrono::steady_clock::now().time_since_epoch().count()):n(cc(n)),d(n,ii),hp(n),parent(n,-1),iq(n),mk(n),rn(seed){}
+void reserve_edges(int m){if(m<0||m>INT_MAX-n)throw std::out_of_range("edge count");X.reserve(m);w.reserve(m);}
+void add(int u,int v,long long cost){if(unsigned(u)>=unsigned(n)||unsigned(v)>=unsigned(n)||Sz(X)>=unsigned(INT_MAX-n))throw std::out_of_range("edge");X.emplace_back(u,v);Pb(w,cost);}
+std::vector<int>path_to(int t)const{if(unsigned(t)>=unsigned(n))throw std::out_of_range("target");return restore_path(parent,t);}
+void im(J u,J v,Y nd,J h){d[v]=nd;hp[v]=hp[u]+1;if(hp[v]>h)Q();}
+B qi(J l,J r,J h,J s,ll bU){std::deque<J>q;for(J i=l;i<r;++i){J u=O[i];d[u]=(s<0||u==s)?0:ii;hp[u]=0;iq[u]=1;}J i=l;while(i<r||!Em(q)){J u;if(i<r)u=O[i++];else{u=q.front();q.pop_front();}iq[u]=0;if(d[u]==ii)continue;
+bU-=1LL+G[u].size();if(bU<0){for(;i<r;++i)iq[O[i]]=0;for(J v:q)iq[v]=0;return 0;}for(auto[v,e]:G[u])if(iN[v]&&d[u]+w[e]<d[v]){if(v==s||v==u)Q();if(s>=0)parent[v]=u;im(u,v,d[u]+w[e],h);if(!iq[v]){iq[v]=1;Pb(q,v);}
+}}return 1;}
+B sw(J s,J rN=-1){const J N=J(Sz(O));for(J u:O)mk[u]=(d[u]!=ii);if(rN<0)rN=l2(N);for(J rD=0;rD<rN+2;++rD){B cg=0;for(J pS=0;pS<2;++pS){for(J i=0;i<N;++i){J u=O[pS?N-1-i:i];if(!mk[u])continue;
+mk[u]=0;for(auto[v,e]:G[u])if(d[u]+w[e]<d[v]){if(v==s||u==v)Q();im(u,v,d[u]+w[e],N-1);parent[v]=u;mk[v]=1;cg=1;}}}if(!cg)return 1;}for(J v:O)mk[v]=0;mk[s]=2;for(J v:O)if(!mk[v]&&d[v]!=ii){J x=v;while(!mk[x]){mk[x]=1;x=parent[x];}if(mk[x]==1)Q();for(x=v;mk[x]==1;x=parent[x])mk[x]=2;
+}for(J v:O)mk[v]=0;return 0;}
+Vi bA(const Gr&g,J x,J R){auto&q=bq;Vi sn;tM[x]=0;q.pu(0,x);while(!Em(q)){auto[a,u]=q.pp();if(tM[u]!=a)continue;Pb(sn,u);for(auto[v,e]:g[u])if(iN[v]&&le[e]<=R-a){if(a+le[e]<tM[v]){tM[v]=a+le[e];q.pu(tM[v],v);}
+}}for(J u:sn)tM[u]=INT_MAX;return sn;}
+static J l2(J x){return x<=1?0:32-lz((ui)(x-1));}Vi pi,ni;V<char>mp;J pk=0;
+J pP(J l,J r,J s0){if(Em(pi)){pi.resize(n);ni.resize(n);mp.resize(n);}Vi tD;tD.reserve(r-l);for(J i=l;i<r;i++){J u=O[i];ni[u]=pi[u]=mp[u]=0;}for(J i=l;i<r;i++)for(auto[v,e]:G[O[i]])if(w[e]<0)++ni[v];for(J i=l;i<r;i++)if(!ni[O[i]])Pb(tD,O[i]);
+J M=0;for(J i=0;i<J(Sz(tD));i++){J u=tD[i];M=min(M,pi[u]);for(auto[v,e]:G[u])if(w[e]<0){pi[v]=min(pi[v],pi[u]+J(w[e]));if(!--ni[v])Pb(tD,v);}}if(J(Sz(tD))!=r-l)Q();
+const J sz=min(-M,2*s0);Vi hd(sz+1,-1);V<II>lk;auto pu=[&](J u,J ky){pi[u]=ky;J j=J(Sz(lk));lk.emplace_back(u,hd[ky]);hd[ky]=j;};for(J u:tD)pu(u,max(0,sz+pi[u]));for(J z=0;z<=sz;++z)while(hd[z]>=0){auto[u,nx]=lk[hd[z]];hd[z]=nx;if(pi[u]!=z)continue;for(auto[v,e]:G[u])if(w[e]>=0&&z+w[e]<pi[v])pu(v,z+J(w[e]));
+}J k=0;for(J u:tD)if(!mp[u])for(auto[v,e]:G[u])if(!mp[v]&&pi[u]+w[e]<pi[v]){assert(w[e]<0);mp[u]=mp[v]=1;k+=2;break;}if(k>=s0){for(J u:tD)pi[u]=0;k=s0;}return k;}V<char>nG;Vi nh;J nl=0;
+struct Pr{J l,r,h;};V<Pr>sp(J l,J r,J H,J bs,J ss,J sg,J h,J size){J a=l,b=r;J lg=l2(bs);J exp=min(lg,1<<sg);J ca=J(min<ll>(size,(16LL*lg)<<exp));J k=1+l2(ca);
+auto wd=[&](J i){return H/(8*ss)+H/(16<<i);};J D=wd(sg),lo=0;for(J j=sg+1;j<ss;++j)lo+=wd(j);Vi cs(O.begin()+l,O.begin()+r);std::shuffle(cs.begin(),cs.end(),rn);
+V<Pr>pR;std::uniform_int_distribution<J>dw(0,2*D-1);J tr=0;for(J x:cs)if(iN[x]&&nG[x]){if(tr==ca)break;++tr;J z;do{z=dw(rn);for(J i=1;i<k&&z;++i)z=min(z,dw(rn));}while(z>=D);
+J R=lo+z;auto A=bA(G,x,R),C=bA(re,x,R);J na=0,nc=0;for(J v:A)na+=nG[v];for(J v:C)nc+=nG[v];B bg=4LL*na>3LL*size;B bC=4LL*nc>3LL*size;if(bg!=bC)(bg?A:C).clear();for(J u:A)mk[u]=1;for(J u:C)if(mk[u])mk[u]=2;
+J st=a;for(J u:C)if(!mk[u])O[a++]=u;if(a>st)Pb(pR,{st,a,h});st=a;for(J u:C)if(mk[u])O[a++]=u;if(a>st)Pb(pR,{st,a,H/2});J end=b;for(J u:A)if(mk[u]==1)O[--b]=u;if(b<end)Pb(pR,{b,end,h});for(J u:C)iN[u]=0;for(J u:A)iN[u]=mk[u]=0;
+}if(a<b){Pb(pR,{a,b,-1});for(J u:cs)if(iN[u]){O[a++]=u;iN[u]=0;}}return pR;}
+struct Wa{J gn,hp,ng;};V<Wa>pd;
+void mr(J l,J r,J h,J lb=-1){J ct=r-l;if(Em(pd))pd.resize(n);Vi sd,fi,hd;V<II>lk;sd.reserve(ct);fi.reserve(ct);for(J i=l;i<r;i++){J u=O[i];d[u]=0;pd[u]={0,0,0};Pb(sd,u);}auto ee=[&](J u,J v,J e){auto&c=pd[v];Y df=d[v]-d[u]-w[e];if(c.gn<0||df<=c.gn)return 0;
+J lN=hp[u]+1,ns=nh[u]+J(w[e]<0);if(lN>h||ns>nl||u==v)Q();assert(df<=2*ct);c={J(df),lN,ns};return 1;};B P=1;J pK=0;while(!Em(sd)){if(lb>=0&&!P&&!lb--)Q();
+const J sz=P?2*ct:pK;B dl=P||sz<=64+4LL*J(Sz(sd));if(dl){hd.assign(sz+1,-1);lk.clear();}J cr=0;auto ky=[&](J v){return(P?-J(p[v]):pK)-pd[v].gn;};auto pu=[&](J v){J a=ky(v);assert(a>=0&&a<=sz);if(dl){J z=J(Sz(lk));lk.emplace_back(v,hd[a]);hd[a]=z;
+}else bq.pu(a,v);};for(J v:sd)pu(v);fi.clear();while(1){J a,u;if(dl){while(cr<=sz&&hd[cr]<0)++cr;if(cr>sz)break;a=cr;auto x=lk[hd[a]];u=x.first;hd[a]=x.second;}else{if(Em(bq))break;
+std::tie(a,u)=bq.pp();}auto&f=pd[u];if(f.gn<0||a!=ky(u))continue;d[u]-=f.gn;hp[u]=f.hp;nh[u]=f.ng;f.gn=-1;Pb(fi,u);for(auto[v,e]:G[u])if(iN[v]&&pd[v].gn>=0&&w[e]+p[u]>=p[v]&&ee(u,v,e))pu(v);}for(J u:fi)pd[u].gn=0;
+sd.clear();pK=0;for(J u:fi)for(auto[v,e]:G[u])if(iN[v]&&w[e]+p[u]<p[v]){B fe=pd[v].gn==0;if(ee(u,v,e)){if(fe)Pb(sd,v);pK=max(pK,pd[v].gn);}}P=0;}}
+void sv(J l,J r,J hc,J bs=0,J sg=0,J H=0){if(!bs){if(Em(nG)){nG.resize(n);nh.resize(n);}for(J i=l;i<r;i++)nG[O[i]]=0;for(J i=l;i<r;i++){J u=O[i];if(!nG[u])for(auto[v,e]:G[u])if(w[e]<0&&!nG[v]){nG[u]=nG[v]=1;break;}
+}}J h=min(hc,r-l-1),s0=0;ll vl=r-l;for(J i=l;i<r;i++){J u=O[i];iN[u]=1;vl+=G[u].size();s0+=nG[u];}if(!bs){if(3LL*(r-l)>=n){J z=l;for(J u=n-1;u>=0;--u)if(iN[u])O[z++]=u;assert(z==r);}
+bq.ws=2LL*s0*s0<=4096LL*vl*(1+l2(s0));pk=pP(l,r,s0);bq.iI(J(min(4LL*(r-l),6LL*max(1,s0)+1)),n);for(J i=l;i<r;i++){J u=O[i];bq.hv[u]=1LL+G[u].size()+re[u].size()>=bq.th;}J lg=1+l2(s0);if(s0&&pk<=lg*(1+l2(lg))){nl=2*s0;J h0=0;for(J i=l;i<r;i++)h0=max(h0,pi[O[i]]);for(J i=l;i<r;i++){J u=O[i];p[u]=pi[u]-h0;}
+bq.us=1;mr(l,r,h,2*pk);for(J i=l;i<r;i++){J u=O[i];p[u]=d[u];iN[u]=0;}return;}}if(sg==0){bs=s0;H=min(h,2*s0);}if(!s0){for(J i=l;i<r;i++){J u=O[i];p[u]=0;iN[u]=0;}return;}
+J ss=1+l2(l2(bs));J sM=max(32,8*ss);ll wl=4*vl;if(!qi(l,r,h,-1,h<=sM?LLONG_MAX:wl)){B lr=bq.ws||1LL*s0*H<=4096LL*vl;if(2*s0<=sM){for(J i=l;i<r;i++)p[O[i]]=0;}else{if(Em(tM))tM.assign(n,INT_MAX);
+bq.us=lr;auto pR=sp(l,r,H,bs,ss,sg,h,s0);for(auto[a,b,g]:pR){if(g<0)sv(a,b,h,bs,sg+1,H);else sv(a,b,g,-1);for(J i=a;i<b;i++)p[O[i]]-=2*(a-l);}for(J i=l;i<r;i++)iN[O[i]]=1;}
+bq.us=1;nl=2*s0;mr(l,r,h);}for(J i=l;i<r;i++){J u=O[i];p[u]=d[u];iN[u]=0;}}bool rounded=0;
+Vd dd(J s){BH<Y>h;h.bt=l2(J(Sz(O)));h.a.resize(n);h.a[s].ky=d[s]=0;parent[s]=s;h.fe(s);while(h.r0>=0){J u=h.r0;h.er();for(auto[v,e]:G[u]){Y z=d[u]+w[e];if(z>=d[v])continue;
+B P=d[v]==ii;h.a[v].ky=d[v]=z;parent[v]=u;if(P)h.fe(v);else h.ds(v);}}return ta();}
+Vd dj(J s){Z(d,ii);Z(parent,-1);if(Sz(w)>8*Sz(O))return dd(s);Vi ps(n,-1),he;auto ud=[&](J v){J i=ps[v];if(i<0){i=(J)Sz(he);Pb(he,v);}while(i>0&&d[v]<d[he[(i-1)/2]]){J a=he[(i-1)/2];he[i]=a;ps[a]=i;i=(i-1)/2;}
+he[i]=v;ps[v]=i;};d[s]=0;parent[s]=s;ud(s);while(!Em(he)){J u=he.front(),lS=he.back();he.pop_back();ps[u]=-1;if(!Em(he)){J i=0,lm=(J)Sz(he);while(2*i+1<lm){J j=2*i+1;if(j+1<lm&&d[he[j+1]]<d[he[j]])++j;if(d[lS]<=d[he[j]])break;
+he[i]=he[j];ps[he[i]]=i;i=j;}he[i]=lS;ps[lS]=i;}for(auto[v,e]:G[u])if(d[u]+w[e]<d[v]){d[v]=d[u]+w[e];parent[v]=u;ud(v);}}return ta();}
+template<B Lg=0>B dr(J s,Y ca=0){d[s]=0;O.reserve(n);Pb(O,s);for(J v=0;v<n;++v)if(v!=s&&!hp[v])Pb(O,v);for(std::size_t i=0;i<Sz(O);++i){J u=O[i];Y du=d[u];for(auto[v,e]:G[u])if(!Lg||w[e]<=ca){if(du!=ii&&du+w[e]<d[v]){if(v==s)Q();
+d[v]=du+w[e];parent[v]=u;}if(v!=s&&--hp[v]==0)Pb(O,v);}}if((J)Sz(O)==n)return 1;O.clear();return 0;}
+B ld(J s){Y M=0,h0=0;for(Y x:w){M=min(M,x);h0=max(h0,x);}Y ca=-2*M;if(M==0||h0<=ca)return 0;Z(hp,0);for(J i=0;i<(J)Sz(w);++i)if(w[i]<=ca)++hp[X[i].second];Z(d,ii);if(dr<1>(s,ca)){B vd=1;for(J i=0;i<(J)Sz(w);++i)if(w[i]>ca){auto[u,v]=X[i];if(d[u]!=ii&&d[u]+w[i]<d[v]){if(v==s)Q();
+vd=0;}}if(vd)return 1;}O.clear();return 0;}
+Y of(J s){Y M=0;iN.assign(n,0);
+struct Fr{J u,i,end;};V<Fr>sk;sk.reserve(n);auto vt=[&](J v){iN[v]=1;Pb(sk,{v,G.o[v],G.o[v+1]});};vt(s);O.reserve(n);while(!Em(sk)){auto&f=sk.back();if(f.i==f.end){Pb(O,f.u);sk.pop_back();continue;}
+auto[v,e]=G.S[f.i++];M=min(M,w[e]);if(!iN[v])vt(v);}std::reverse(O.begin(),O.end());return M;}
+void lh(Y ca){Vi oe,sk,at(n);oe.reserve(Sz(O));for(J r0:O)if(!mk[r0]){Pb(sk,r0);mk[r0]=1;while(!Em(sk)){J u=sk.back();if(at[u]==G[u].size()){Pb(oe,u);sk.pop_back();continue;}
+auto[v,e]=G[u][at[u]++];if(!mk[v]&&w[e]<=ca){mk[v]=1;Pb(sk,v);}}}for(J u:O)mk[u]=0;std::reverse(oe.begin(),oe.end());O.swap(oe);}
+void cm(){Vi ps(n,-1),ke;ke.reserve(Sz(w));J ue=0;for(J u:O){J st=ue;for(auto[v,e]:G[u]){if(ps[v]<st){ps[v]=ue;Pb(ke,e);++ue;}else{J&id=ke[ps[v]];if(w[e]<w[id])id=e;}}}if(ue==(J)Sz(w))return;
+V<II>E;Vd W;E.reserve(ue);W.reserve(ue);for(J i=0;i<ue;++i){J e=ke[i];Pb(E,X[e]);Pb(W,w[e]);}X.swap(E);w.swap(W);G.bu(n,X,0);}
+Vd sP(J s,Y M){const J N=J(Sz(O));Vi on(n,-1),fr;fr.reserve(N);for(J u:O)hp[u]=0;for(J u:O)for(auto z:G[u])++hp[z.to];for(J u:O)if(u==s||hp[u]>=2){on[u]=J(Sz(fr));Pb(fr,u);}
+J k=J(Sz(fr)),sr=on[s];J pe=J(Sz(w))-N+k;Solver su(k,rn());su.reserve_edges(pe);Vi oi;oi.reserve(pe);for(J i=0;i<k;i++){d[fr[i]]=0;parent[fr[i]]=-1;}parent[s]=s;for(J i=0;i<(J)Sz(fr);i++){J u=fr[i];for(auto[v,e]:G[u]){if(v==s||hp[v]>=2){Pb(oi,e);su.X.emplace_back(on[u],on[v]);
+Pb(su.w,d[u]+w[e]);}else{on[v]=on[u];parent[v]=u;d[v]=d[u]+w[e];Pb(fr,v);}}}assert(J(Sz(fr))==N&&J(Sz(su.w))==pe);su.parent[sr]=sr;su.G.bu(k,su.X,0);su.iN.assign(k,1);su.O.reserve(k);
+auto sc=[&](){su.O.clear();for(J u:O)if(u==s||hp[u]>=2)Pb(su.O,on[u]);return su.qi(0,k,k-1,sr,4LL*(k+pe))||su.sw(sr,l2(N));};Vd an;auto dI=[&](){for(Y x:w)if(x>-2*M)return 1;return 0;};if(sc()||(M<0&&dI()&&(lh(-2*M),sc())))an=std::move(su.d);else{su.O.clear();Z(su.hp,0);
+Z(su.parent,-1);Z(su.d,ii);an=su.br(sr);used_scaling=su.used_scaling;rounded=su.rounded;if(Em(an))Q();}for(J u:fr)d[u]+=an[on[u]];for(J e:oi){auto[u,v]=X[e];if(parent[v]<0&&on[u]==su.parent[on[v]]&&d[u]+w[e]==d[v])parent[v]=u;
+}return ta();}
+void rs(J s,Vi&t0,[[maybe_unused]]J N){Z(parent,-1);parent[s]=s;t0.clear();Pb(t0,s);for(J i=0;i<(J)Sz(t0);i++){J u=t0[i];for(auto[v,e]:G[u])if(parent[v]<0&&d[u]+w[e]==d[v]){parent[v]=u;Pb(t0,v);}
+}assert(J(Sz(t0))==N);}
+B ti(J s,J N,ll vo,Y M){if(qi(0,N,N-1,s,8*vo)||sw(s))return 1;lh(-2*M);return qi(0,N,N-1,s,4*vo)||sw(s);}
+Vd rw(J s){p.swap(d);d.resize(n);for(J u:O)for(auto[v,e]:G[u])w[e]+=p[u]-p[v];auto an=dj(s);for(J v:O)an[v]+=p[v]-p[s];return an;}B dc=0;
+Vd kr(J s,Y M){J N=J(Sz(O));ll vo=N+(ll)Sz(w);if(32LL*((ll)Sz(w)-N+1)>=N){if(qi(0,N,N-1,s,8*vo))return ta();if(M<0){auto dF=O;lh(-2*M);if(qi(0,N,N-1,s,4*vo))return ta();O.swap(dF);}}re.bu(n,X,1);if(2LL*((ll)Sz(w)-N+1)>=N)V<II>().swap(X);
+Vi ci(n,-1),vx,o(1,0),in(n),od(n);V<char>fl;ll wk=0;vx.reserve(N);for(J r0:O)if(ci[r0]<0){J c=J(Sz(fl)),st=J(Sz(vx));Pb(vx,r0);ci[r0]=c;for(J i=st;i<(J)Sz(vx);++i){for(auto[v,e]:re[vx[i]])if(ci[v]<0){ci[v]=c;Pb(vx,v);}
+}J nc=J(Sz(vx))-st;J ec=0,a=0,b=0;for(J i=st;i<(J)Sz(vx);++i){J u=vx[i];for(auto[v,e]:G[u])if(ci[v]==c){if(u==v){if(w[e]<0)Q();continue;}++in[v];++od[u];++ec;}}for(J i=st;i<(J)Sz(vx);++i){J u=vx[i];a+=(in[u]>1);b+=(od[u]>1);}
+Pb(o,J(Sz(vx)));Pb(fl,b<a);if(nc>1){J k=max(1,min(a,b));wk+=1LL*k*(ec-nc+k);}}ll R=(ll)Sz(w)-N+1;B tn=(2*R<N);ll ca=vo*(2+l2(N));if(tn)ca=min(ca,vo+2*R*(2+l2(N)));dc=wk<=ca;if(!dc){if(tn)return sP(s,M);if(!M)return dj(s);
+const B dn=Sz(w)>8ULL*N;B fa=dn&&qi(0,N,N-1,-1,4*vo);if(!fa){if(ti(s,N,vo,M))return ta();if(!dn)fa=qi(0,N,N-1,-1,4*vo);}if(fa)return rw(s);}Z(d,ii);d[s]=0;Vd dt(n);Vi ow(n,-1),t0;
+struct Ar{J u,v;Y wt;};V<Ar>ar;for(J c=0;c<(J)Sz(fl);++c){J l=o[c],r=o[c+1];if(r-l>1){B back=fl[c];const Gr&g=back?re:G;const auto&dg=back?od:in;t0.clear();ar.clear();for(J i=l;i<r;++i){J u=vx[i];if(dg[u]>1)Pb(t0,u);
+}if(Em(t0))Pb(t0,vx[l]);J k=J(Sz(t0));for(J i=0;i<k;++i)ow[t0[i]]=i;for(J i=0;i<(J)Sz(t0);++i){J u=t0[i];for(auto[v,e]:g[u])if(ci[v]==c&&v!=u){if(dg[v]>1||v==t0[0]){J a=ow[u],b=ow[v];if(back)std::swap(a,b);
+Pb(ar,{a,b,dt[u]+w[e]});}else{assert(ow[v]<0);ow[v]=ow[u];dt[v]=dt[u]+w[e];Pb(t0,v);}}}assert((J)Sz(t0)==r-l);auto pO=[&](J u){if(d[u]==ii)return;for(auto[v,e]:G[u])if(ci[v]==c&&d[u]+w[e]<d[v])d[v]=d[u]+w[e];
+};auto fr=[&](){if(!back){for(J i=k;i<r-l;++i)pO(t0[i]);}else{for(J i=r-l-1;i>=k;--i)pO(t0[i]);}};fr();if(dc){for(J i=0;i<k;++i)hp[t0[i]]=0;for(J pS=0;pS<k;++pS){B cg=0;for(auto[a,b,wt]:ar){J u=t0[a],v=t0[b];if(d[u]!=ii&&d[u]+wt<d[v]){im(u,v,d[u]+wt,k-1);cg=1;}
+}if(!cg)break;if(pS==k-1)Q();}}else{Y bs=ii;J sr=-1,sd=0;for(J i=0;i<k;++i)if(d[t0[i]]!=ii){sr=i;++sd;bs=min(bs,d[t0[i]]);}assert(sd>0);Solver su(k+(sd>1),rn());
+su.reserve_edges(J(Sz(ar))+(sd>1?sd:0));auto a2=[&](J a,J b,Y wt){su.X.emplace_back(a,b);Pb(su.w,wt);};for(auto[a,b,wt]:ar)a2(a,b,wt);if(sd>1){sr=k;for(J i=0;i<k;++i)if(d[t0[i]]!=ii)a2(k,i,d[t0[i]]-bs);
+}auto an=su.br(sr);used_scaling|=su.used_scaling;rounded|=su.rounded;if(Em(an))Q();for(J i=0;i<k;++i)d[t0[i]]=bs+an[i];}for(J i=0;i<k;++i)pO(t0[i]);fr();}for(J i=l;i<r;++i){J u=vx[i];assert(d[u]!=ii);for(auto[v,e]:G[u])if(ci[v]!=c)d[v]=min(d[v],d[u]+w[e]);
+}}rs(s,t0,N);return ta();}
+struct Pl{ll va=LLONG_MAX;J pA=-1,le=0;};
+B tw(J s,V<Pl>&a){auto&e=G.S;
+struct Pi{ll df;J mt[2];};V<Pi>wk(n);Z(hp,-1);for(J u=0;u<n;u++){J j=2*u;if(e[j].to==e[j+1].to)return 0;wk[u].df=1LL*e[j].id-e[j+1].id;for(J i=0;i<2;i++){J v=e[j+i].to;if(v==u)return 0;J k=hp[v];if(k==-2)return 0;if(k<0)hp[v]=j+i;else{wk[k/2].mt[k&1]=j+i;wk[u].mt[i]=k;hp[v]=-2;}
+}}for(J u=0;u<n;u++){auto&t=wk[u];J a0=t.mt[0],a1=t.mt[1];if(a0/2==u)continue;auto&y=wk[a0/2];y.df+=(a0&1)?t.df:-t.df;y.mt[a0&1]=a1;wk[a1/2].mt[a1&1]=a0;}V<Ed>nx(n);for(J u=n-1;u>=0;--u){J k=wk[u].mt[0];J i=hp[u]=k/2==u?(wk[u].df>0):(hp[k/2]==(k&1));
+nx[u]=e[2*u+i];}J u=s,le=0;ll tt=0;a[s]={0,s,0};do{auto[v,c]=nx[u];tt+=c;++le;if(v==s)break;a[v]={tt,u,le};u=v;}while(1);if(tt<0)Q();if(le!=n)return 0;for(J i=0;i<n;i++)for(J j=2*i;j<2*i+2;j++)if(a[i].va+e[j].id<a[e[j].to].va)return 0;
+return 1;}
+B cv(J s,V<Pl>&a,B&tc){const B fu=Sz(G.S)==2u*ui(n);auto&o=G.o;
+struct Pa{Ed ed[2];J pq[2];J pc=-1;};auto rd=[&](J u){J dE=0;for(auto e:G[u])if(e.to!=u&&o[e.to+1]-o[e.to]<=8)for(auto z:G[e.to])if(z.to==u){++dE;break;}return dE;};auto g2=[&](J u,Pa&p)->B{if(o[u+1]-o[u]>8)return 0;
+J ct=0;for(auto e:G[u]){J v=e.to;if(u==v)continue;B ok=fu;if(!ok&&o[v+1]-o[v]<=8)for(auto z:G[v])if(z.to==u){ok=1;break;}if(ok){if(ct==2){J k=0;for(auto z:G[u])if(z.to!=u&&o[z.to+1]-o[z.to]<=8){for(auto f:G[z.to])if(f.to==u){if(rd(z.to)==2){if(k==2)return 0;
+p.ed[k++]=z;}break;}}return k==2&&p.ed[0].to!=p.ed[1].to;}p.ed[ct++]=e;}}return ct==2&&p.ed[0].to!=p.ed[1].to;};Pa pb;if(!g2(s,pb))return 0;tc=1;auto rC=[&](){for(auto e:pb.ed){B fn=0;for(auto z:G[e.to])if(z.to==s){fn=1;break;}if(!fn)return 0;
+}V<std::array<Ed,2>>nx;if(!fu)nx.resize(n);for(J u=0;u<n;u++){if(fu){J v=G.S[2*u].to,z=G.S[2*u+1].to;if(v==u||z==u||v==z)return 0;continue;}if(u+12<n){for(auto e:G[u+12])if(o[e.to+1]!=o[e.to])pr<0,2>(G.S.data()+o[e.to]);
+}Pa p;if(!g2(u,p))return 0;nx[u]={p.ed[0],p.ed[1]};}
+struct St{J v,fW,back;};V<St>pt(n);auto ro=[&](J v){return fu?std::array<Ed,2>{G.S[2*v],G.S[2*v+1]}:nx[v];};J x=s,y=s;Ed e=pb.ed[0],z=pb.ed[1];ll f=0,b=0;for(J j=0;j<n/2;j++){J u=e.to,v=z.to;auto a0=ro(u),a1=ro(v);
+J i=a0[0].to==x?0:1,k=a1[0].to==y?0:1;if(a0[i].to!=x||a1[k].to!=y)return 0;if(1LL*e.id+a0[i].id<0||1LL*z.id+a1[k].id<0)Q();if(u==s||v==s||(u==y&&v==x))return 0;if((u==v)!=(2*j+2==n))return 0;
+pt[j]={u,e.id,a0[i].id};pt[n-1-j]={y,a1[k].id,z.id};f+=1LL*e.id+a1[k].id;b+=1LL*z.id+a0[i].id;x=u;y=v;e=a0[i^1];z=a1[k^1];}if(n%2){if(e.to!=y||z.to!=x)return 0;if(1LL*e.id+z.id<0)Q();
+pt[n/2]={y,e.id,z.id};f+=e.id;b+=z.id;}if(min(f,b)<0)Q();a[s]={0,s,0};J lS=s;ll fw=0,bw=b;for(J j=0;j<n-1;j++){if(j+16<n)pr<1,3>(a.data()+pt[j+16].v);J v=pt[j].v;fw+=pt[j].fW;bw-=pt[j].back;if(fw<=bw)a[v]={fw,lS,j+1};else a[v]={bw,pt[j+1].v,n-1-j};
+lS=v;}if(fu)return 1;for(J i=0;i<n;i++){ll du=a[i].va;for(auto[v,c]:G[i])if(du+c<a[v].va)return 0;}return 1;};if(rC())return 1;if(fu)return tw(s,a);V<Pa>op(n);Vi xr(n);Z(hp,0);for(J u=0;u<n;++u){if(!g2(u,op[u]))return 0;for(auto[v,c]:op[u].ed){if(++hp[v]>2)return 0;
+xr[v]^=u;}}for(J u=0;u<n;++u)for(J i=0;i<2;i++)op[u].pq[i]=xr[op[u].ed[i].to]^u;Vi l1;l1.reserve(n);for(J st=0;st<n;st++)if(op[st].pc<0){l1.clear();ll df=0;J u=st,t=-1;do{Pa&x=op[u];J i=x.ed[0].to==t;x.pc=i;Pb(l1,u);
+df+=1LL*x.ed[i].id-x.ed[1-i].id;t=x.ed[i].to;u=x.pq[i];}while(u!=st);if(df>0)for(J v:l1)op[v].pc^=1;}J u=s,cn=0;ll tt=0;a[s]={0,s,0};for(;;){auto[v,c]=op[u].ed[op[u].pc];tt+=c;++cn;if(v==s)break;
+a[v]={tt,u,cn};u=v;}if(tt<0)Q();if(cn!=n)return 0;for(J v=0;v<n;v++){ll du=a[v].va;for(auto[z,c]:G[v])if(du+c<a[z].va)return 0;}return 1;}
+B fy(J s){const J m=J(Sz(w));if(m<2*n)return 0;for(Y x:w)if(x<INT_MIN||x>INT_MAX)return 0;auto&o=G.o;auto&S=G.S;o.assign(n+1,0);for(auto[u,v]:X)++o[u];J fx=n>=64?o[0]:0;for(J u=0;u<n;++u){if(o[u]<2)return 0;if(o[u]!=fx)fx=0;
+}std::partial_sum(o.begin(),o.end(),o.begin());S.resize(m);if(fx&&fx<=8){for(J i=m-1;i>=0;--i){if(i>=24)pr<1,1>(S.data()+fx*X[i-24].first);auto[u,v]=X[i];S[--o[u]]={v,J(w[i])};}
+}else for(J i=m-1;i>=0;--i){if(i>=40)pr<1,3>(o.data()+X[i-40].first);if(i>=20)pr<1,1>(S.data()+o[X[i-20].first]-1);auto[u,v]=X[i];S[--o[u]]={v,J(w[i])};}return fc(s,fx);}
+template<J D>B fo(J s,V<Pl>&a){const J m=J(Sz(G.S));auto&o=G.o;auto&S=G.S;Vi q(n+1);J f=0,b=1;q[0]=s;a[s]={0,s,0};ll bU=6LL*(m+n);while(f!=b){J u=q[f++];if(f>n)f=0;if constexpr(D==0){if(n>=64&&(b>=f?b-f:b-f+n+1)>31){J i=f+31;if(i>n)i-=n+1;pr<0,2>(o.data()+q[i]);
+i=f+17;if(i>n)i-=n+1;pr<0,3>(a.data()+q[i]);pr<0,2>(S.data()+o[q[i]]);i=f+6;if(i>n)i-=n+1;J y=q[i];J pA=a[y].pA;if(pA>=0)pr<0,3>(a.data()+pA);J j=o[y],k=min(8,o[y+1]-j);for(J t=0;t<k;t++)pr<0,3>(a.data()+S[j+t].to);
+}}if constexpr(D>0)if((b>=f?b-f:b-f+n+1)>19){J i=f+(D>=5?16:19);if(i>n)i-=n+1;J x=q[i];pr<0,2>(S.data()+D*x);if constexpr(D>=5&&D!=8)pr<0,2>(S.data()+D*x+D-1);pr<0,3>(a.data()+x);i=f+(D>=5?4:5);if(i>n)i-=n+1;
+J y=q[i];J pA=a[y].pA;if(pA>=0)pr<0,3>(a.data()+pA);J ps=D*y;for(J t=0;t<D;t++)pr<0,3>(a.data()+S[ps+t].to);}J begin=D?D*u:o[u];J end=D?begin+D:o[u+1];if((bU-=1+end-begin)<0)break;
+auto&x=a[u];J de=x.le=std::abs(x.le);if(a[x.pA].le<0)continue;ll va=x.va;for(J i=begin;i<end;++i){if constexpr(D==0)if(i<end-18)pr<0,3>(a.data()+S[i+18].to);auto[v,c]=S[i];ll nd=va+c;auto&y=a[v];if(nd>=y.va)continue;if(v==s||v==u||de+1>=n)Q();if(y.va!=LLONG_MAX&&y.pA>=0){if(x.pA==v||a[x.pA].pA==v)Q();}if(y.le>=0){q[b++]=v;if(b>n)b=0;}
+y={nd,u,-de-1};}}return f==b&&bU>=0;}
+B fc(J s,J fx=0){const J m=J(Sz(G.S));V<Pl>a(n);auto ou=[&](){for(J i=0;i<n;++i){d[i]=a[i].va==LLONG_MAX?ii:Y(a[i].va);parent[i]=a[i].pA;}return 1;};if(n>=64&&m>=3LL*n&&m<=8LL*n&&G.o[s+1]-G.o[s]<=8){J q[256]={s},P=0,lS=1;a[s]={0,s,1};B la=1;while(la&&P!=lS){J u=q[P++&255];auto&x=a[u];x.le=2;if(P<lS){J t=q[P&255];if(G.o[t]<m)pr<0,2>(G.S.data()+G.o[t]);
+}for(auto[v,c]:G[u]){ll cA=x.va+c;auto&y=a[v];if(cA>=y.va)continue;if(v==u||v==s)Q();if(y.le==2){la=0;continue;}if(!y.le){if(lS-P>=32){la=0;break;}q[lS++&255]=v;}y={cA,u,1};}}if(la)return ou();if(lS<=256){for(J i=0;i<lS;++i)a[q[i]]=Pl{};}else Z(a,Pl{});
+}B tc=0;if(m<=8LL*n&&cv(s,a,tc))return ou();if(tc){Z(hp,0);Z(a,Pl{});}B ok;switch(fx){case 2:ok=fo<2>(s,a);break;case 3:ok=fo<3>(s,a);break;case 4:ok=fo<4>(s,a);break;case 5:ok=fo<5>(s,a);break;
+case 6:ok=fo<6>(s,a);break;case 7:ok=fo<7>(s,a);break;case 8:ok=fo<8>(s,a);break;default:ok=fo<0>(s,a);}if(ok)return ou();mk[s]=2;for(J v=0;v<n;++v)if(a[v].pA>=0&&!mk[v]){J u=v;while(!mk[u]){mk[u]=1;u=a[u].pA;}if(mk[u]==1)Q();for(u=v;mk[u]==1;u=a[u].pA)mk[u]=2;
+}Z(mk,0);return 0;}
+struct Ri{ll c=0;J v=-1;B sn=0;};
+B ri(J s,J m){V<Ri>nx(n);for(J i=0;i<m;++i){if(i+24<m)pr<1,3>(nx.data()+X[i+24].first);auto[u,v]=X[i];ll c=(ll)w[i];auto&t=nx[u];if(t.v<0||c<t.c){t.v=v;t.c=c;}}J u=s;Y wt=0;V<II>pt;pt.reserve(n);for(J i=0;i<n;++i){auto&e=nx[u];if(e.sn)return 0;e.sn=1;if(i+1==n){if(e.v==s&&wt+e.c<0)Q();
+break;}if(e.v<0)return 0;wt+=e.c;if(e.v==s){if(wt<0)Q();return 0;}pt.emplace_back(u,e.v);u=e.v;}d[s]=0;wt=0;for(J i=0;i<n-1;i++){if(i+20<n-1){auto[v,x]=pt[i+20];pr<0,3>(nx.data()+v);
+pr<1,3>(d.data()+x);}auto[a,b]=pt[i];wt+=nx[a].c;d[b]=wt;}for(J i=0;i<m;++i){if(i+28<m){auto[u,v]=X[i+28];pr<0,3>(d.data()+u);pr<0,3>(d.data()+v);}auto[a,b]=X[i];if(d[a]+w[i]<d[b]){if(a==b||b==s)Q();
+Z(d,ii);return 0;}}parent[s]=s;for(auto[a,b]:pt)parent[b]=a;return 1;}
+B vp(J s){for(J i=0;i<(J)Sz(X);++i){auto[x,y]=X[i];if(d[x]!=ii&&d[x]+w[i]<d[y]){if(y==s)Q();for(J j=0;x!=s;++j,x=parent[x])if(x==y||j>=n)Q();Z(hp,0);Z(d,ii);Z(parent,-1);parent[s]=s;return 0;}}
+return 1;}
+struct Ne{J v=-1;ll c=0;};
+B sy(J s){
+struct Rw{J v=-1,dE=0;ll wt=0;};const J m=J(Sz(w));J ct=1;d[s]=0;auto reset=[&](){Z(d,ii);Z(parent,-1);parent[s]=s;return 0;};for(J j=0;j<m;j++)if(X[j].first==s){J v=X[j].second;if(w[j]>=d[v])continue;if(v==s)Q();if(d[v]==ii)++ct;
+d[v]=w[j];parent[v]=s;}if(ct<n)return reset();V<Rw>a(n);for(J j=0;j<m;j++){auto[u,v]=X[j];if(u==s||v==s)continue;Y z=w[j]-d[v];if(z>-d[u])continue;if(u==v){if(w[j]<0)Q();continue;}auto&r=a[u];if(r.v<0||z<r.wt-d[r.v]){r.v=v;r.wt=(ll)w[j];}
+}for(auto&x:a)if(x.v>=0)++a[x.v].dE;auto g0=[&](J u){J v=a[u].v;Y z=d[u]+a[u].wt;if(z<d[v]){d[v]=z;parent[v]=u;}return v;};for(J j=0;j<n;++j)if(a[j].dE==0){J u=j;while(a[u].v>=0){a[u].dE=-1;u=g0(u);if(--a[u].dE)break;
+}}for(J j=0;j<n;++j)if(a[j].dE>0){J u=j;Y sU=0;do{a[u].dE=-1;sU+=a[u].wt;u=g0(u);}while(u!=j);if(sU<0)Q();do{u=g0(u);}while(u!=j);}for(J j=0;j<m;++j){auto[u,v]=X[j];if(d[u]+w[j]<d[v]){if(v==s||v==u)Q();
+return reset();}}return 1;}J bl=0;
+B za(J s){const J m=J(Sz(w));if(m<n||n<2)return 0;J th=max(8,2*(m/n));for(auto e:X)++hp[e.first];Vi tm(n,-1),rp;for(J u=0;u<n;u++)if(hp[u]>=th){tm[u]=bl++;Pb(rp,u);}ll vl=0;for(J x:rp)vl+=hp[x];if(!bl||vl+bl<n)return 0;for(auto[u,v]:X)if(hp[u]>=th&&hp[v]<th){if(tm[v]!=-1&&tm[v]!=tm[u])return 0;
+tm[v]=tm[u];}if(std::find(tm.begin(),tm.end(),-1)!=tm.end())return 0;
+struct Ar{J v=-1;ll wt=0;};V<Ar>nx(n);for(J j=0;j<m;j++){auto[u,v]=X[j];if(tm[u]!=tm[v]||u==v)continue;auto&a=nx[u];if(a.v<0||w[j]<a.wt)a={v,(ll)w[j]};}V<char>ba(bl);J ct=0;for(J i=0;i<bl;i++){J b=rp[i],u=b;Y x=0;do{if(d[u]!=ii||nx[u].v<0)return 0;
+++ct;d[u]=x;x+=nx[u].wt;parent[nx[u].v]=u;u=nx[u].v;}while(u!=b);if(x>0)return 0;ba[i]=x<0;}if(ct!=n)return 0;Vi dE(bl),P(bl,-1),ln(m);for(J j=0;j<m;++j){auto[u,v]=X[j];J a=tm[u],b=tm[v];if(a==b){if(d[u]+w[j]<d[v])ba[a]=1;
+}else{++dE[b];ln[j]=P[a];P[a]=j;}}Vd di(bl,ii);Vi en(bl,-1),qu;di[tm[s]]=-d[s];for(J i=0;i<bl;++i)if(!dE[i])Pb(qu,i);for(J i=0;i<J(Sz(qu));++i){J a=qu[i];if(ba[a]&&di[a]!=ii)Q();for(J j=P[a];j!=-1;j=ln[j]){auto[u,v]=X[j];J b=tm[v];if(di[a]!=ii){Y x=di[a]+d[u]+w[j]-d[v];if(x<di[b]){di[b]=x;en[b]=j;}
+}if(!--dE[b])Pb(qu,b);}}if((J)Sz(qu)!=bl)return 0;for(J u=0;u<n;u++){Y x=di[tm[u]];if(x==ii){d[u]=ii;parent[u]=-1;}else d[u]+=x;}for(J e:en)if(e>=0)parent[X[e].second]=X[e].first;parent[s]=s;
+return 1;}
+B ph(J s){if(n<64||Sz(w)<std::size_t(n-1))return 0;if(32LL*((ll)Sz(w)-n+1)<n){V<Ne>nx(n);for(auto[u,v]:X)++hp[v];for(J i=0;i<(J)Sz(X);++i){auto[u,v]=X[i];if(hp[v]==1||nx[u].v<0)nx[u]={v,(ll)w[i]};
+}d[s]=0;J u=s;while(1){auto[v,c]=nx[u];if(v<0)break;if(parent[v]!=-1){if(d[u]+c<d[v])Q();break;}parent[v]=u;d[v]=d[u]+c;u=v;}}else{J ct=0;for(auto[u,v]:X)ct+=u==s;if(ct<n/2)return 0;if(ct>=n-1&&Sz(w)>=std::size_t(2*n)&&ri(s,J(Sz(w))))return 1;if(ct>=n-1&&(ll)Sz(w)>=3LL*n-8&&sy(s))return 1;
+V<Ne>nx(n);d[s]=0;for(J i=0;i<(J)Sz(X);++i){auto[u,v]=X[i];ll c=(ll)w[i];if(u==s){if(c<d[v]){if(v==s)Q();d[v]=c;parent[v]=s;}}else if(nx[u].v<0||c<nx[u].c)nx[u]={v,c};}for(J i=0;i<2*n;++i){J u=i<n?i:2*n-1-i;auto[v,c]=nx[u];if(v<0||d[u]==ii)continue;
+Y nd=d[u]+c;if(nd<d[v]){if(v==s||u==v)Q();d[v]=nd;parent[v]=u;}}}return vp(s);}
+static V<ll>fd(Vd a){for(Y&x:a)if(x==ii)x=INF;return{a.begin(),a.end()};}
+std::vector<I>run(int s,bool tried=false){return fd(rU(s,tried));}
+Vd rU(J s,B tried){sT(s);try{parent[s]=s;if(ph(s))return ta();if(Sz(w)>=2u*ui(n)){if(za(s)){return ta();}Z(hp,0);if(bl){Z(parent,-1);parent[s]=s;Z(d,ii);}}if(!tried&&fy(s))return ta();
+G.bu(n,X,0,&hp);if(dr(s)||ld(s))return ta();Y M=of(s);cm();return kr(s,M);}catch(NegativeCycle&){parent.clear();return{};}}
+struct Tr{
+using U=u64;V<U>tO;std::unique_ptr<U[]>bo;std::unique_ptr<J[]>hd;Vi ln;
+void iI(J sl,J m){tO.assign((sl+4095)/4096,0);bo.reset(new U[(sl+63)/64]);hd.reset(new J[sl]);ln.resize(m);}
+void pu(J x,J e){J g=x>>6,h=g>>6;U a=U(1)<<(g&63),b=U(1)<<(x&63);if(!(tO[h]&a)){tO[h]|=a;bo[g]=0;}ln[e]=(bo[g]&b)?hd[x]:-1;hd[x]=e;bo[g]|=b;}
+J tk(J&x,J end){while(x<=end){J g=x>>6,h=g>>6;U ms=tO[h]&(~U(0)<<(g&63));if(!ms){x=(h+1)<<12;continue;}J a=(h<<6)+tz(ms);if((a<<6)>end)return-1;U b=bo[a];if(a==g)b&=~U(0)<<(x&63);if(!b){x=(a+1)<<6;continue;}
+J y=(a<<6)+tz(b);if(y>end)return-1;x=y;J P=hd[y];bo[a]&=~(U(1)<<(y&63));if(!bo[a])tO[h]&=~(U(1)<<(a&63));return P;}return-1;}};B ef=0;
+std::vector<I>run_integer(int s){sT(s);ef=1;return fd(br(s));}
+B gt(J s){if(n>(1<<25))return 0;const J N=J(Sz(O)),m=J(Sz(w));ll et=0,vo=N+1LL*m;const ll bU=vo*(1+l2(N));const J lb=J(min(1LL<<27,4096LL*bU));Vd up(n,ii);Vi wk;wk.reserve(N);Pb(wk,s);up[s]=0;for(J i=0;i<N;++i){J u=wk[i];for(auto[v,e]:G[u])if(up[v]==ii){up[v]=up[u]+w[e];Pb(wk,v);}
+}auto rq=[&](J e)->Y{auto[u,v]=X[e];return w[e]+up[u]-up[v];};Y g=0;B px=0;for(J e=0;e<m;++e){Y x=rq(e);if(x<0){px=1;if(X[e].second==s||X[e].first==X[e].second)Q();x=-x;}if(g!=1)while(x){Y r=g%x;g=x;x=r;}
+}Vi gn(n);auto fs=[&](){Z(d,ii);for(J u:O)d[u]=up[u]-g*gn[u];rs(s,wk,N);return 1;};if(!px)return fs();auto cq=[&](J e)->Y{Y z=rq(e);return g==1?z:z/g;};Vi ca(n),st(n);J tt=0;{Vi l0(n);for(J j=0;j<m;++j){J v=X[j].second;Y z=-cq(j);if(z>l0[v])l0[v]=J(min<Y>(z,lb+1));
+}ll D=0;for(J u:O)D+=l0[u];D=min(D,lb+1LL);for(J u:O)ca[u]=J(D);ca[s]=0;Gr back;back.bu(n,X,1);Vd rE(n,ii);rE[s]=0;wk.clear();Pb(wk,s);for(std::size_t i=0;i<Sz(wk);++i){J u=wk[i];Y bd=up[u]+rE[u];if(bd<0)Q();
+ca[u]=J(min<Y>(ca[u],bd/g));for(auto[v,e]:back[u])if(rE[v]==ii){rE[v]=rE[u]+w[e];Pb(wk,v);}}for(J v:O){if(ca[v]>=lb-tt)return 0;st[v]=tt;tt+=ca[v]+1;}}Tr ev;ev.iI(tt,m);auto sC=[&](J e,Y c){auto[u,v]=X[e];Y P=Y(gn[v])+c+1;if(P<=ca[u])ev.pu(st[u]+J(max<Y>(0,P)),e);
+};for(J j=0;j<m;++j)sC(j,cq(j));Vi lS(n,-1);V<char>eq(n,0);std::deque<J>q;for(J u:O){Pb(q,u);eq[u]=1;}while(!Em(q)){J u=q.front();q.pop_front();eq[u]=0;
+J x=st[u]+lS[u]+1,end=st[u]+gn[u];lS[u]=gn[u];for(;;){J e=ev.tk(x,end);if(e<0)break;while(e>=0){if(++et>bU)return 0;J nx=ev.ln[e],v=X[e].second;Y c=cq(e),z=gn[u]-c;if(z>gn[v]){if(z>ca[v]||v==u||v==s)Q();
+gn[v]=J(z);if(!eq[v]){eq[v]=1;Pb(q,v);}}sC(e,c);e=nx;}++x;}}return fs();}Y dv=1;
+Y nm(J s,Y&M,Vd&rm){Vi q;q.reserve(Sz(O));Pb(q,s);Z(parent,-1);d[s]=0;parent[s]=s;Y g=0;for(std::size_t i=0;i<Sz(q);i++){J u=q[i];for(auto[v,e]:G[u]){Y t=d[u]+w[e];if(parent[v]<0){parent[v]=u;d[v]=t;Pb(q,v);
+}else{Y x=t<d[v]?d[v]-t:t-d[v];while(x){Y r=g%x;g=x;x=r;}if(g==1)return 1;}}}if(!g)return 0;rm.resize(n);for(J v:O){Y x=d[v]%g;rm[v]=x<0?x+g:x;}M=0;for(J i=0;i<J(Sz(w));i++){auto[u,v]=X[i];Y x=w[i]+rm[u]-rm[v];assert(x%g==0);
+w[i]=x/g;M=min(M,w[i]);}return g;}B wp(const Gr&al,const Vi&vs,const Vd&wt,Vd&po,Y A){const J N=J(Sz(vs));for(J v:vs){Y z=po[v];d[v]=z/A-(z%A<0);hp[v]=0;iq[v]=1;}
+ll bU=4LL*(N+(ll)Sz(wt));std::deque<J>q;J i=N;while(i||!Em(q)){J u;if(i){--i;u=(N==n?i:vs[i]);}else{u=q.front();q.pop_front();}iq[u]=0;if((bU-=1+al[u].size())<0){for(J v:vs)iq[v]=0;return 0;}for(auto[v,e]:al[u])if(d[u]+wt[e]<d[v]){if(u==v)Q();
+im(u,v,d[u]+wt[e],N-1);if(!iq[v]){iq[v]=1;if(!Em(q)&&d[v]<d[q.front()])q.push_front(v);else Pb(q,v);}}}for(J v:vs)po[v]=d[v];return 1;}ll fb=LLONG_MAX;B rr(const Gr&al,const Vi&vs,const Vd&wt,Vd&po,Y A,J K){std::deque<J>q;for(J v:vs){Y y=po[v];d[v]=y/A-(y%A<0);hp[v]=0;iq[v]=1;
+parent[v]=0;}std::size_t j=0;while(j<Sz(vs)||!Em(q)){J u;if(j<Sz(vs))u=vs[j++];else{u=q.front();q.pop_front();}iq[u]=0;if((fb-=1LL+al[u].size())<0){for(J y:vs)iq[y]=0;return 0;}Y du=d[u]+hp[u];for(auto[v,e]:al[u]){Y x=du+wt[e]-d[v];if(x>=hp[v])continue;if((parent[v]=parent[u]+1)>=J(Sz(vs)))Q();if(x<-K){for(J y:vs)iq[y]=0;
+return 0;}hp[v]=J(x);if(!iq[v]){iq[v]=1;Pb(q,v);}}}for(J v:vs){po[v]=d[v]+hp[v];}return 1;}Vi sh,is,ls;V<char>vi;Vi td;
+void sH(){ll vl=Sz(O);for(J u:O){iN[u]=1;vl+=G[u].size();}const J q=J(Sz(O));B o0=qi(0,q,q-1,-1,4LL*vl);for(J u:O)iN[u]=0;if(o0){for(J u:O)p[u]=d[u];return;}if(Em(sh)){sh.resize(n);is.resize(n);ls.resize(n);vi.resize(n);td.resize(n);}
+Vi tp,ry,f0;tp.reserve(q);ry.reserve(q);f0.reserve(q);for(J u:O){is[u]=ls[u]=vi[u]=0;sh[u]=J(d[u]);td[u]=re[u].size();for(auto a:re[u]){if(w[a.id]<=0)++is[u];}if(!td[u])Pb(f0,u);else if(!is[u])Pb(ry,u);
+}while(!Em(f0)||!Em(ry)){auto&l1=Em(f0)?ry:f0;J u=l1.back();l1.pop_back();if(vi[u])continue;Pb(tp,u);vi[u]=1;for(auto[v,e]:G[u])if(!vi[v]){--td[v];if(w[e]<=0)--is[v];if(!td[v])Pb(f0,v);else if(w[e]<=0&&!is[v])Pb(ry,v);
+}}if(J(Sz(tp))!=q)Q();for(J i=0;i<q;i++){J u=tp[i];vi[u]=0;td[u]=i;}Vi hd;V<II>lk;J M=0;for(J u:O)M=min(M,sh[u]);const J floor=-2*(q-1);const J rN=1+l2(q);B cl=0;for(J rD=0;rD<rN;rD++){B go=0;for(J u:tp){for(auto[v,e]:G[u]){Y va=sh[u]+w[e];if(va>=sh[v])continue;if(v==u||va<floor)Q();if(td[v]<td[u])go=1;
+sh[v]=J(va);M=min(M,sh[v]);}}if(!go){cl=1;break;}hd.assign(1-M,-1);lk.clear();auto pU=[&](J u,J va){sh[u]=va;J z=va-M;J j=J(Sz(lk));lk.emplace_back(u,hd[z]);hd[z]=j;};for(J u:O)pU(u,sh[u]);for(J z=M;z<=0;z++)while(hd[z-M]>=0){auto[u,nx]=lk[hd[z-M]];hd[z-M]=nx;if(sh[u]!=z)continue;for(auto[v,e]:G[u])if(z+le[e]<sh[v])pU(v,z+le[e]);
+}B vI=0;for(J u:tp){for(auto[v,e]:G[u])if(w[e]<0&&sh[u]+w[e]<sh[v]){vI=1;break;}if(vI)break;}if(!vI){cl=1;break;}}if(cl){for(J u:O)p[u]=sh[u];return;}J bd=0;for(J u:O)for(auto[v,e]:G[u]){w[e]+=sh[u]-sh[v];if(w[e]<0){assert(w[e]>=-2);J b=-J(w[e]);if(b>ls[v]){bd+=b-ls[v];ls[v]=b;}
+}}for(J u:O)p[u]=0;if(bd){Vi ol;ol.swap(O);auto ft=[&](Gr&g){for(J u:ol){J ps=g.o[u];for(auto[v,e]:g[u])if(w[e]<bd){g.S[ps++]={v,e};le[e]=J(max<Y>(0,w[e]));if(!vi[u]){vi[u]=1;Pb(O,u);}}
+g.so[u]=ps;}};ft(G);ft(re);J ct=J(Sz(O));sv(0,ct,ct-1);ol.swap(O);}for(J u:O){p[u]+=sh[u];assert(p[u]>=-2LL*(q-1)&&p[u]<=0);}}
+Vd br(J s){try{parent[s]=s;G.bu(n,X,0,&hp);if(dr(s))return ta();Y M=of(s);cm();J N=(J)Sz(O);if(ef&&gt(s))return ta();if(M==0)return dj(s);const ll vo=N+(ll)Sz(w);if(ti(s,N,vo,M))return ta();
+p.resize(n);if(qi(0,N,N-1,-1,4*vo))return rw(s);if(!ef&&gt(s))return ta();Vd rm;dv=nm(s,M,rm);if(!dv)return ta();auto uo=[&](Vd an){if(dv>1)for(J v:O)an[v]=an[v]*dv+rm[v]-rm[s];return an;};if(M==0)return uo(dj(s));
+used_scaling=1;const Y F=N+1LL;const J m=J(Sz(w));Gr al=std::move(G);Vi rc=std::move(O);O.clear();O.reserve(N);Vd po(n),bs;bs.swap(w);w.resize(m);le.resize(m);const Vd wt=bs;for(Y&x:bs)x*=F;
+Vi li(m),se;std::iota(li.begin(),li.end(),0);se.reserve(m);Vi l0(n,0);for(J u:rc)iN[u]=0;for(Gr*g:{&G,&re}){g->o.assign(n+1,0);g->so.resize(n);g->S.resize(m);}const J bN=1+l2(N);
+const J K=bN*(1+l2(bN));fb=(4LL+bN)*(N+1LL*m);Y nE=-M*F;while(nE>1){if(nE<(K+1)*F&&fb>=N+1LL*m&&(((fb-=5LL*(N+1LL*m)),wp(al,rc,wt,po,F))||rr(al,rc,wt,po,F,K))){rounded=1;break;}
+ull hi=(ull)(nE>>64);J mb=hi?127-__builtin_clzll(hi):63-__builtin_clzll((ull)nE);const J bI=max(0,mb-1);const Y ut=Y(1)<<bI,ms=ut-1;J bd=0;for(J e:li){auto[u,v]=X[e];Y x=bs[e]+po[u]-po[v];
+w[e]=1+(x>=0?((x+ms)>>bI):-((-x)>>bI));if(w[e]<0){J b=J(-w[e]);assert(b<=2);if(b>l0[v]){bd+=b-l0[v];l0[v]=b;}}}assert(bd>0);se.clear();O.clear();auto il=[&](J u){if(!iN[u]){iN[u]=1;Pb(O,u);G.o[u]=re.o[u]=0;}
+};for(J e:li)if(w[e]<bd){auto[u,v]=X[e];il(u);il(v);++G.o[u];++re.o[v];le[e]=J(max<Y>(0,w[e]));Pb(se,e);}J no=0,nr=0;for(J u:O){iN[u]=0;no+=G.o[u];nr+=re.o[u];G.so[u]=G.o[u]=no;
+re.so[u]=re.o[u]=nr;}for(J j=(J)Sz(se)-1;j>=0;--j){J e=se[j];auto[u,v]=X[e];G.S[--G.o[u]]={v,e};re.S[--re.o[v]]={u,e};}sH();for(J u:O){po[u]+=ut*p[u];l0[u]=0;}nE=0;J kp=0;for(J e:li){auto[u,v]=X[e];Y x=bs[e]+po[u]-po[v];assert(x>-2*ut);
+nE=max(nE,-x);if(x>=0&&(x>>bI)>=2*(N-1))continue;li[kp++]=e;}li.resize(kp);}G=std::move(al);O=std::move(rc);for(J e=0;e<m;++e){auto[u,v]=X[e];w[e]=(rounded?wt[e]:bs[e]+1)+po[u]-po[v];
+assert(w[e]>=0);}auto an=dj(s);for(J v:O){Y z=an[v]-po[s]+po[v];an[v]=rounded?z:z/F-(z%F<0);}return uo(std::move(an));}catch(NegativeCycle&){parent.clear();return{};}}};
+inline std::string decimal(I x){return x==INF?"INF":std::to_string(x);}}
+struct NegativeSSSP{
+using I=negative_sssp_rim::I;
+using Solver=negative_sssp_rim::Solver;
+static constexpr I INF=negative_sssp_rim::INF;std::vector<I>dist;std::vector<int>parent;bool has_negative_cycle;
+template<class Edge>NegativeSSSP(const std::vector<std::vector<Edge>>&graph,int source){if(graph.size()>INT_MAX/4||unsigned(source)>=graph.size())throw std::out_of_range("source");
+const int n=int(graph.size());Solver solver(n);int m=0;for(const auto&row:graph){if(row.size()>unsigned(INT_MAX-n-m))throw std::out_of_range("edge count");m+=int(row.size());}
+solver.reserve_edges(m);for(int u=0;u<n;++u){for(const auto&[to,cost]:graph[u]){static_assert(std::is_integral_v<decltype(to)>);static_assert(std::is_integral_v<decltype(cost)>&&std::is_signed_v<decltype(cost)>&&sizeof(cost)<=sizeof(long long));if(static_cast<std::size_t>(to)>=graph.size())throw std::out_of_range("vertex");
+solver.add(u,int(to),cost);}}dist=solver.run(source);has_negative_cycle=dist.empty();parent=std::move(solver.parent);}
+std::vector<int>path_to(int t)const{if(has_negative_cycle)return{};if(unsigned(t)>=parent.size())throw std::out_of_range("target");return negative_sssp_rim::restore_path(parent,t);}
+static std::string decimal(I x){return negative_sssp_rim::decimal(x);}};
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SOURCE_NEGATIVE_SSSP_HPP_INCLUDED
