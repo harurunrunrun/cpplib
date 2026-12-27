@@ -36,6 +36,22 @@ Matrix<T, N, N> matrix_pow(Matrix<T, N, N> base, long long exponent){
 int main(){
     {
         using mint = Modint<2147483647>;
+        Matrix<mint, 12, 12> a(9, 9);
+        Matrix<mint, -1, 4> column(9, 1);
+        for(int i = 0; i < 9; ++i){
+            column(i, 0) = mint(-1);
+            for(int j = 0; j < 9; ++j) a(i, j) = mint(i == j ? -1 - i : -1);
+        }
+        const auto product = a * column;
+        for(int i = 0; i < 9; ++i) assert(product(i, 0) == mint(9 + i));
+        for(long long m: {0LL, 1LL, 2LL, 17LL, 18LL, 19LL, 1000000000000000007LL}){
+            const auto expected = matrix_pow(a, m);
+            assert(a.pow_entry_bmbm(m, 0, 8) == expected(0, 8));
+            assert(a.pow_entry_bmbm(m, 80) == expected(8, 8));
+        }
+    }
+    {
+        using mint = Modint<2147483647>;
         Matrix<mint, 24, 48> left(17, 41);
         Matrix<mint, -1, 21> right(41, 17);
         for(int i = 0; i < left.rows(); ++i){

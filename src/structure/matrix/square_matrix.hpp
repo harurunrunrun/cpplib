@@ -216,7 +216,8 @@ public:
         if constexpr(std::is_same_v<T, bool>){
             for(int i = 0; i < n; i++){
                 for(int k = 0; k < n; k++){
-                    for(int j = 0; j < n; j++) res(i, j) += lhs(i, k) * rhs(k, j);
+                    if(!lhs(i, k)) continue;
+                    for(int j = 0; j < n; j++) res(i, j) |= rhs(k, j);
                 }
             }
         }else for(int i = 0; i < n; i++){

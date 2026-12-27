@@ -74,7 +74,8 @@ A += B, A -= B, A *= scalar, A /= scalar
 
 値を返す演算は新しい `Matrix` を返し、複合代入演算は `*this` への参照を返す。
 行列積 `A * B` の結果の型は `Matrix<T, MAX_ROW, RHS_MAX_COL>`（`RHS_MAX_COL` は右辺の列数の上限）である。
-`Modint<MOD>` の大きな行列積は、64 ビットに収まる項数ごとに積をまとめて剰余を取る。
+`bool` の行列積では、左辺の要素が真のときだけ右辺の対応する行を論理和で加える。
+`Modint<MOD>` の行列積では、形状に応じて 64 ビットに収まる項数ごとに積をまとめて剰余を取る。
 
 ## transposed
 
@@ -91,7 +92,7 @@ T pow_entry_bmbm(long long m, int i, int j) const
 T pow_entry_bmbm(long long m, int k) const
 ```
 
-Berlekamp--Massey と Bostan--Mori により、正方行列 $A$ について $A^m$ の指定した成分だけを求める。
+Berlekamp--Massey と Bostan--Mori により、正方行列 $A$ について $A^m$ の指定した成分だけを求める。$m < 2n$ では漸化式を求めず、必要な項まで計算する。
 `k` は行優先で数えた添字である。要素の型 `T` は四則演算と比較ができる体を想定している（典型的には `Modint`）。
 
 ## 時間計算量
@@ -123,12 +124,12 @@ $C = \texttt{MAX_ROW}\cdot \texttt{MAX_COL}$ とする。固定長版は保存�
 
 `pow_entry_bmbm` は、$n = \mathrm{rows} = \mathrm{cols}$、得られた線形漸化式の次数を $d\le n$ とすると、どちらのオーバーロードも次の計算量になる。
 
-| 処理 | 時間計算量 |
-| --- | --- |
-| $2n$ 項のサンプル列の生成 | $O(n^3)$ |
-| Berlekamp--Massey | $O(n^2)$ |
-| Bostan--Mori | $O(d^2\log m)$ |
-| `pow_entry_bmbm` 全体 | $O(n^3+d^2\log m)$ |
+| 指数 | 処理 | 時間計算量 |
+| --- | --- | --- |
+| $m=0,1$ | 単位行列または元の行列の成分を返す | $O(1)$ |
+| $m=2$ かつ $m<2n$ | 指定した行と列の内積 | $O(n)$ |
+| $3\le m<2n$ | 指定した列から始め、最後の積は指定した行だけ計算 | $O(mn^2)$ |
+| $m\ge 2n$ | $2n$ 項の生成、Berlekamp--Massey、Bostan--Mori | $O(n^3+d^2\log m)$ |
 
 いずれも `T` の構築・コピー・四則演算・比較を $O(1)$ とした計算量である。一般の `T` では、各項に `T` の操作のコストを掛ける。
 

@@ -10,6 +10,14 @@
 
 int main(){
     {
+        SquareMatrix<bool, 4> graph(4);
+        graph(0, 1) = graph(0, 2) = graph(1, 3) = graph(2, 3) = true;
+        graph *= graph;
+        for(int i = 0; i < 4; ++i){
+            for(int j = 0; j < 4; ++j) assert(graph(i, j) == (i == 0 && j == 3));
+        }
+    }
+    {
         SquareMatrix<bool> matrix(std::vector<std::vector<bool>>{{true, false}, {false, true}});
         static_assert(std::is_same_v<decltype(matrix(0, 0)), bool&>);
         const auto& view = matrix;
