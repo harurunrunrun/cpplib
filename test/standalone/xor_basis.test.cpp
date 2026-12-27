@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -61,7 +62,30 @@ void test_basic(){
     assert(basis.vectors().empty());
 }
 
+void test_pivots(){
+    XorBasis<std::uint64_t> basis;
+    assert(basis.kth_smallest(0) == 0);
+    for(int i = 0; i < 64; ++i){
+        const auto bit = std::uint64_t{1} << i;
+        const auto mask = bit | (bit - 1);
+        assert(basis.insert(mask));
+        assert(basis.kth_smallest(bit) == bit);
+        assert(basis.kth_smallest(mask) == mask);
+        assert(basis.maximize() == mask);
+        assert(basis.minimize(~std::uint64_t{0}) == ~mask);
+    }
+    basis.clear();
+    assert(basis.insert(3));
+    assert(basis.insert(9));
+    assert(basis.insert(32));
+    const std::uint64_t expected[]{0, 3, 9, 10, 32, 35, 41, 42};
+    for(unsigned k = 0; k < 8; ++k){
+        assert(basis.kth_smallest(k) == expected[k]);
+    }
+}
+
 int main(){
+    test_pivots();
     int query_count;
     if(std::cin >> query_count){
         XorBasis<unsigned long long, 16> basis;

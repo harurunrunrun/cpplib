@@ -120,24 +120,40 @@ public:
     }
 
     bool none() const noexcept{ return !any(); }
-    bool all() const noexcept{ return count() == bit_size; }
+
+    bool all() const noexcept{
+        const auto full = bit_size / WORD_BITS;
+        for(std::size_t i = 0; i < full; ++i){
+            if(words[i] != ~std::uint64_t{0}) return false;
+        }
+        const auto tail = bit_size % WORD_BITS;
+        return tail == 0 || words[full] == (std::uint64_t{1} << tail) - 1;
+    }
 
     BitsetXorShift& xor_left_shift(std::size_t shift) noexcept{
         if(shift >= bit_size) return *this;
+        if constexpr(MAX_WORDS == 1){
+            const auto mask = ~std::uint64_t{0} >> (WORD_BITS - bit_size);
+            words[0] ^= (words[0] << shift) & mask;
+            return *this;
+        }
         const std::size_t count = word_count();
         const std::size_t word_shift = shift / WORD_BITS;
         const unsigned bit_shift = static_cast<unsigned>(shift % WORD_BITS);
 
-        for(std::size_t destination = count; destination-- > 0;){
-            std::uint64_t shifted = 0;
-            if(destination >= word_shift){
-                shifted = words[destination - word_shift] << bit_shift;
-                if(bit_shift != 0 && destination > word_shift){
-                    shifted |= words[destination - word_shift - 1] >>
-                        (WORD_BITS - bit_shift);
-                }
+        if(bit_shift == 0){
+            if(word_shift == 0) return reset();
+            for(std::size_t i = count; i-- > word_shift;){
+                words[i] ^= words[i - word_shift];
             }
-            words[destination] ^= shifted;
+        }else{
+            // Read high to low so both source words still have their old values.
+            for(std::size_t i = count - 1; i > word_shift; --i){
+                const auto src = i - word_shift;
+                words[i] ^= (words[src] << bit_shift) |
+                    (words[src - 1] >> (WORD_BITS - bit_shift));
+            }
+            words[word_shift] ^= words[0] << bit_shift;
         }
         trim();
         return *this;
@@ -145,22 +161,29 @@ public:
 
     BitsetXorShift& xor_right_shift(std::size_t shift) noexcept{
         if(shift >= bit_size) return *this;
+        if constexpr(MAX_WORDS == 1){
+            words[0] ^= words[0] >> shift;
+            return *this;
+        }
         const std::size_t count = word_count();
         const std::size_t word_shift = shift / WORD_BITS;
         const unsigned bit_shift = static_cast<unsigned>(shift % WORD_BITS);
 
-        for(std::size_t destination = 0; destination < count; ++destination){
-            std::uint64_t shifted = 0;
-            const std::size_t source = destination + word_shift;
-            if(source < count){
-                shifted = words[source] >> bit_shift;
-                if(bit_shift != 0 && source + 1 < count){
-                    shifted |= words[source + 1] << (WORD_BITS - bit_shift);
-                }
+        const auto end = count - word_shift;
+        if(bit_shift == 0){
+            if(word_shift == 0) return reset();
+            for(std::size_t i = 0; i < end; ++i){
+                words[i] ^= words[i + word_shift];
             }
-            words[destination] ^= shifted;
+        }else{
+            for(std::size_t i = 0; i + 1 < end; ++i){
+                const auto src = i + word_shift;
+                words[i] ^= (words[src] >> bit_shift) |
+                    (words[src + 1] << (WORD_BITS - bit_shift));
+            }
+            words[end - 1] ^= words[count - 1] >> bit_shift;
         }
-        trim();
+        // Shifting toward lower indices preserves the zero padding.
         return *this;
     }
 

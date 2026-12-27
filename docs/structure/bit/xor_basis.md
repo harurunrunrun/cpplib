@@ -47,6 +47,8 @@ basis.merge(other);
 | `vectors()` | $O(1+R)$ | 出力 $O(R)$ |
 | `merge(other)` | $O(B^2)$ | $O(1)$ |
 
+主成分の位置が下位から $R$ ビット連続している場合、簡約済みの各行は単位ベクトルになる。このとき生成できる値は 0 から $2^R-1$ までの全整数なので、`contains`、`maximize`、`minimize`、有効な順位の `kth_smallest` は $O(1)$ で求められる。
+
 ## 注意点
 
 - `UInt` は符号なし整数型で、`1 <= BITS <= std::numeric_limits<UInt>::digits` でなければならない（`static_assert`）。
