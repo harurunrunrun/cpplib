@@ -244,7 +244,27 @@ public:
       write('-');
       value = __uint128_t(0) - value;
     }
-    write_magnitude(value);
+    // Only divide in 128 bits when a 64-bit value cannot hold the magnitude.
+    constexpr unsigned long long base = 10000000000000000ULL;
+    char tail[32];
+    char* const end = tail + sizeof(tail);
+    char* current = end;
+    while (value > std::numeric_limits<unsigned long long>::max()) {
+      auto block = static_cast<unsigned long long>(value % base);
+      value /= base;
+      for (int i = 0; i < 8; ++i) {
+        current -= 2;
+        std::memcpy(current, digit_pairs.data() + 2 * (block % 100), 2);
+        block /= 100;
+      }
+    }
+    write_magnitude(static_cast<unsigned long long>(value));
+    if (current != end) {
+      const int count = static_cast<int>(end - current);
+      if (count > write_size - write_pos) flush();
+      std::memcpy(write_data + write_pos, current, count);
+      write_pos += count;
+    }
   }
 };
 

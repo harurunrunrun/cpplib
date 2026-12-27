@@ -23,7 +23,8 @@ string str() const
 
 - `insert` は `position` 番目の文字の直前（`position == size()` なら末尾）に `text` を挿入する。
 - `erase` と `substr` は `[position, position + length)` を対象とする。
-- `substr` は内部で木を分割・併合するため非 `const` である。
+- `substr` は木を分割せず、対象区間と重なる部分木だけをたどる。
+- 1 文字の挿入・削除では、挿入位置または削除対象のノードまで木を直接たどる。
 
 ## 時間計算量
 

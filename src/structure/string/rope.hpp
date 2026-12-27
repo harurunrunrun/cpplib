@@ -50,7 +50,8 @@ class Rope {
     static std::pair<std::unique_ptr<Node>, std::unique_ptr<Node>> split(
         std::unique_ptr<Node> node, std::size_t count
     ) {
-        if (!node) return {};
+        if (count == 0) return {nullptr, std::move(node)};
+        if (count == node->size) return {std::move(node), nullptr};
         const std::size_t left_size = size_of(node->left);
         if (count <= left_size) {
             auto [left, middle] = split(std::move(node->left), count);
@@ -92,11 +93,57 @@ class Rope {
         }
         return result;
     }
+    static void insert_node(
+        std::unique_ptr<Node>& tree, std::size_t position,
+        std::unique_ptr<Node>& node
+    ) {
+        if (!tree || node->priority >= tree->priority) {
+            auto [left, right] = split(std::move(tree), position);
+            node->left = std::move(left);
+            node->right = std::move(right);
+            update(node.get());
+            tree = std::move(node);
+            return;
+        }
+        const auto mid = size_of(tree->left);
+        if (position <= mid) insert_node(tree->left, position, node);
+        else insert_node(tree->right, position - mid - 1, node);
+        ++tree->size;
+    }
+    static void erase_node(std::unique_ptr<Node>& tree, std::size_t position) {
+        const auto mid = size_of(tree->left);
+        if (position == mid) {
+            tree = merge(std::move(tree->left), std::move(tree->right));
+            return;
+        }
+        if (position < mid) erase_node(tree->left, position);
+        else erase_node(tree->right, position - mid - 1);
+        --tree->size;
+    }
     static void append(const Node* node, std::string& output) {
         if (!node) return;
         append(node->left.get(), output);
         output.push_back(node->value);
         append(node->right.get(), output);
+    }
+
+    static void append_range(
+        const Node* node, std::size_t first, std::size_t last, std::string& output
+    ) {
+        if (first == 0 && last == node->size) {
+            append(node, output);
+            return;
+        }
+        const auto mid = size_of(node->left);
+        if (last <= mid) {
+            append_range(node->left.get(), first, last, output);
+        } else if (first > mid) {
+            append_range(node->right.get(), first - mid - 1, last - mid - 1, output);
+        } else {
+            if (first < mid) append_range(node->left.get(), first, mid, output);
+            output.push_back(node->value);
+            if (last > mid + 1) append_range(node->right.get(), 0, last - mid - 1, output);
+        }
     }
 
 public:
@@ -125,12 +172,24 @@ public:
     }
     void insert(std::size_t position, std::string_view text) {
         if (position > size()) throw std::out_of_range("Rope::insert");
+        if (text.empty()) return;
+        if (text.size() == 1) {
+            auto node = std::make_unique<Node>(text.front(), random_priority());
+            insert_node(root_, position, node);
+            return;
+        }
+        auto middle = build(text);
         auto [left, right] = split(std::move(root_), position);
-        root_ = merge(merge(std::move(left), build(text)), std::move(right));
+        root_ = merge(merge(std::move(left), std::move(middle)), std::move(right));
     }
     void erase(std::size_t position, std::size_t length) {
         if (position > size() || length > size() - position) {
             throw std::out_of_range("Rope::erase");
+        }
+        if (length == 0) return;
+        if (length == 1) {
+            erase_node(root_, position);
+            return;
         }
         auto [left, suffix] = split(std::move(root_), position);
         auto [removed, right] = split(std::move(suffix), length);
@@ -160,14 +219,9 @@ public:
         if (position > size() || length > size() - position) {
             throw std::out_of_range("Rope::substr");
         }
-        auto [left, suffix] = split(std::move(root_), position);
-        auto [middle, right] = split(std::move(suffix), length);
         std::string result;
         result.reserve(length);
-        append(middle.get(), result);
-        root_ = merge(
-            std::move(left), merge(std::move(middle), std::move(right))
-        );
+        if (length != 0) append_range(root_.get(), position, position + length, result);
         return result;
     }
     [[nodiscard]] std::string str() const {
