@@ -55,6 +55,10 @@ def main() -> None:
         ["ab", "bc", "ca"],
         ["ab", "ba", "xy", "yx"],
         ["ab", "ac"],
+        ["a", "b"],
+        ["ab", "ba", "ab", "bb", "aa"],
+        ["ab", "cd", "ef", "gh", "bc", "fg", "de", "ha"],
+        ["ab", "ba", "cc", "cc"],
     ])
 
     source = random.Random(150)
