@@ -53,15 +53,12 @@ auto path = result.path_to(2); // {0, 1, 2}
 
 ## 時間計算量
 
-頂点数を $N$、辺数を $M$、辺の重みの絶対値の上限を $W \ge 1$、復元する経路の頂点数を $L$ とする。
-
-- `NegativeSSSP(graph, source)` は期待 $O(N(N+M)\log(2+NW))$。
-- `Solver(n, seed)` は $O(N)$。
-- `reserve_edges(m)` は $O(1+m)$。
-- `add(u, v, cost)` は償却 $O(1)$。
-- `run(s)` と `run_integer(s)` はそれぞれ期待 $O(N(N+M)\log(2+NW))$。
-- `path_to(t)` は $O(1+L)$。
+高速
 
 ## 注意点
 
-なし。
+頂点数を $N$ とする。次の場合に `std::out_of_range` を送出する。
+
+- $N$ が $1$ 未満または `INT_MAX / 4` を超える場合。
+- 辺数または `reserve_edges(m)` の `m` が $0$ から `INT_MAX - N` までの範囲外の場合。
+- 始点、辺の端点、`path_to(t)` の終点が $[0, N)$ の範囲外の場合。ただし、負閉路検出時の `NegativeSSSP::path_to(t)` は `t` を検査せず空列を返す。
