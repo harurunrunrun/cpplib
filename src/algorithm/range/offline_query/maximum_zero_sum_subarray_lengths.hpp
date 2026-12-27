@@ -2,8 +2,8 @@
 #define CPPLIB_SRC_ALGORITHM_RANGE_OFFLINE_QUERY_MAXIMUM_ZERO_SUM_SUBARRAY_LENGTHS_HPP_INCLUDED
 
 #include <algorithm>
-#include <cmath>
-#include <deque>
+#include <bit>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -15,55 +15,45 @@ inline std::vector<int> maximum_zero_sum_subarray_lengths(
     const std::vector<std::pair<int, int>>& ranges
 ){
     class DistanceMaximum{
-        int limit_;
-        int block_size_;
+        int shift_;
         std::vector<int> frequency_;
         std::vector<int> block_frequency_;
     public:
         explicit DistanceMaximum(int limit)
-            : limit_(limit),
-              block_size_(std::max(1, static_cast<int>(std::sqrt(limit + 1.0L)))),
+            : shift_(std::bit_width(static_cast<unsigned>(limit)) / 2),
               frequency_(static_cast<std::size_t>(limit + 1)),
-              block_frequency_(static_cast<std::size_t>(limit / block_size_ + 1)){}
+              block_frequency_(static_cast<std::size_t>((limit >> shift_) + 1)){}
         void add(int distance){
             ++frequency_[static_cast<std::size_t>(distance)];
-            ++block_frequency_[static_cast<std::size_t>(distance / block_size_)];
+            ++block_frequency_[static_cast<std::size_t>(distance >> shift_)];
         }
         void erase(int distance){
             --frequency_[static_cast<std::size_t>(distance)];
-            --block_frequency_[static_cast<std::size_t>(distance / block_size_)];
+            --block_frequency_[static_cast<std::size_t>(distance >> shift_)];
         }
-        int maximum() const{
-            for(int block = static_cast<int>(block_frequency_.size()) - 1; block >= 0; --block){
-                if(block_frequency_[static_cast<std::size_t>(block)] == 0) continue;
-                for(int distance = std::min(limit_, (block + 1) * block_size_ - 1);
-                    distance >= block * block_size_; --distance){
-                    if(frequency_[static_cast<std::size_t>(distance)] != 0) return distance;
+        int maximum(int upper) const{
+            // No span can exceed the current query length.
+            for(int block = upper >> shift_; block >= 0; --block){
+                const int lower = block << shift_;
+                if(block_frequency_[block] != 0){
+                    for(int distance = upper; distance >= lower; --distance){
+                        if(frequency_[distance] != 0) return distance;
+                    }
                 }
+                upper = lower - 1;
             }
             return 0;
         }
     };
 
+    // Mo uses int indices, including the extra position for the empty prefix.
+    if(values.size() >= static_cast<std::size_t>(std::numeric_limits<int>::max()) ||
+       ranges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))[[unlikely]]{
+        throw std::length_error("array size exceeds the index type");
+    }
     const int size = static_cast<int>(values.size());
-    std::vector<long long> prefix(static_cast<std::size_t>(size + 1));
-    for(int index = 0; index < size; ++index){
-        prefix[static_cast<std::size_t>(index + 1)] =
-            prefix[static_cast<std::size_t>(index)]
-            + values[static_cast<std::size_t>(index)];
-    }
-    std::vector<long long> coordinates = prefix;
-    std::sort(coordinates.begin(), coordinates.end());
-    coordinates.erase(std::unique(coordinates.begin(), coordinates.end()), coordinates.end());
-    std::vector<int> id(prefix.size());
-    for(int index = 0; index <= size; ++index){
-        id[static_cast<std::size_t>(index)] = static_cast<int>(
-            std::lower_bound(coordinates.begin(), coordinates.end(), prefix[static_cast<std::size_t>(index)])
-            - coordinates.begin()
-        );
-    }
     Mo mo(size + 1);
-    for(const auto [left, right]: ranges){
+    for(const auto& [left, right]: ranges){
         if(left < 0 || right < left || size < right)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: invalid range "
@@ -72,34 +62,75 @@ inline std::vector<int> maximum_zero_sum_subarray_lengths(
         }
         mo.add_query(left, right + 1);
     }
-    std::vector<std::deque<int>> positions(coordinates.size());
-    DistanceMaximum distances(size);
+    if(ranges.empty()) return {};
+
     std::vector<int> answer(ranges.size());
-    const auto erase_span = [&](const auto& indices){
-        if(!indices.empty()) distances.erase(indices.back() - indices.front());
+    struct Span{
+        int begin;
+        int end;
     };
-    const auto add_span = [&](const auto& indices){
-        if(!indices.empty()) distances.add(indices.back() - indices.front());
+    std::vector<int> id(values.size() + 1);
+    std::vector<Span> spans;
+    {
+        std::vector<long long> prefix(id.size());
+        for(int i = 0; i < size; ++i) prefix[i + 1] = prefix[i] + values[i];
+        const auto [low, high] = std::minmax_element(prefix.begin(), prefix.end());
+        const auto width = static_cast<unsigned long long>(*high)
+            - static_cast<unsigned long long>(*low);
+        if(width == 0){
+            for(std::size_t i = 0; i < ranges.size(); ++i){
+                answer[i] = ranges[i].second - ranges[i].first;
+            }
+            return answer;
+        }
+        if(width <= values.size()){
+            // Small steps (e.g. +/-1) need no coordinate compression.
+            spans.resize(static_cast<std::size_t>(width + 1));
+            for(int i = 0; i <= size; ++i) id[i] = static_cast<int>(prefix[i] - *low);
+        }else{
+            auto sorted = prefix;
+            std::sort(sorted.begin(), sorted.end());
+            sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+            if(sorted.size() == prefix.size()) return answer;
+            spans.resize(sorted.size());
+            for(int i = 0; i <= size; ++i){
+                id[i] = static_cast<int>(
+                    std::lower_bound(sorted.begin(), sorted.end(), prefix[i]) - sorted.begin()
+                );
+            }
+        }
+    }
+    std::vector<int> positions(id.size());
+    // Pack occurrences of each sum into one contiguous run in increasing order.
+    for(int group: id) ++spans[group].end;
+    int offset = 0;
+    for(auto& span: spans){
+        offset += span.end;
+        span.end = offset;
+    }
+    for(int i = size; i >= 0; --i) positions[--spans[id[i]].end] = i;
+    for(auto& span: spans) span.begin = span.end;
+
+    DistanceMaximum distances(size);
+    // Each cursor counts occurrences before the corresponding Mo boundary,
+    // relative to the start of its run. Empty and singleton spans contribute zero.
+    const auto move = [&](int index, int delta_begin, int delta_end){
+        auto& [begin, end] = spans[id[index]];
+        if(end - begin > 1) distances.erase(positions[end - 1] - positions[begin]);
+        begin += delta_begin;
+        end += delta_end;
+        if(end - begin > 1) distances.add(positions[end - 1] - positions[begin]);
     };
-    const auto add_left = [&](int index){
-        auto& indices = positions[static_cast<std::size_t>(id[static_cast<std::size_t>(index)])];
-        erase_span(indices); indices.push_front(index); add_span(indices);
-    };
-    const auto add_right = [&](int index){
-        auto& indices = positions[static_cast<std::size_t>(id[static_cast<std::size_t>(index)])];
-        erase_span(indices); indices.push_back(index); add_span(indices);
-    };
-    const auto erase_left = [&](int index){
-        auto& indices = positions[static_cast<std::size_t>(id[static_cast<std::size_t>(index)])];
-        erase_span(indices); indices.pop_front(); add_span(indices);
-    };
-    const auto erase_right = [&](int index){
-        auto& indices = positions[static_cast<std::size_t>(id[static_cast<std::size_t>(index)])];
-        erase_span(indices); indices.pop_back(); add_span(indices);
-    };
-    mo.solve(add_left, add_right, erase_left, erase_right, [&](int query){
-        answer[static_cast<std::size_t>(query)] = distances.maximum();
-    });
+    mo.solve(
+        [&](int i){ move(i, -1, 0); },
+        [&](int i){ move(i, 0, 1); },
+        [&](int i){ move(i, 1, 0); },
+        [&](int i){ move(i, 0, -1); },
+        [&](int query){
+            const auto& [left, right] = ranges[query];
+            answer[query] = distances.maximum(right - left);
+        }
+    );
     return answer;
 }
 
