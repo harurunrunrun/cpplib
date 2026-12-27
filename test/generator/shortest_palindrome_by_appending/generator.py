@@ -33,6 +33,11 @@ def main() -> None:
         "xyz",
         "abcc",
         "ABba",
+        "aababa",
+        "xabba",
+        "a" * 128 + "b" + "a" * 127,
+        "ab" * 64 + "c" + "ab" * 64,
+        "abc" * 43 + "ba" * 40,
     ]
     source = random.Random(114750090)
     for _ in range(250):
