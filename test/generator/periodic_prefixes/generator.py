@@ -36,6 +36,10 @@ def main() -> None:
         "aabaabaabaab",
         "abcabcabcabcx",
         "{~{~",
+        "a" * 64 + "b",
+        "aaabaaabaaab",
+        "ab" * 31 + "a",
+        "abcabcxabcabcx",
     ]
     source = random.Random(25030088)
     for _ in range(200):
