@@ -39,8 +39,8 @@ int changes_used() const
 
 $N = \texttt{MAX_SIZE}$、$C = \texttt{MAX_CHANGES}$ とする。
 
-- コンストラクタ: $O(\texttt{MAX_NODES}+C\log C)$
-- `set`, `add`: $O(\log N\log C)$
+- コンストラクタ: 固定容量版は $O(\texttt{MAX_NODES}+C)$、可変長版は $O(1)$
+- `set`, `add`: $O(\log N)$（可変長版は償却）
 - 最新 version の `get`, `prod`: $O(\log N)$
 - 過去 version の `get`: $O(\log N+\log C)$
 - 過去 version の `prod`: $O(\log N\log C)$

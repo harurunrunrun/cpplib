@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_SEGTREE_PARTIALLY_PERSISTENT_PARTIALLY_PERSISTENT_DYNAMIC_SEGTREE_2D_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_PARTIALLY_PERSISTENT_PARTIALLY_PERSISTENT_DYNAMIC_SEGTREE_2D_HPP_INCLUDED
 #include "../../array/static_or_vector.hpp"
+#include "../detail/segtree_history_link.hpp"
 
 #include <array>
 #include <cstddef>
@@ -21,11 +22,6 @@ struct PartiallyPersistentDynamicSegtree2D{
     using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
 
 private:
-    static constexpr int history_log = []{
-        int value = MAX_CHANGES, result = 1;
-        while(value > 1){ value >>= 1; ++result; }
-        return result;
-    }();
     struct RowNode{
         int left = -1, right = -1, columns = -1, parent = -1;
         bool parent_right = false;
@@ -37,8 +33,8 @@ private:
     std::array<std::optional<RowNode>, MAX_ROW_NODES> row_nodes;
     std::array<std::optional<ColumnNode>, MAX_COLUMN_NODES> column_nodes;
     std::array<std::optional<S>, MAX_CHANGES> history_value;
-    std::array<int, MAX_CHANGES> history_node{}, history_version{}, history_previous{};
-    std::array<std::array<int, MAX_CHANGES>, history_log> jump{};
+    std::array<int, MAX_CHANGES> history_node{};
+    std::array<cpplib_detail::SegtreeHistoryLink, MAX_CHANGES> links{};
     int root = -1, row_count = 0, column_count = 0, history_count = 0;
     int version_count = 1;
 
@@ -61,16 +57,9 @@ private:
 
     S value_at(int node, int version) const{
         if(node == -1) return Monoid.e();
-        int change = column_nodes[static_cast<std::size_t>(node)]->head;
-        if(change == -1) return Monoid.e();
-        if(history_version[static_cast<std::size_t>(change)] <= version)
-            return *history_value[static_cast<std::size_t>(change)];
-        for(int level = history_log - 1; level >= 0; --level){
-            const int ancestor = jump[static_cast<std::size_t>(level)][static_cast<std::size_t>(change)];
-            if(ancestor != -1 && history_version[static_cast<std::size_t>(ancestor)] > version)
-                change = ancestor;
-        }
-        change = history_previous[static_cast<std::size_t>(change)];
+        const int change = cpplib_detail::SegtreeHistoryLink::find(
+            links, column_nodes[static_cast<std::size_t>(node)]->head, version
+        );
         return change == -1 ? Monoid.e() : *history_value[static_cast<std::size_t>(change)];
     }
     S current_value(int node) const{
@@ -100,15 +89,9 @@ private:
         const int change = history_count;
         history_value[static_cast<std::size_t>(change)].emplace(value);
         history_node[static_cast<std::size_t>(change)] = node;
-        history_version[static_cast<std::size_t>(change)] = version;
-        history_previous[static_cast<std::size_t>(change)] = column_nodes[static_cast<std::size_t>(node)]->head;
-        jump[0][static_cast<std::size_t>(change)] = history_previous[static_cast<std::size_t>(change)];
-        for(int level = 1; level < history_log; ++level){
-            const int ancestor = jump[static_cast<std::size_t>(level - 1)][static_cast<std::size_t>(change)];
-            jump[static_cast<std::size_t>(level)][static_cast<std::size_t>(change)] = ancestor == -1
-                ? -1 : jump[static_cast<std::size_t>(level - 1)][static_cast<std::size_t>(ancestor)];
-        }
-        column_nodes[static_cast<std::size_t>(node)]->head = change;
+        auto& first = column_nodes[static_cast<std::size_t>(node)]->head;
+        links[change] = cpplib_detail::SegtreeHistoryLink::prepend(links, first, version);
+        first = change;
         ++history_count;
     }
 
@@ -200,9 +183,15 @@ private:
     }
     S column_prod(int node, int version, long long left, long long right,
                   long long query_left, long long query_right) const{
-        if(node == -1 || right <= query_left || query_right <= left) return Monoid.e();
+        if(node == -1) return Monoid.e();
         if(query_left <= left && right <= query_right) return value_at(node, version);
         const long long middle = left + (right - left) / 2;
+        if(query_right <= middle){
+            return column_prod(column_left(node), version, left, middle, query_left, query_right);
+        }
+        if(middle <= query_left){
+            return column_prod(column_right(node), version, middle, right, query_left, query_right);
+        }
         return Monoid.op(
             column_prod(column_left(node), version, left, middle, query_left, query_right),
             column_prod(column_right(node), version, middle, right, query_left, query_right)
@@ -211,10 +200,16 @@ private:
     S row_prod(int node, int version, long long top, long long bottom,
                long long row_begin, long long row_end,
                long long col_begin, long long col_end) const{
-        if(node == -1 || bottom <= row_begin || row_end <= top) return Monoid.e();
+        if(node == -1) return Monoid.e();
         if(row_begin <= top && bottom <= row_end)
             return column_prod(row_columns(node), version, 0, MAX_WIDTH, col_begin, col_end);
         const long long middle = top + (bottom - top) / 2;
+        if(row_end <= middle){
+            return row_prod(row_left(node), version, top, middle, row_begin, row_end, col_begin, col_end);
+        }
+        if(middle <= row_begin){
+            return row_prod(row_right(node), version, middle, bottom, row_begin, row_end, col_begin, col_end);
+        }
         return Monoid.op(
             row_prod(row_left(node), version, top, middle, row_begin, row_end, col_begin, col_end),
             row_prod(row_right(node), version, middle, bottom, row_begin, row_end, col_begin, col_end)
@@ -225,7 +220,7 @@ private:
         while(snapshot < history_count){
             const int change = --history_count;
             const int node = history_node[static_cast<std::size_t>(change)];
-            column_nodes[static_cast<std::size_t>(node)]->head = history_previous[static_cast<std::size_t>(change)];
+            column_nodes[static_cast<std::size_t>(node)]->head = links[change].previous;
             history_value[static_cast<std::size_t>(change)].reset();
         }
     }
@@ -267,7 +262,7 @@ private:
     }
 
 public:
-    PartiallyPersistentDynamicSegtree2D(){ for(auto& level: jump) level.fill(-1); }
+    PartiallyPersistentDynamicSegtree2D() = default;
     PartiallyPersistentDynamicSegtree2D(const PartiallyPersistentDynamicSegtree2D&) = delete;
     PartiallyPersistentDynamicSegtree2D& operator=(const PartiallyPersistentDynamicSegtree2D&) = delete;
     int versions() const{ return version_count; }
@@ -334,6 +329,7 @@ public:
     S prod(int version, long long rb, long long cb, long long re, long long ce) const{
         check_version(version, "library assertion fault: range violation (PartiallyPersistentDynamicSegtree2D::prod). ");
         check_rectangle(rb, cb, re, ce, "library assertion fault: range violation (PartiallyPersistentDynamicSegtree2D::prod). ");
+        if(rb == re || cb == ce) return Monoid.e();
         return row_prod(root, version, 0, MAX_HEIGHT, rb, re, cb, ce);
     }
     S prod(long long rb, long long cb, long long re, long long ce) const{
@@ -366,11 +362,6 @@ struct PartiallyPersistentDynamicSegtree2D<Monoid, -1, -1, -1, -1, -1, -1> {
     using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
 
 private:
-    static constexpr int history_log = []{
-        int value = MAX_CHANGES, result = 1;
-        while(value > 1){ value >>= 1; ++result; }
-        return result;
-    }();
     struct RowNode{
         int left = -1, right = -1, columns = -1, parent = -1;
         bool parent_right = false;
@@ -382,8 +373,8 @@ private:
     cpplib_detail::StaticOrVector<std::optional<RowNode>, -1> row_nodes;
     cpplib_detail::StaticOrVector<std::optional<ColumnNode>, -1> column_nodes;
     cpplib_detail::StaticOrVector<std::optional<S>, -1> history_value;
-    cpplib_detail::StaticOrVector<int, -1> history_node{}, history_version{}, history_previous{};
-    std::array<cpplib_detail::StaticOrVector<int, -1>, history_log> jump{};
+    cpplib_detail::StaticOrVector<int, -1> history_node{};
+    cpplib_detail::StaticOrVector<cpplib_detail::SegtreeHistoryLink, -1> links;
     int root = -1, row_count = 0, column_count = 0, history_count = 0;
     int version_count = 1;
 
@@ -406,16 +397,9 @@ private:
 
     S value_at(int node, int version) const{
         if(node == -1) return Monoid.e();
-        int change = column_nodes[static_cast<std::size_t>(node)]->head;
-        if(change == -1) return Monoid.e();
-        if(history_version[static_cast<std::size_t>(change)] <= version)
-            return *history_value[static_cast<std::size_t>(change)];
-        for(int level = history_log - 1; level >= 0; --level){
-            const int ancestor = jump[static_cast<std::size_t>(level)][static_cast<std::size_t>(change)];
-            if(ancestor != -1 && history_version[static_cast<std::size_t>(ancestor)] > version)
-                change = ancestor;
-        }
-        change = history_previous[static_cast<std::size_t>(change)];
+        const int change = cpplib_detail::SegtreeHistoryLink::find(
+            links, column_nodes[static_cast<std::size_t>(node)]->head, version
+        );
         return change == -1 ? Monoid.e() : *history_value[static_cast<std::size_t>(change)];
     }
     S current_value(int node) const{
@@ -446,21 +430,13 @@ private:
     void write(int node, int version, const S& value){
         history_value.ensure(static_cast<std::size_t>(history_count) + 1);
         history_node.ensure(static_cast<std::size_t>(history_count) + 1);
-        history_version.ensure(static_cast<std::size_t>(history_count) + 1);
-        history_previous.ensure(static_cast<std::size_t>(history_count) + 1);
-        for(auto& row: jump) row.ensure(static_cast<std::size_t>(history_count) + 1);
+        links.ensure(static_cast<std::size_t>(history_count) + 1);
         const int change = history_count;
         history_value[static_cast<std::size_t>(change)].emplace(value);
         history_node[static_cast<std::size_t>(change)] = node;
-        history_version[static_cast<std::size_t>(change)] = version;
-        history_previous[static_cast<std::size_t>(change)] = column_nodes[static_cast<std::size_t>(node)]->head;
-        jump[0][static_cast<std::size_t>(change)] = history_previous[static_cast<std::size_t>(change)];
-        for(int level = 1; level < history_log; ++level){
-            const int ancestor = jump[static_cast<std::size_t>(level - 1)][static_cast<std::size_t>(change)];
-            jump[static_cast<std::size_t>(level)][static_cast<std::size_t>(change)] = ancestor == -1
-                ? -1 : jump[static_cast<std::size_t>(level - 1)][static_cast<std::size_t>(ancestor)];
-        }
-        column_nodes[static_cast<std::size_t>(node)]->head = change;
+        auto& first = column_nodes[static_cast<std::size_t>(node)]->head;
+        links[change] = cpplib_detail::SegtreeHistoryLink::prepend(links, first, version);
+        first = change;
         ++history_count;
     }
 
@@ -552,9 +528,15 @@ private:
     }
     S column_prod(int node, int version, long long left, long long right,
                   long long query_left, long long query_right) const{
-        if(node == -1 || right <= query_left || query_right <= left) return Monoid.e();
+        if(node == -1) return Monoid.e();
         if(query_left <= left && right <= query_right) return value_at(node, version);
         const long long middle = left + (right - left) / 2;
+        if(query_right <= middle){
+            return column_prod(column_left(node), version, left, middle, query_left, query_right);
+        }
+        if(middle <= query_left){
+            return column_prod(column_right(node), version, middle, right, query_left, query_right);
+        }
         return Monoid.op(
             column_prod(column_left(node), version, left, middle, query_left, query_right),
             column_prod(column_right(node), version, middle, right, query_left, query_right)
@@ -563,10 +545,16 @@ private:
     S row_prod(int node, int version, long long top, long long bottom,
                long long row_begin, long long row_end,
                long long col_begin, long long col_end) const{
-        if(node == -1 || bottom <= row_begin || row_end <= top) return Monoid.e();
+        if(node == -1) return Monoid.e();
         if(row_begin <= top && bottom <= row_end)
             return column_prod(row_columns(node), version, 0, MAX_WIDTH, col_begin, col_end);
         const long long middle = top + (bottom - top) / 2;
+        if(row_end <= middle){
+            return row_prod(row_left(node), version, top, middle, row_begin, row_end, col_begin, col_end);
+        }
+        if(middle <= row_begin){
+            return row_prod(row_right(node), version, middle, bottom, row_begin, row_end, col_begin, col_end);
+        }
         return Monoid.op(
             row_prod(row_left(node), version, top, middle, row_begin, row_end, col_begin, col_end),
             row_prod(row_right(node), version, middle, bottom, row_begin, row_end, col_begin, col_end)
@@ -577,7 +565,7 @@ private:
         while(snapshot < history_count){
             const int change = --history_count;
             const int node = history_node[static_cast<std::size_t>(change)];
-            column_nodes[static_cast<std::size_t>(node)]->head = history_previous[static_cast<std::size_t>(change)];
+            column_nodes[static_cast<std::size_t>(node)]->head = links[change].previous;
             history_value[static_cast<std::size_t>(change)].reset();
         }
     }
@@ -620,7 +608,8 @@ private:
 
 public:
     PartiallyPersistentDynamicSegtree2D(long long height = 0, long long width = 0){
-        initialize_storage(height, width); for(auto& level: jump) level.fill(-1); }
+        initialize_storage(height, width);
+    }
     PartiallyPersistentDynamicSegtree2D(const PartiallyPersistentDynamicSegtree2D&) = delete;
     PartiallyPersistentDynamicSegtree2D& operator=(const PartiallyPersistentDynamicSegtree2D&) = delete;
     int versions() const{ return version_count; }
@@ -687,6 +676,7 @@ public:
     S prod(int version, long long rb, long long cb, long long re, long long ce) const{
         check_version(version, "library assertion fault: range violation (PartiallyPersistentDynamicSegtree2D::prod). ");
         check_rectangle(rb, cb, re, ce, "library assertion fault: range violation (PartiallyPersistentDynamicSegtree2D::prod). ");
+        if(rb == re || cb == ce) return Monoid.e();
         return row_prod(root, version, 0, MAX_HEIGHT, rb, re, cb, ce);
     }
     S prod(long long rb, long long cb, long long re, long long ce) const{

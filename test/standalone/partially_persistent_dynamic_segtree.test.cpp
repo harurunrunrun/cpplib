@@ -1,13 +1,27 @@
 // competitive-verifier: STANDALONE
+#include <array>
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
+#include "../../src/structure/segtree/detail/segtree_history_link.hpp"
 #include "../../src/structure/segtree/partially_persistent/partially_persistent_dynamic_segtree.hpp"
 
 constexpr long long partial_sum_op(long long a, long long b){ return a + b; }
 constexpr long long partial_sum_e(){ return 0; }
 constexpr Monoid<partial_sum_op, partial_sum_e> partial_sum_monoid;
 using Tree = PartiallyPersistentDynamicSegtree<partial_sum_monoid, 1000000000039LL, 10000, 256, 12000>;
+
+void test_history_links(){
+    // 版番号に隙間を作り、ブロックが連結される前後の全ての版を照合する。
+    using Link = cpplib_detail::SegtreeHistoryLink;
+    std::array<Link, 512> links{};
+    for(int i = 0; i < 512; ++i){
+        links[i] = Link::prepend(links, i - 1, 3 * (i + 1));
+        for(int v = 0; v <= 3 * (i + 1) + 2; ++v){
+            assert(Link::find(links, i, v) == v / 3 - 1);
+        }
+    }
+}
 
 int main(){
     int q;
@@ -27,6 +41,14 @@ int main(){
             }
         }
         return 0;
+    }
+    test_history_links();
+    PartiallyPersistentDynamicSegtree<partial_sum_monoid> dynamic(3);
+    for(int v = 1; v <= 1024; ++v) dynamic.set(v % 2, v);
+    for(int v = 0; v <= 1024; ++v){
+        assert(dynamic.get(v, 0) == v - v % 2);
+        assert(dynamic.prod(v, 0, 3) == (v == 0 ? 0 : 2 * v - 1));
+        assert(dynamic.prod(v, 1, 1) == 0);
     }
     Tree tree;
     assert(tree.versions() == 1 && tree.latest_version() == 0);

@@ -50,15 +50,15 @@ int changes_used() const
 
 $N = \texttt{MAX_SIZE}$（可変長版では $n$）、$C = \texttt{MAX_CHANGES}$ とする。
 
-- コンストラクタ: 固定容量版は $O(\texttt{MAX_NODES}+C\log C)$
-- `set`: $O(\log N\log C)$
+- コンストラクタ: 固定容量版は $O(\texttt{MAX_NODES}+C)$、可変長版は $O(1)$
+- `set`: $O(\log N)$（可変長版は償却）
 - 最新 version の `get`, `prod`, `max_right`, `min_left`: $O(\log N)$
 - 過去 version の `get`: $O(\log N+\log C)$
 - 過去 version の `prod`, `max_right`, `min_left`: $O(\log N\log C)$
 - 最新 version の `all_prod`: $O(1)$、過去 version の `all_prod`: $O(\log C)$
 - 状態取得関数: $O(1)$
 
-過去 version の参照は各ノードの変更履歴上のダブリングで行うため、空間計算量は固定容量版で $O(\texttt{MAX_NODES}+C\log C)$ である。
+各ノードで変更 1 件につき `cpplib_detail::SegtreeHistoryLink` を 1 個保存する。空間計算量は固定容量版で $O(\texttt{MAX_NODES}+C)$、可変長版では生成したノード数と変更数の和に比例する。
 
 ## 注意点
 
