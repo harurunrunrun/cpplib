@@ -184,6 +184,52 @@ struct DynamicSegtreeQuery{
     }
 };
 
+// 部分永続版だけは、子の番号と指定した版の値を別々に取得する。
+template<auto Monoid>
+struct DynamicLazySegtreeQuery{
+    using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
+    using T = typename std::remove_cvref_t<decltype(Monoid)>::T;
+    struct Node{
+        int left, right;
+        const S& value;
+        const T& lazy;
+    };
+
+    // 未生成でも区間長が演算に影響する。片側だけなら分割位置の計算だけを進める。
+    static S prod_empty(
+        long long left, long long right, long long begin, long long end, const T& carry
+    ){
+        while(end - begin > 1 && (begin != left || end != right)){
+            const long long middle = left + (right - left) / 2;
+            if(end <= middle) right = middle;
+            else if(middle <= begin) left = middle;
+            else{
+                const S a = prod_empty(left, middle, begin, middle, carry);
+                const S b = prod_empty(middle, right, middle, end, carry);
+                return Monoid.op(a, middle - begin, b, end - middle);
+            }
+        }
+        return Monoid.mapping(carry, Monoid.e(), end - begin);
+    }
+
+    // 空でない検索区間を各ノードの範囲に切り詰めて渡す。
+    static S prod(
+        const auto& read, int node, long long left, long long right,
+        long long begin, long long end, const T& carry
+    ){
+        if(node == -1) return prod_empty(left, right, begin, end, carry);
+        const auto& current = read(node);
+        if(begin == left && right == end) return Monoid.mapping(carry, current.value, right - left);
+        const T next = Monoid.composition(carry, current.lazy);
+        const long long middle = left + (right - left) / 2;
+        if(end <= middle) return prod(read, current.left, left, middle, begin, end, next);
+        if(middle <= begin) return prod(read, current.right, middle, right, begin, end, next);
+        const S a = prod(read, current.left, left, middle, begin, middle, next);
+        const S b = prod(read, current.right, middle, right, middle, end, next);
+        return Monoid.op(a, middle - begin, b, end - middle);
+    }
+};
+
 } // namespace cpplib_detail
 
 #endif  // CPPLIB_SRC_STRUCTURE_SEGTREE_DETAIL_DYNAMIC_SEGTREE_TRAVERSAL_HPP_INCLUDED

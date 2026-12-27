@@ -12,6 +12,26 @@ constexpr long long rollback_lazy_id(){ return 0; }
 constexpr Monoid_Act_Len<rollback_lazy_op, rollback_lazy_e, rollback_lazy_mapping, rollback_lazy_composition, rollback_lazy_id> rollback_lazy_monoid;
 using Tree = RollbackDynamicLazySegtree<rollback_lazy_monoid, 1000000000039LL, 15000, 40000>;
 
+void test_sparse_rollback(){
+    constexpr long long n = (1LL << 62) - 2;
+    RollbackDynamicLazySegtree<rollback_lazy_monoid> seg(n);
+    seg.apply(0, n, 1);
+    const int snapshot = seg.snapshot();
+    const int changes = seg.changes_used();
+    seg.set(n - 1, 8);
+    seg.apply(n - 4, n, 3);
+    assert(seg.prod(n - 3, n) == 19);
+    for(int i = 0; i < 128; ++i) seg.apply(n - 2, n, 1);
+    assert(seg.get(n - 1) == 139);
+    seg.rollback(snapshot);
+    assert(seg.changes_used() == changes && seg.nodes_used() == 1);
+    assert(seg.prod(n - 3, n) == 3 && seg.prod(n, n) == 0);
+    seg.set(0, 5);
+    assert(seg.prod(0, 2) == 6);
+    seg.rollback(0);
+    assert(seg.nodes_used() == 0 && seg.changes_used() == 0);
+}
+
 int main(){
     int q;
     if(std::cin >> q){
@@ -37,6 +57,7 @@ int main(){
         }
         return 0;
     }
+    test_sparse_rollback();
     constexpr long long n = 1000000000039LL;
     Tree tree(n);
     assert(tree.size() == n && tree.history_size() == 0);

@@ -12,6 +12,20 @@ constexpr long long partial_lazy_id(){ return 0; }
 constexpr Monoid_Act_Len<partial_lazy_op, partial_lazy_e, partial_lazy_mapping, partial_lazy_composition, partial_lazy_id> partial_lazy_monoid;
 using Tree = PartiallyPersistentDynamicLazySegtree<partial_lazy_monoid, 1000000000039LL, 20000, 256, 60000>;
 
+void test_sparse_history(){
+    PartiallyPersistentDynamicLazySegtree<partial_lazy_monoid> seg(37);
+    const int first = seg.apply(0, 37, 2);
+    const int second = seg.apply(9, 32, 3);
+    const int third = seg.set(18, 1);
+    const int changes = seg.changes_used();
+    assert(seg.prod(0, 8, 33) == 0);
+    assert(seg.prod(first, 8, 33) == 50);
+    assert(seg.prod(second, 8, 33) == 119);
+    assert(seg.prod(third, 8, 33) == 115);
+    assert(seg.get(first, 18) == 2 && seg.get(second, 18) == 5);
+    assert(seg.prod(third, 37, 37) == 0 && seg.changes_used() == changes);
+}
+
 int main(){
     int q;
     if(std::cin >> q){
@@ -35,6 +49,7 @@ int main(){
         }
         return 0;
     }
+    test_sparse_history();
     constexpr long long n = 1000000000039LL;
     Tree tree(n);
     assert(tree.size() == n);
