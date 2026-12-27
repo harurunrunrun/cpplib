@@ -119,6 +119,7 @@ SHORTEST_PATH_SUBCATEGORY_BY_STEM: dict[str, str] = {
     "bellman_ford": "source",
     "dijkstra": "source",
     "multi_source_shortest_path": "source",
+    "negative_sssp": "source",
     "spfa": "source",
     "zero_one_bfs": "source",
     "floyd_warshall": "all_pairs",

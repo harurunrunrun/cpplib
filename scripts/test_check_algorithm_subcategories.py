@@ -45,10 +45,17 @@ def main() -> None:
     )
     assert len(
         check_algorithm_subcategories.SHORTEST_PATH_SUBCATEGORY_BY_STEM
-    ) == 25
+    ) == 26
     assert (
         check_algorithm_subcategories.SHORTEST_PATH_SUBCATEGORY_BY_STEM[
             "dijkstra"
+        ]
+        == "source"
+    )
+
+    assert (
+        check_algorithm_subcategories.SHORTEST_PATH_SUBCATEGORY_BY_STEM[
+            "negative_sssp"
         ]
         == "source"
     )

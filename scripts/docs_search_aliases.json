@@ -39,6 +39,7 @@
   "min_cost_flow": "辺ごとの容量と単価を考えて輸送費を最小化 最小費用流 最小費用フロー cheapest way to ship goods with capacity constraints",
   "mo": "区間クエリを並べ替え 左右端を伸縮して処理 オフライン reorder range queries offline by moving two endpoints",
   "monotone_queue": "固定長の窓をずらしながら最小値や最大値を求める スライド最小値 sliding window minimum and maximum",
+  "negative_sssp": "負辺あり最短経路 負の重み 負閉路検出 経路復元 negative weight SSSP negative cycle detection Li Mowry Rao",
   "prefix_sum": "累積和 更新のない配列の区間合計を高速化 前計算した総和の差 cumulative sums static subarray sum queries",
   "prime_factorization": "整数を素数の積に分解 素因数を求める factor an integer into primes",
   "prime_sieve": "上限までの素数を全て列挙 素数判定 最小素因数の表 list all primes up to a limit smallest prime factor table",

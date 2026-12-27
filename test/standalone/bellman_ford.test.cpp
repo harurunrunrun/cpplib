@@ -1,10 +1,48 @@
 // competitive-verifier: STANDALONE
 
+#include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <random>
+#include <utility>
 #include <vector>
 #include "../../src/algorithm/graph/shortest_path/source/bellman_ford.hpp"
+#include "../../src/algorithm/graph/shortest_path/source/negative_sssp.hpp"
+
+void check_negative_sssp(
+    int n,
+    const std::vector<BellmanFordEdge<long long>>& edges,
+    int source,
+    const BellmanFordResult<long long>& expected
+){
+    std::vector<std::vector<std::pair<int, long long>>> graph(static_cast<std::size_t>(n));
+    for(const auto& e: edges) graph[e.from].emplace_back(e.to, e.cost);
+    const NegativeSSSP result(graph, source);
+    assert(result.has_negative_cycle == expected.has_negative_cycle);
+    if(result.has_negative_cycle){
+        assert(result.dist.empty() && result.path_to(source).empty());
+        return;
+    }
+    const auto& dist = result.dist;
+    assert(dist.size() == expected.dist.size());
+    for(int v = 0; v < n; ++v){
+        const auto path = result.path_to(v);
+        if(!expected.reachable[v]){
+            assert(dist[v] == NegativeSSSP::INF && path.empty());
+            continue;
+        }
+        assert(dist[v] == expected.dist[v]);
+        assert(!path.empty() && path.size() <= dist.size());
+        assert(path.front() == source && path.back() == v);
+        for(std::size_t i = 1; i < path.size(); ++i){
+            const int u = path[i - 1], to = path[i];
+            assert(std::any_of(graph[u].begin(), graph[u].end(), [&](const auto& e){
+                return e.first == to && dist[u] + e.second == dist[to];
+            }));
+        }
+    }
+}
 
 struct BruteDistance{
     bool reachable;
@@ -41,6 +79,23 @@ BruteDistance brute_force_dist(
 }
 
 int main(){
+    {
+        // Use the largest allowed weight for six vertices and five edges.
+        constexpr auto high = std::numeric_limits<long long>::max();
+        constexpr auto w = high / 6;
+        static_assert(NegativeSSSP::INF == high);
+        NegativeSSSP::Solver graph(6, 42);
+        graph.add(0, 1, -w);
+        graph.add(1, 2, -w);
+        graph.add(0, 3, w);
+        graph.add(3, 4, w);
+        graph.add(5, 5, -1);
+        const std::vector<long long> dist = graph.run(0);
+        assert(dist.size() == 6 && dist[5] == NegativeSSSP::INF);
+        assert(dist[2] == -2*w && dist[4] == 2*w);
+        assert((graph.path_to(2) == std::vector<int>{0, 1, 2}));
+        assert(graph.path_to(5).empty());
+    }
     {
         // Even with zero relaxation passes, the source itself can be affected.
         const auto result = bellman_ford<int>(1, {{0, 0, -1}}, 0);
@@ -105,6 +160,7 @@ int main(){
                 std::cin >> edge.from >> edge.to >> edge.cost;
             }
             const auto result = bellman_ford<long long>(n, edges, source, INF);
+            check_negative_sssp(n, edges, source, result);
             for(int v = 0; v < n; v++){
                 if(v != 0) std::cout << ' ';
                 if(result.negative[static_cast<std::size_t>(v)]){
@@ -141,6 +197,7 @@ int main(){
             {2, 3, 1},
         };
         auto res = bellman_ford<long long>(4, edges, 0);
+        check_negative_sssp(4, edges, 0, res);
         assert(res.has_negative_cycle);
         assert(res.negative[1]);
         assert(res.negative[2]);
@@ -172,6 +229,7 @@ int main(){
             }
             int s = static_cast<int>(rng() % n);
             auto res = bellman_ford<long long>(n, edges, s, INF);
+            check_negative_sssp(n, edges, s, res);
             assert(!res.has_negative_cycle);
             for(int v = 0; v < n; v++){
                 auto expected = brute_force_dist(n, edges, s, v);
