@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_ROLLBACK_ROLLBACK_DYNAMIC_SEGTREE_HPP_INCLUDED
 #include <limits>
 #include "../../array/static_or_vector.hpp"
+#include "../detail/dynamic_segtree_traversal.hpp"
 
 #include <array>
 #include <cstddef>
@@ -20,24 +21,6 @@ struct RollbackDynamicSegtree{
     using Snapshot = int;
 
 private:
-    static constexpr int height = []{
-        long long span = MAX_SIZE;
-        int result = 0;
-        while(span > 1){ span = (span + 1) / 2; ++result; }
-        return result;
-    }();
-
-    static int path_length(long long index){
-        int result = 1;
-        long long left = 0, right = MAX_SIZE;
-        while(right - left > 1){
-            const long long middle = left + (right - left) / 2;
-            if(index < middle) right = middle;
-            else left = middle;
-            ++result;
-        }
-        return result;
-    }
     struct Node{
         int left = -1;
         int right = -1;
@@ -82,56 +65,6 @@ private:
     void reset_nodes(int snapshot){
         while(snapshot < node_count) nodes[static_cast<std::size_t>(--node_count)].reset();
     }
-    int required_nodes(long long index) const{
-        int required = 0;
-        int node = root;
-        long long left = 0, right = MAX_SIZE;
-        while(true){
-            if(node == -1) ++required;
-            if(right - left == 1) break;
-            const long long middle = left + (right - left) / 2;
-            if(index < middle){ node = left_of(node); right = middle; }
-            else{ node = right_of(node); left = middle; }
-        }
-        return required;
-    }
-
-    S prod_impl(int node, long long left, long long right, long long query_left, long long query_right) const{
-        if(node == -1 || right <= query_left || query_right <= left) return Monoid.e();
-        if(query_left <= left && right <= query_right) return value_of(node);
-        const long long middle = left + (right - left) / 2;
-        return Monoid.op(
-            prod_impl(left_of(node), left, middle, query_left, query_right),
-            prod_impl(right_of(node), middle, right, query_left, query_right)
-        );
-    }
-    template<class F, class... Args>
-    long long max_right_impl(int node, long long left, long long right, long long query_left, S& sum, F& predicate, Args&... args) const{
-        if(right <= query_left) return -1;
-        if(query_left <= left){
-            S next = Monoid.op(sum, value_of(node));
-            if(std::invoke(predicate, next, args...)){ sum = next; return -1; }
-            if(right - left == 1) return left;
-        }
-        const long long middle = left + (right - left) / 2;
-        long long result = max_right_impl(left_of(node), left, middle, query_left, sum, predicate, args...);
-        if(result != -1) return result;
-        return max_right_impl(right_of(node), middle, right, query_left, sum, predicate, args...);
-    }
-    template<class F, class... Args>
-    long long min_left_impl(int node, long long left, long long right, long long query_right, S& sum, F& predicate, Args&... args) const{
-        if(query_right <= left) return -1;
-        if(right <= query_right){
-            S next = Monoid.op(value_of(node), sum);
-            if(std::invoke(predicate, next, args...)){ sum = next; return -1; }
-            if(right - left == 1) return right;
-        }
-        const long long middle = left + (right - left) / 2;
-        long long result = min_left_impl(right_of(node), middle, right, query_right, sum, predicate, args...);
-        if(result != -1) return result;
-        return min_left_impl(left_of(node), left, middle, query_right, sum, predicate, args...);
-    }
-
     void undo_one(){
         const int operation = --operation_count;
         restore_changes(operation_change_snapshot[static_cast<std::size_t>(operation)]);
@@ -156,9 +89,9 @@ public:
 
     void set(long long index, const S& value){
         if(index < 0 || MAX_SIZE <= index)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (set).");
-        const int missing = required_nodes(index);
-        if(static_cast<long long>(node_count) + missing > MAX_NODES)[[unlikely]] throw std::runtime_error("library assertion fault: node capacity exceeded (set).");
-        if(static_cast<long long>(change_count) + path_length(index) > MAX_CHANGES || operation_count == MAX_CHANGES)[[unlikely]] throw std::runtime_error("library assertion fault: history capacity exceeded (set).");
+        cpplib_detail::DynamicSegtreePath path(nodes, root, MAX_SIZE, index);
+        if(static_cast<long long>(node_count) + path.missing > MAX_NODES)[[unlikely]] throw std::runtime_error("library assertion fault: node capacity exceeded (set).");
+        if(static_cast<long long>(change_count) + path.size > MAX_CHANGES || operation_count == MAX_CHANGES)[[unlikely]] throw std::runtime_error("library assertion fault: history capacity exceeded (set).");
 
         const int node_snapshot = node_count;
         const int change_snapshot = change_count;
@@ -166,30 +99,25 @@ public:
         int linked_parent = -1;
         bool linked_right = false;
         try{
-            if(root == -1) root = new_node();
-            std::array<int, height + 1> path{};
-            int path_size = 0;
-            int node = root;
-            long long left = 0, right = MAX_SIZE;
-            while(true){
-                path[static_cast<std::size_t>(path_size++)] = node;
-                if(right - left == 1) break;
-                const long long middle = left + (right - left) / 2;
-                const bool go_right = middle <= index;
-                int child = go_right ? right_of(node) : left_of(node);
-                if(child == -1){
-                    child = new_node();
-                    if(node < node_snapshot && linked_parent == -1){ linked_parent = node; linked_right = go_right; }
-                    if(go_right) nodes[static_cast<std::size_t>(node)]->right = child;
-                    else nodes[static_cast<std::size_t>(node)]->left = child;
+            // 未生成の接尾部分だけを作り、既存の木との接続点を記録する。
+            const int first = path.size - path.missing;
+            for(int i = first; i < path.size; ++i){
+                const int child = path.nodes[i] = new_node();
+                if(i == 0){
+                    root = child;
+                    continue;
                 }
-                node = child;
-                if(go_right) left = middle;
-                else right = middle;
+                const int parent = path.nodes[i - 1];
+                if(i == first){
+                    linked_parent = parent;
+                    linked_right = path.right[i - 1];
+                }
+                if(path.right[i - 1]) nodes[parent]->right = child;
+                else nodes[parent]->left = child;
             }
-            write(path[static_cast<std::size_t>(path_size - 1)], value);
-            for(int position = path_size - 2; position >= 0; --position){
-                node = path[static_cast<std::size_t>(position)];
+            write(path.nodes[path.size - 1], value);
+            for(int position = path.size - 2; position >= 0; --position){
+                const int node = path.nodes[position];
                 write(node, Monoid.op(value_of(left_of(node)), value_of(right_of(node))));
             }
         }catch(...){
@@ -223,7 +151,10 @@ public:
     }
     S prod(long long left, long long right) const{
         if(left < 0 || right < left || MAX_SIZE < right)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (prod).");
-        return prod_impl(root, 0, MAX_SIZE, left, right);
+        if(left == right) return Monoid.e();
+        return cpplib_detail::DynamicSegtreeQuery<Monoid>::prod(
+            nodes, root, 0, MAX_SIZE, left, right
+        );
     }
     S all_prod() const{ return value_of(root); }
 
@@ -232,7 +163,9 @@ public:
         S sum = Monoid.e();
         if(!std::invoke(predicate, sum, args...))[[unlikely]] throw std::runtime_error("library assertion fault: f(e) must be true (max_right).");
         if(left == MAX_SIZE) return MAX_SIZE;
-        long long result = max_right_impl(root, 0, MAX_SIZE, left, sum, predicate, args...);
+        long long result = cpplib_detail::DynamicSegtreeQuery<Monoid>::max_right(
+            nodes, root, 0, MAX_SIZE, left, sum, predicate, args...
+        );
         return result == -1 ? MAX_SIZE : result;
     }
     long long min_left(long long right, auto predicate, auto&&... args) const{
@@ -240,7 +173,9 @@ public:
         S sum = Monoid.e();
         if(!std::invoke(predicate, sum, args...))[[unlikely]] throw std::runtime_error("library assertion fault: f(e) must be true (min_left).");
         if(right == 0) return 0;
-        long long result = min_left_impl(root, 0, MAX_SIZE, right, sum, predicate, args...);
+        long long result = cpplib_detail::DynamicSegtreeQuery<Monoid>::min_left(
+            nodes, root, 0, MAX_SIZE, right, sum, predicate, args...
+        );
         return result == -1 ? 0 : result;
     }
 
@@ -265,31 +200,12 @@ struct RollbackDynamicSegtree<Monoid, -1, -1, -1> {
     void initialize_storage(long long n){
         if(n < 0 || n >= 0x3fffffffffffffffLL) throw std::length_error("segment tree shape");
         MAX_SIZE = n;
-        height = [&]{
-        long long span = MAX_SIZE;
-        int result = 0;
-        while(span > 1){ span = (span + 1) / 2; ++result; }
-        return result;
-    }();
     }
 
     using S = typename std::remove_cvref_t<decltype(Monoid)>::S;
     using Snapshot = int;
 
 private:
-    int height = 0;
-
-    int path_length(long long index) const{
-        int result = 1;
-        long long left = 0, right = MAX_SIZE;
-        while(right - left > 1){
-            const long long middle = left + (right - left) / 2;
-            if(index < middle) right = middle;
-            else left = middle;
-            ++result;
-        }
-        return result;
-    }
     struct Node{
         int left = -1;
         int right = -1;
@@ -310,7 +226,6 @@ private:
     int operation_count = 0;
 
     int new_node(){
-        nodes.ensure(static_cast<std::size_t>(node_count) + 1);
         const int result = node_count++;
         nodes[static_cast<std::size_t>(result)].emplace(Monoid.e());
         return result;
@@ -320,8 +235,6 @@ private:
     S value_of(int node) const{ return node == -1 ? Monoid.e() : nodes[static_cast<std::size_t>(node)]->value; }
 
     void write(int node, const S& value){
-        changed_node.ensure(static_cast<std::size_t>(change_count) + 1);
-        old_value.ensure(static_cast<std::size_t>(change_count) + 1);
         changed_node[static_cast<std::size_t>(change_count)] = node;
         old_value[static_cast<std::size_t>(change_count)].emplace(nodes[static_cast<std::size_t>(node)]->value);
         ++change_count;
@@ -337,62 +250,7 @@ private:
     void reset_nodes(int snapshot){
         while(snapshot < node_count) nodes[static_cast<std::size_t>(--node_count)].reset();
     }
-    int required_nodes(long long index) const{
-        int required = 0;
-        int node = root;
-        long long left = 0, right = MAX_SIZE;
-        while(true){
-            if(node == -1) ++required;
-            if(right - left == 1) break;
-            const long long middle = left + (right - left) / 2;
-            if(index < middle){ node = left_of(node); right = middle; }
-            else{ node = right_of(node); left = middle; }
-        }
-        return required;
-    }
-
-    S prod_impl(int node, long long left, long long right, long long query_left, long long query_right) const{
-        if(node == -1 || right <= query_left || query_right <= left) return Monoid.e();
-        if(query_left <= left && right <= query_right) return value_of(node);
-        const long long middle = left + (right - left) / 2;
-        return Monoid.op(
-            prod_impl(left_of(node), left, middle, query_left, query_right),
-            prod_impl(right_of(node), middle, right, query_left, query_right)
-        );
-    }
-    template<class F, class... Args>
-    long long max_right_impl(int node, long long left, long long right, long long query_left, S& sum, F& predicate, Args&... args) const{
-        if(right <= query_left) return -1;
-        if(query_left <= left){
-            S next = Monoid.op(sum, value_of(node));
-            if(std::invoke(predicate, next, args...)){ sum = next; return -1; }
-            if(right - left == 1) return left;
-        }
-        const long long middle = left + (right - left) / 2;
-        long long result = max_right_impl(left_of(node), left, middle, query_left, sum, predicate, args...);
-        if(result != -1) return result;
-        return max_right_impl(right_of(node), middle, right, query_left, sum, predicate, args...);
-    }
-    template<class F, class... Args>
-    long long min_left_impl(int node, long long left, long long right, long long query_right, S& sum, F& predicate, Args&... args) const{
-        if(query_right <= left) return -1;
-        if(right <= query_right){
-            S next = Monoid.op(value_of(node), sum);
-            if(std::invoke(predicate, next, args...)){ sum = next; return -1; }
-            if(right - left == 1) return right;
-        }
-        const long long middle = left + (right - left) / 2;
-        long long result = min_left_impl(right_of(node), middle, right, query_right, sum, predicate, args...);
-        if(result != -1) return result;
-        return min_left_impl(left_of(node), left, middle, query_right, sum, predicate, args...);
-    }
-
     void undo_one(){
-        operation_change_snapshot.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_node_snapshot.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_old_root.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_link_parent.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_link_right.ensure(static_cast<std::size_t>(operation_count) + 1);
         const int operation = --operation_count;
         restore_changes(operation_change_snapshot[static_cast<std::size_t>(operation)]);
         const int parent = operation_link_parent[static_cast<std::size_t>(operation)];
@@ -421,40 +279,38 @@ public:
         operation_link_parent.ensure(static_cast<std::size_t>(operation_count) + 1);
         operation_link_right.ensure(static_cast<std::size_t>(operation_count) + 1);
         if(index < 0 || MAX_SIZE <= index)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (set).");
-        const int missing = required_nodes(index);
-        if(static_cast<long long>(node_count) + missing > MAX_NODES)[[unlikely]] throw std::runtime_error("library assertion fault: node capacity exceeded (set).");
-        if(static_cast<long long>(change_count) + path_length(index) > MAX_CHANGES || operation_count == MAX_CHANGES)[[unlikely]] throw std::runtime_error("library assertion fault: history capacity exceeded (set).");
+        cpplib_detail::DynamicSegtreePath path(nodes, root, MAX_SIZE, index);
+        if(static_cast<long long>(node_count) + path.missing > MAX_NODES)[[unlikely]] throw std::runtime_error("library assertion fault: node capacity exceeded (set).");
+        if(static_cast<long long>(change_count) + path.size > MAX_CHANGES || operation_count == MAX_CHANGES)[[unlikely]] throw std::runtime_error("library assertion fault: history capacity exceeded (set).");
 
+        nodes.ensure(static_cast<std::size_t>(node_count) + path.missing);
+        changed_node.ensure(static_cast<std::size_t>(change_count) + path.size);
+        old_value.ensure(static_cast<std::size_t>(change_count) + path.size);
         const int node_snapshot = node_count;
         const int change_snapshot = change_count;
         const int old_root_snapshot = root;
         int linked_parent = -1;
         bool linked_right = false;
         try{
-            if(root == -1) root = new_node();
-            cpplib_detail::StaticOrVector<int, -1> path(height + 1);
-            int path_size = 0;
-            int node = root;
-            long long left = 0, right = MAX_SIZE;
-            while(true){
-                path[static_cast<std::size_t>(path_size++)] = node;
-                if(right - left == 1) break;
-                const long long middle = left + (right - left) / 2;
-                const bool go_right = middle <= index;
-                int child = go_right ? right_of(node) : left_of(node);
-                if(child == -1){
-                    child = new_node();
-                    if(node < node_snapshot && linked_parent == -1){ linked_parent = node; linked_right = go_right; }
-                    if(go_right) nodes[static_cast<std::size_t>(node)]->right = child;
-                    else nodes[static_cast<std::size_t>(node)]->left = child;
+            // 未生成の接尾部分だけを作り、既存の木との接続点を記録する。
+            const int first = path.size - path.missing;
+            for(int i = first; i < path.size; ++i){
+                const int child = path.nodes[i] = new_node();
+                if(i == 0){
+                    root = child;
+                    continue;
                 }
-                node = child;
-                if(go_right) left = middle;
-                else right = middle;
+                const int parent = path.nodes[i - 1];
+                if(i == first){
+                    linked_parent = parent;
+                    linked_right = path.right[i - 1];
+                }
+                if(path.right[i - 1]) nodes[parent]->right = child;
+                else nodes[parent]->left = child;
             }
-            write(path[static_cast<std::size_t>(path_size - 1)], value);
-            for(int position = path_size - 2; position >= 0; --position){
-                node = path[static_cast<std::size_t>(position)];
+            write(path.nodes[path.size - 1], value);
+            for(int position = path.size - 2; position >= 0; --position){
+                const int node = path.nodes[position];
                 write(node, Monoid.op(value_of(left_of(node)), value_of(right_of(node))));
             }
         }catch(...){
@@ -488,7 +344,10 @@ public:
     }
     S prod(long long left, long long right) const{
         if(left < 0 || right < left || MAX_SIZE < right)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (prod).");
-        return prod_impl(root, 0, MAX_SIZE, left, right);
+        if(left == right) return Monoid.e();
+        return cpplib_detail::DynamicSegtreeQuery<Monoid>::prod(
+            nodes, root, 0, MAX_SIZE, left, right
+        );
     }
     S all_prod() const{ return value_of(root); }
 
@@ -497,7 +356,9 @@ public:
         S sum = Monoid.e();
         if(!std::invoke(predicate, sum, args...))[[unlikely]] throw std::runtime_error("library assertion fault: f(e) must be true (max_right).");
         if(left == MAX_SIZE) return MAX_SIZE;
-        long long result = max_right_impl(root, 0, MAX_SIZE, left, sum, predicate, args...);
+        long long result = cpplib_detail::DynamicSegtreeQuery<Monoid>::max_right(
+            nodes, root, 0, MAX_SIZE, left, sum, predicate, args...
+        );
         return result == -1 ? MAX_SIZE : result;
     }
     long long min_left(long long right, auto predicate, auto&&... args) const{
@@ -505,7 +366,9 @@ public:
         S sum = Monoid.e();
         if(!std::invoke(predicate, sum, args...))[[unlikely]] throw std::runtime_error("library assertion fault: f(e) must be true (min_left).");
         if(right == 0) return 0;
-        long long result = min_left_impl(root, 0, MAX_SIZE, right, sum, predicate, args...);
+        long long result = cpplib_detail::DynamicSegtreeQuery<Monoid>::min_left(
+            nodes, root, 0, MAX_SIZE, right, sum, predicate, args...
+        );
         return result == -1 ? 0 : result;
     }
 
