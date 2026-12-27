@@ -2,7 +2,9 @@
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_ROLLBACK_ROLLBACK_DYNAMIC_SEGTREE_2D_HPP_INCLUDED
 #include <limits>
 #include "../../array/static_or_vector.hpp"
+#include "../detail/dynamic_segtree_traversal.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -19,6 +21,8 @@ struct RollbackDynamicSegtree2D{
     using Snapshot = int;
 
 private:
+    using ColumnPath = cpplib_detail::DynamicSegtreeColumnPath;
+
     struct RowNode{
         int left = -1, right = -1, columns = -1, parent = -1;
         bool parent_right = false;
@@ -36,17 +40,6 @@ private:
     std::array<int, MAX_CHANGES> operation_change{}, operation_rows{}, operation_columns{}, operation_root{};
     int root = -1, row_count = 0, column_count = 0, change_count = 0, operation_count = 0;
 
-    static int path_length(long long size, long long position){
-        int result = 1;
-        long long left = 0, right = size;
-        while(right - left > 1){
-            const long long middle = left + (right - left) / 2;
-            if(position < middle) right = middle;
-            else left = middle;
-            ++result;
-        }
-        return result;
-    }
     int row_left(int node) const{ return node == -1 ? -1 : row_nodes[static_cast<std::size_t>(node)]->left; }
     int row_right(int node) const{ return node == -1 ? -1 : row_nodes[static_cast<std::size_t>(node)]->right; }
     int row_columns(int node) const{ return node == -1 ? -1 : row_nodes[static_cast<std::size_t>(node)]->columns; }
@@ -79,80 +72,50 @@ private:
         column_nodes[static_cast<std::size_t>(node)]->value = value;
         ++change_count;
     }
-    int required_columns(int node, long long position) const{
-        int required = 0;
-        long long left = 0, right = MAX_WIDTH;
-        while(true){
-            if(node == -1) ++required;
-            if(right - left == 1) break;
-            const long long middle = left + (right - left) / 2;
-            if(position < middle){ node = column_left(node); right = middle; }
-            else{ node = column_right(node); left = middle; }
+    int required_columns(const cpplib_detail::DynamicSegtreePath& rows, const ColumnPath& cols) const{
+        int required = rows.size * cols.size;
+        // 既存の列経路と共有できるノードを差し引く。
+        for(int i = 0; i < rows.size - rows.missing; ++i){
+            int node = row_columns(rows.nodes[i]);
+            for(int j = 0; node != -1; ++j){
+                --required;
+                if(j + 1 == cols.size) break;
+                node = cols.right[j] ? column_right(node) : column_left(node);
+            }
         }
         return required;
     }
-    void required_topology(long long row, long long col, int& rows, int& columns) const{
-        rows = columns = 0;
-        int node = root;
-        long long top = 0, bottom = MAX_HEIGHT;
-        while(true){
-            if(node == -1){ ++rows; columns += path_length(MAX_WIDTH, col); }
-            else columns += required_columns(row_columns(node), col);
-            if(bottom - top == 1) break;
-            const long long middle = top + (bottom - top) / 2;
-            if(row < middle){ node = row_left(node); bottom = middle; }
-            else{ node = row_right(node); top = middle; }
+    void ensure_row_path(cpplib_detail::DynamicSegtreePath& rows){
+        const int first = std::max(1, rows.size - rows.missing);
+        if(root == -1){
+            root = new_row(-1, false);
+            rows.nodes[0] = root;
+        }
+        for(int i = first; i < rows.size; ++i){
+            const int parent = rows.nodes[i - 1];
+            const bool right = rows.right[i - 1];
+            const int child = new_row(parent, right);
+            rows.nodes[i] = child;
+            if(right) row_nodes[parent]->right = child;
+            else row_nodes[parent]->left = child;
         }
     }
-    int ensure_row_path(long long row, std::array<int, 64>& path){
-        if(root == -1) root = new_row(-1, false);
-        int size = 0, node = root;
-        long long top = 0, bottom = MAX_HEIGHT;
-        while(true){
-            path[static_cast<std::size_t>(size++)] = node;
-            if(bottom - top == 1) break;
-            const long long middle = top + (bottom - top) / 2;
-            const bool go_right = middle <= row;
-            int child = go_right ? row_right(node) : row_left(node);
-            if(child == -1){
-                child = new_row(node, go_right);
-                if(go_right) row_nodes[static_cast<std::size_t>(node)]->right = child;
-                else row_nodes[static_cast<std::size_t>(node)]->left = child;
-            }
-            node = child;
-            if(go_right) top = middle;
-            else bottom = middle;
-        }
-        return size;
-    }
-    int ensure_column_path(int owner, long long col, std::array<int, 64>& path){
+    void column_set_current(int owner, const ColumnPath& cols, const S& value){
         int& owner_root = row_nodes[static_cast<std::size_t>(owner)]->columns;
         if(owner_root == -1) owner_root = new_column(-1, false, owner);
-        int size = 0, node = owner_root;
-        long long left = 0, right = MAX_WIDTH;
-        while(true){
-            path[static_cast<std::size_t>(size++)] = node;
-            if(right - left == 1) break;
-            const long long middle = left + (right - left) / 2;
-            const bool go_right = middle <= col;
-            int child = go_right ? column_right(node) : column_left(node);
-            if(child == -1){
-                child = new_column(node, go_right, -1);
-                if(go_right) column_nodes[static_cast<std::size_t>(node)]->right = child;
-                else column_nodes[static_cast<std::size_t>(node)]->left = child;
-            }
-            node = child;
-            if(go_right) left = middle;
-            else right = middle;
+        std::array<int, 63> path;
+        path[0] = owner_root;
+        for(int i = 0; i + 1 < cols.size; ++i){
+            const int node = path[i];
+            const bool right = cols.right[i];
+            auto& current = *column_nodes[node];
+            int& child = right ? current.right : current.left;
+            if(child == -1) child = new_column(node, right, -1);
+            path[i + 1] = child;
         }
-        return size;
-    }
-    void column_set_current(int owner, long long col, const S& value){
-        std::array<int, 64> path{};
-        const int size = ensure_column_path(owner, col, path);
-        write(path[static_cast<std::size_t>(size - 1)], value);
-        for(int position = size - 2; position >= 0; --position){
-            const int node = path[static_cast<std::size_t>(position)];
+        write(path[cols.size - 1], value);
+        for(int i = cols.size - 2; i >= 0; --i){
+            const int node = path[i];
             write(node, Monoid.op(column_value(column_left(node)), column_value(column_right(node))));
         }
     }
@@ -165,28 +128,6 @@ private:
         }
         return column_value(node);
     }
-    S column_prod(int node, long long left, long long right,
-                  long long query_left, long long query_right) const{
-        if(node == -1 || right <= query_left || query_right <= left) return Monoid.e();
-        if(query_left <= left && right <= query_right) return column_value(node);
-        const long long middle = left + (right - left) / 2;
-        return Monoid.op(
-            column_prod(column_left(node), left, middle, query_left, query_right),
-            column_prod(column_right(node), middle, right, query_left, query_right)
-        );
-    }
-    S row_prod(int node, long long top, long long bottom,
-               long long row_begin, long long row_end,
-               long long col_begin, long long col_end) const{
-        if(node == -1 || bottom <= row_begin || row_end <= top) return Monoid.e();
-        if(row_begin <= top && bottom <= row_end)
-            return column_prod(row_columns(node), 0, MAX_WIDTH, col_begin, col_end);
-        const long long middle = top + (bottom - top) / 2;
-        return Monoid.op(
-            row_prod(row_left(node), top, middle, row_begin, row_end, col_begin, col_end),
-            row_prod(row_right(node), middle, bottom, row_begin, row_end, col_begin, col_end)
-        );
-    }
     void restore_changes(int snapshot){
         while(snapshot < change_count){
             const int change = --change_count;
@@ -198,7 +139,7 @@ private:
     void reset_columns(int snapshot){
         while(snapshot < column_count){
             const int node = --column_count;
-            const ColumnNode removed = *column_nodes[static_cast<std::size_t>(node)];
+            const ColumnNode& removed = *column_nodes[static_cast<std::size_t>(node)];
             if(removed.parent != -1){
                 if(removed.parent_right) column_nodes[static_cast<std::size_t>(removed.parent)]->right = -1;
                 else column_nodes[static_cast<std::size_t>(removed.parent)]->left = -1;
@@ -248,9 +189,11 @@ public:
 
     void set(long long row, long long col, const S& value){
         check_point(row, col, "library assertion fault: range violation (RollbackDynamicSegtree2D::set). ");
-        int rows_needed = 0, columns_needed = 0;
-        required_topology(row, col, rows_needed, columns_needed);
-        const long long changes_needed = static_cast<long long>(path_length(MAX_HEIGHT, row)) * path_length(MAX_WIDTH, col);
+        cpplib_detail::DynamicSegtreePath rows(row_nodes, root, MAX_HEIGHT, row);
+        const ColumnPath cols(MAX_WIDTH, col);
+        const int rows_needed = rows.missing;
+        const int columns_needed = required_columns(rows, cols);
+        const int changes_needed = rows.size * cols.size;
         if(static_cast<long long>(row_count) + rows_needed > MAX_ROW_NODES)[[unlikely]]
             throw std::runtime_error("library assertion fault: row node capacity exceeded (RollbackDynamicSegtree2D::set). ");
         if(static_cast<long long>(column_count) + columns_needed > MAX_COLUMN_NODES)[[unlikely]]
@@ -260,18 +203,17 @@ public:
         const int row_snapshot = row_count, column_snapshot = column_count;
         const int change_snapshot = change_count, root_snapshot = root;
         try{
-            std::array<int, 64> path{};
-            const int size = ensure_row_path(row, path);
-            for(int position = size - 1; position >= 0; --position){
-                const int node = path[static_cast<std::size_t>(position)];
-                S next = value;
-                if(position + 1 != size){
-                    next = Monoid.op(
-                        column_get(row_columns(row_left(node)), col),
-                        column_get(row_columns(row_right(node)), col)
-                    );
+            ensure_row_path(rows);
+            S next = value;
+            for(int i = rows.size - 1; i >= 0; --i){
+                const int node = rows.nodes[i];
+                if(i + 1 != rows.size){
+                    // 更新した側の集計値は next にあるので、反対側だけを調べる。
+                    const int sibling = rows.right[i] ? row_left(node) : row_right(node);
+                    const S other = column_value(cols.leaf(column_nodes, row_columns(sibling)));
+                    next = rows.right[i] ? Monoid.op(other, next) : Monoid.op(next, other);
                 }
-                column_set_current(node, col, next);
+                column_set_current(node, cols, next);
             }
         }catch(...){
             restore_changes(change_snapshot);
@@ -302,7 +244,10 @@ public:
     }
     S prod(long long rb, long long cb, long long re, long long ce) const{
         check_rectangle(rb, cb, re, ce, "library assertion fault: range violation (RollbackDynamicSegtree2D::prod). ");
-        return row_prod(root, 0, MAX_HEIGHT, rb, re, cb, ce);
+        if(rb == re || cb == ce) return Monoid.e();
+        return cpplib_detail::DynamicSegtreeQuery<Monoid>::prod_2d(
+            row_nodes, column_nodes, root, 0, MAX_HEIGHT, MAX_WIDTH, rb, re, cb, ce
+        );
     }
     S all_prod() const{ return column_value(row_columns(root)); }
     Snapshot snapshot() const{ return operation_count; }
@@ -338,6 +283,8 @@ struct RollbackDynamicSegtree2D<Monoid, -1, -1, -1, -1, -1> {
     using Snapshot = int;
 
 private:
+    using ColumnPath = cpplib_detail::DynamicSegtreeColumnPath;
+
     struct RowNode{
         int left = -1, right = -1, columns = -1, parent = -1;
         bool parent_right = false;
@@ -355,17 +302,6 @@ private:
     cpplib_detail::StaticOrVector<int, -1> operation_change{}, operation_rows{}, operation_columns{}, operation_root{};
     int root = -1, row_count = 0, column_count = 0, change_count = 0, operation_count = 0;
 
-    static int path_length(long long size, long long position){
-        int result = 1;
-        long long left = 0, right = size;
-        while(right - left > 1){
-            const long long middle = left + (right - left) / 2;
-            if(position < middle) right = middle;
-            else left = middle;
-            ++result;
-        }
-        return result;
-    }
     int row_left(int node) const{ return node == -1 ? -1 : row_nodes[static_cast<std::size_t>(node)]->left; }
     int row_right(int node) const{ return node == -1 ? -1 : row_nodes[static_cast<std::size_t>(node)]->right; }
     int row_columns(int node) const{ return node == -1 ? -1 : row_nodes[static_cast<std::size_t>(node)]->columns; }
@@ -374,7 +310,6 @@ private:
     S column_value(int node) const{ return node == -1 ? Monoid.e() : column_nodes[static_cast<std::size_t>(node)]->value; }
 
     int new_row(int parent, bool parent_right){
-        row_nodes.ensure(static_cast<std::size_t>(row_count) + 1);
         const int result = row_count;
         row_nodes[static_cast<std::size_t>(result)].emplace();
         row_nodes[static_cast<std::size_t>(result)]->parent = parent;
@@ -383,7 +318,6 @@ private:
         return result;
     }
     int new_column(int parent, bool parent_right, int owner_row){
-        column_nodes.ensure(static_cast<std::size_t>(column_count) + 1);
         const int result = column_count;
         column_nodes[static_cast<std::size_t>(result)].emplace(Monoid.e());
         auto& node = *column_nodes[static_cast<std::size_t>(result)];
@@ -394,88 +328,56 @@ private:
         return result;
     }
     void write(int node, const S& value){
-        changed_node.ensure(static_cast<std::size_t>(change_count) + 1);
-        old_value.ensure(static_cast<std::size_t>(change_count) + 1);
         const int change = change_count;
         old_value[static_cast<std::size_t>(change)].emplace(column_nodes[static_cast<std::size_t>(node)]->value);
         changed_node[static_cast<std::size_t>(change)] = node;
         column_nodes[static_cast<std::size_t>(node)]->value = value;
         ++change_count;
     }
-    int required_columns(int node, long long position) const{
-        int required = 0;
-        long long left = 0, right = MAX_WIDTH;
-        while(true){
-            if(node == -1) ++required;
-            if(right - left == 1) break;
-            const long long middle = left + (right - left) / 2;
-            if(position < middle){ node = column_left(node); right = middle; }
-            else{ node = column_right(node); left = middle; }
+    int required_columns(const cpplib_detail::DynamicSegtreePath& rows, const ColumnPath& cols) const{
+        int required = rows.size * cols.size;
+        // 既存の列経路と共有できるノードを差し引く。
+        for(int i = 0; i < rows.size - rows.missing; ++i){
+            int node = row_columns(rows.nodes[i]);
+            for(int j = 0; node != -1; ++j){
+                --required;
+                if(j + 1 == cols.size) break;
+                node = cols.right[j] ? column_right(node) : column_left(node);
+            }
         }
         return required;
     }
-    void required_topology(long long row, long long col, int& rows, int& columns) const{
-        rows = columns = 0;
-        int node = root;
-        long long top = 0, bottom = MAX_HEIGHT;
-        while(true){
-            if(node == -1){ ++rows; columns += path_length(MAX_WIDTH, col); }
-            else columns += required_columns(row_columns(node), col);
-            if(bottom - top == 1) break;
-            const long long middle = top + (bottom - top) / 2;
-            if(row < middle){ node = row_left(node); bottom = middle; }
-            else{ node = row_right(node); top = middle; }
+    void ensure_row_path(cpplib_detail::DynamicSegtreePath& rows){
+        const int first = std::max(1, rows.size - rows.missing);
+        if(root == -1){
+            root = new_row(-1, false);
+            rows.nodes[0] = root;
+        }
+        for(int i = first; i < rows.size; ++i){
+            const int parent = rows.nodes[i - 1];
+            const bool right = rows.right[i - 1];
+            const int child = new_row(parent, right);
+            rows.nodes[i] = child;
+            if(right) row_nodes[parent]->right = child;
+            else row_nodes[parent]->left = child;
         }
     }
-    int ensure_row_path(long long row, std::array<int, 64>& path){
-        if(root == -1) root = new_row(-1, false);
-        int size = 0, node = root;
-        long long top = 0, bottom = MAX_HEIGHT;
-        while(true){
-            path[static_cast<std::size_t>(size++)] = node;
-            if(bottom - top == 1) break;
-            const long long middle = top + (bottom - top) / 2;
-            const bool go_right = middle <= row;
-            int child = go_right ? row_right(node) : row_left(node);
-            if(child == -1){
-                child = new_row(node, go_right);
-                if(go_right) row_nodes[static_cast<std::size_t>(node)]->right = child;
-                else row_nodes[static_cast<std::size_t>(node)]->left = child;
-            }
-            node = child;
-            if(go_right) top = middle;
-            else bottom = middle;
-        }
-        return size;
-    }
-    int ensure_column_path(int owner, long long col, std::array<int, 64>& path){
+    void column_set_current(int owner, const ColumnPath& cols, const S& value){
         int& owner_root = row_nodes[static_cast<std::size_t>(owner)]->columns;
         if(owner_root == -1) owner_root = new_column(-1, false, owner);
-        int size = 0, node = owner_root;
-        long long left = 0, right = MAX_WIDTH;
-        while(true){
-            path[static_cast<std::size_t>(size++)] = node;
-            if(right - left == 1) break;
-            const long long middle = left + (right - left) / 2;
-            const bool go_right = middle <= col;
-            int child = go_right ? column_right(node) : column_left(node);
-            if(child == -1){
-                child = new_column(node, go_right, -1);
-                if(go_right) column_nodes[static_cast<std::size_t>(node)]->right = child;
-                else column_nodes[static_cast<std::size_t>(node)]->left = child;
-            }
-            node = child;
-            if(go_right) left = middle;
-            else right = middle;
+        std::array<int, 63> path;
+        path[0] = owner_root;
+        for(int i = 0; i + 1 < cols.size; ++i){
+            const int node = path[i];
+            const bool right = cols.right[i];
+            auto& current = *column_nodes[node];
+            int& child = right ? current.right : current.left;
+            if(child == -1) child = new_column(node, right, -1);
+            path[i + 1] = child;
         }
-        return size;
-    }
-    void column_set_current(int owner, long long col, const S& value){
-        std::array<int, 64> path{};
-        const int size = ensure_column_path(owner, col, path);
-        write(path[static_cast<std::size_t>(size - 1)], value);
-        for(int position = size - 2; position >= 0; --position){
-            const int node = path[static_cast<std::size_t>(position)];
+        write(path[cols.size - 1], value);
+        for(int i = cols.size - 2; i >= 0; --i){
+            const int node = path[i];
             write(node, Monoid.op(column_value(column_left(node)), column_value(column_right(node))));
         }
     }
@@ -488,28 +390,6 @@ private:
         }
         return column_value(node);
     }
-    S column_prod(int node, long long left, long long right,
-                  long long query_left, long long query_right) const{
-        if(node == -1 || right <= query_left || query_right <= left) return Monoid.e();
-        if(query_left <= left && right <= query_right) return column_value(node);
-        const long long middle = left + (right - left) / 2;
-        return Monoid.op(
-            column_prod(column_left(node), left, middle, query_left, query_right),
-            column_prod(column_right(node), middle, right, query_left, query_right)
-        );
-    }
-    S row_prod(int node, long long top, long long bottom,
-               long long row_begin, long long row_end,
-               long long col_begin, long long col_end) const{
-        if(node == -1 || bottom <= row_begin || row_end <= top) return Monoid.e();
-        if(row_begin <= top && bottom <= row_end)
-            return column_prod(row_columns(node), 0, MAX_WIDTH, col_begin, col_end);
-        const long long middle = top + (bottom - top) / 2;
-        return Monoid.op(
-            row_prod(row_left(node), top, middle, row_begin, row_end, col_begin, col_end),
-            row_prod(row_right(node), middle, bottom, row_begin, row_end, col_begin, col_end)
-        );
-    }
     void restore_changes(int snapshot){
         while(snapshot < change_count){
             const int change = --change_count;
@@ -521,7 +401,7 @@ private:
     void reset_columns(int snapshot){
         while(snapshot < column_count){
             const int node = --column_count;
-            const ColumnNode removed = *column_nodes[static_cast<std::size_t>(node)];
+            const ColumnNode& removed = *column_nodes[static_cast<std::size_t>(node)];
             if(removed.parent != -1){
                 if(removed.parent_right) column_nodes[static_cast<std::size_t>(removed.parent)]->right = -1;
                 else column_nodes[static_cast<std::size_t>(removed.parent)]->left = -1;
@@ -543,10 +423,6 @@ private:
         }
     }
     void undo_one(){
-        operation_change.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_rows.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_columns.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_root.ensure(static_cast<std::size_t>(operation_count) + 1);
         const int operation = --operation_count;
         restore_changes(operation_change[static_cast<std::size_t>(operation)]);
         reset_columns(operation_columns[static_cast<std::size_t>(operation)]);
@@ -579,30 +455,35 @@ public:
         operation_columns.ensure(static_cast<std::size_t>(operation_count) + 1);
         operation_root.ensure(static_cast<std::size_t>(operation_count) + 1);
         check_point(row, col, "library assertion fault: range violation (RollbackDynamicSegtree2D::set). ");
-        int rows_needed = 0, columns_needed = 0;
-        required_topology(row, col, rows_needed, columns_needed);
-        const long long changes_needed = static_cast<long long>(path_length(MAX_HEIGHT, row)) * path_length(MAX_WIDTH, col);
+        cpplib_detail::DynamicSegtreePath rows(row_nodes, root, MAX_HEIGHT, row);
+        const ColumnPath cols(MAX_WIDTH, col);
+        const int rows_needed = rows.missing;
+        const int columns_needed = required_columns(rows, cols);
+        const int changes_needed = rows.size * cols.size;
         if(static_cast<long long>(row_count) + rows_needed > MAX_ROW_NODES)[[unlikely]]
             throw std::runtime_error("library assertion fault: row node capacity exceeded (RollbackDynamicSegtree2D::set). ");
         if(static_cast<long long>(column_count) + columns_needed > MAX_COLUMN_NODES)[[unlikely]]
             throw std::runtime_error("library assertion fault: column node capacity exceeded (RollbackDynamicSegtree2D::set). ");
         if(static_cast<long long>(change_count) + changes_needed > MAX_CHANGES || operation_count == MAX_CHANGES)[[unlikely]]
             throw std::runtime_error("library assertion fault: history capacity exceeded (RollbackDynamicSegtree2D::set). ");
+        cpplib_detail::ensure_dynamic_segtree_storage(row_nodes, static_cast<std::size_t>(row_count) + rows_needed);
+        cpplib_detail::ensure_dynamic_segtree_storage(column_nodes, static_cast<std::size_t>(column_count) + columns_needed);
+        cpplib_detail::ensure_dynamic_segtree_storage(changed_node, static_cast<std::size_t>(change_count) + changes_needed);
+        cpplib_detail::ensure_dynamic_segtree_storage(old_value, static_cast<std::size_t>(change_count) + changes_needed);
         const int row_snapshot = row_count, column_snapshot = column_count;
         const int change_snapshot = change_count, root_snapshot = root;
         try{
-            std::array<int, 64> path{};
-            const int size = ensure_row_path(row, path);
-            for(int position = size - 1; position >= 0; --position){
-                const int node = path[static_cast<std::size_t>(position)];
-                S next = value;
-                if(position + 1 != size){
-                    next = Monoid.op(
-                        column_get(row_columns(row_left(node)), col),
-                        column_get(row_columns(row_right(node)), col)
-                    );
+            ensure_row_path(rows);
+            S next = value;
+            for(int i = rows.size - 1; i >= 0; --i){
+                const int node = rows.nodes[i];
+                if(i + 1 != rows.size){
+                    // 更新した側の集計値は next にあるので、反対側だけを調べる。
+                    const int sibling = rows.right[i] ? row_left(node) : row_right(node);
+                    const S other = column_value(cols.leaf(column_nodes, row_columns(sibling)));
+                    next = rows.right[i] ? Monoid.op(other, next) : Monoid.op(next, other);
                 }
-                column_set_current(node, col, next);
+                column_set_current(node, cols, next);
             }
         }catch(...){
             restore_changes(change_snapshot);
@@ -633,7 +514,10 @@ public:
     }
     S prod(long long rb, long long cb, long long re, long long ce) const{
         check_rectangle(rb, cb, re, ce, "library assertion fault: range violation (RollbackDynamicSegtree2D::prod). ");
-        return row_prod(root, 0, MAX_HEIGHT, rb, re, cb, ce);
+        if(rb == re || cb == ce) return Monoid.e();
+        return cpplib_detail::DynamicSegtreeQuery<Monoid>::prod_2d(
+            row_nodes, column_nodes, root, 0, MAX_HEIGHT, MAX_WIDTH, rb, re, cb, ce
+        );
     }
     S all_prod() const{ return column_value(row_columns(root)); }
     Snapshot snapshot() const{ return operation_count; }

@@ -97,6 +97,27 @@ void test_boundaries_and_capacity(){
     assert(thrown);
 }
 
+void test_shared_column(){
+    RollbackDynamicSegtree2D<rollback_dynamic_2d_sum> seg(5, 7);
+    seg.set(0, 6, 4);
+    const auto first = seg.snapshot();
+    seg.set(4, 6, 9);
+    assert(seg.row_nodes_used() == 6 && seg.column_nodes_used() == 24);
+    assert(seg.changes_used() == 28);
+    seg.apply(0, 6, -3);
+    assert(seg.prod(0, 6, 5, 7) == 10);
+    assert(seg.prod(1, 6, 5, 7) == 9);
+    assert(seg.prod(0, 6, 5, 6) == 0);
+    assert(seg.prod(4, 0, 4, 7) == 0);
+    seg.undo();
+    assert(seg.prod(0, 6, 5, 7) == 13);
+    seg.rollback(first);
+    assert(seg.row_nodes_used() == 3 && seg.column_nodes_used() == 12);
+    assert(seg.changes_used() == 12);
+    seg.set(4, 0, 2);
+    assert(seg.prod(0, 6, 5, 7) == 4 && seg.all_prod() == 6);
+}
+
 int main(){
     int query_count;
     if(std::cin >> query_count){
@@ -131,5 +152,6 @@ int main(){
         return 0;
     }
     test_random();
+    test_shared_column();
     test_boundaries_and_capacity();
 }

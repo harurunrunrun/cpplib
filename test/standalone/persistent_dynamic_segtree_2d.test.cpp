@@ -107,6 +107,20 @@ void test_boundaries_and_capacity(){
     assert(limited.prod(version, 0, 0, 0, 1) == 0);
 }
 
+void test_shared_column(){
+    PersistentDynamicSegtree2D<persistent_dynamic_2d_sum> seg(5, 7);
+    const int first = seg.set(0, 0, 6, 4);
+    const int second = seg.set(first, 4, 6, 9);
+    const int branch = seg.apply(seg.fork(second), 0, 6, -3);
+    assert(seg.prod(first, 0, 6, 5, 7) == 4);
+    assert(seg.prod(second, 0, 6, 5, 7) == 13);
+    assert(seg.prod(branch, 0, 6, 5, 7) == 10);
+    assert(seg.prod(branch, 1, 6, 5, 7) == 9);
+    assert(seg.prod(branch, 0, 6, 5, 6) == 0);
+    assert(seg.prod(branch, 4, 0, 4, 7) == 0);
+    assert(seg.row_nodes_used() == 10 && seg.column_nodes_used() == 40);
+}
+
 int main(){
     int query_count;
     if(std::cin >> query_count){
@@ -142,5 +156,6 @@ int main(){
         return 0;
     }
     test_random();
+    test_shared_column();
     test_boundaries_and_capacity();
 }

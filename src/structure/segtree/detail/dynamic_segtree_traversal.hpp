@@ -2,6 +2,8 @@
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_DETAIL_DYNAMIC_SEGTREE_TRAVERSAL_HPP_INCLUDED
 
 #include <array>
+#include <bit>
+#include <cstddef>
 #include <functional>
 #include <type_traits>
 
@@ -33,6 +35,37 @@ struct DynamicSegtreePath{
     }
 };
 
+// 更新単位で拡張しても、1 要素ずつ倍増させる場合と同じ容量に揃える。
+inline void ensure_dynamic_segtree_storage(auto& storage, std::size_t needed){
+    if(needed > storage.capacity()) storage.reserve(std::bit_ceil(needed));
+    storage.ensure(needed);
+}
+
+// 二次元の一点更新では、すべての行ノードで同じ列の分岐を使う。
+struct DynamicSegtreeColumnPath{
+    std::array<bool, 62> right;
+    int size = 1;
+
+    DynamicSegtreeColumnPath(long long width, long long column){
+        long long lo = 0, hi = width;
+        while(hi - lo > 1){
+            const long long mid = lo + (hi - lo) / 2;
+            right[size - 1] = mid <= column;
+            if(column < mid) hi = mid;
+            else lo = mid;
+            ++size;
+        }
+    }
+
+    int leaf(const auto& tree, int node) const{
+        for(int i = 0; i + 1 < size && node != -1; ++i){
+            const auto& current = *tree[node];
+            node = right[i] ? current.right : current.left;
+        }
+        return node;
+    }
+};
+
 // 呼び出し側で範囲を検査し、空区間を除いてから探索する。
 template<auto Monoid>
 struct DynamicSegtreeQuery{
@@ -56,6 +89,33 @@ struct DynamicSegtreeQuery{
                 return Monoid.op(
                     prod(tree, current.left, left, middle, query_left, query_right),
                     prod(tree, current.right, middle, right, query_left, query_right)
+                );
+            }
+        }
+        return Monoid.e();
+    }
+
+    static S prod_2d(
+        const auto& rows, const auto& columns, int node,
+        long long top, long long bottom, long long width,
+        long long rb, long long re, long long cb, long long ce
+    ){
+        while(node != -1){
+            const auto& current = *rows[node];
+            if(rb <= top && bottom <= re){
+                return prod(columns, current.columns, 0, width, cb, ce);
+            }
+            const long long middle = top + (bottom - top) / 2;
+            if(re <= middle){
+                node = current.left;
+                bottom = middle;
+            }else if(middle <= rb){
+                node = current.right;
+                top = middle;
+            }else{
+                return Monoid.op(
+                    prod_2d(rows, columns, current.left, top, middle, width, rb, re, cb, ce),
+                    prod_2d(rows, columns, current.right, middle, bottom, width, rb, re, cb, ce)
                 );
             }
         }
