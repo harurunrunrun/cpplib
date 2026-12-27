@@ -51,6 +51,11 @@ def main() -> None:
     out_dir = parser.parse_args().out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     write_case(out_dir, "basic", [(["HHHHHHH"] * 4, 4), (["HAH", "HDH", "HAH"], None)])
+    write_case(out_dir, "segments", [
+        (["HDH"], 1), (["HAH"], 2), (["DAD", "AAA"], 0),
+        (["H", "D", "H", "A", "H"], 2),
+        (["DDHA", "HDDH", "ADHD", "HDHA"], None),
+    ])
     source = random.Random(132)
     grids = []
     for _ in range(35):

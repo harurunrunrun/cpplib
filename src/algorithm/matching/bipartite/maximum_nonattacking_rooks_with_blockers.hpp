@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_ALGORITHM_MATCHING_BIPARTITE_MAXIMUM_NONATTACKING_ROOKS_WITH_BLOCKERS_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_MATCHING_BIPARTITE_MAXIMUM_NONATTACKING_ROOKS_WITH_BLOCKERS_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -55,55 +56,33 @@ inline int maximum_nonattacking_rooks_with_blockers(
         );
     }
 
-    std::vector<std::vector<int>> horizontal_segment(
-        static_cast<std::size_t>(row_count),
-        std::vector<int>(static_cast<std::size_t>(column_count), -1)
-    );
-    std::vector<std::vector<int>> vertical_segment = horizontal_segment;
-
-    int horizontal_count = 0;
-    for(int row = 0; row < row_count; ++row){
-        int segment = -1;
-        for(int column = 0; column < column_count; ++column){
-            if(grid[static_cast<std::size_t>(row)]
-                   [static_cast<std::size_t>(column)] == blocker_cell){
-                segment = -1;
-                continue;
-            }
-            if(segment == -1) segment = horizontal_count++;
-            horizontal_segment[static_cast<std::size_t>(row)]
-                              [static_cast<std::size_t>(column)] = segment;
-        }
+    std::size_t candidates = 0;
+    for(const auto& row: grid){
+        candidates += static_cast<std::size_t>(
+            std::count(row.begin(), row.end(), placeable_cell)
+        );
+    }
+    if(candidates == 0) return 0;
+    if(candidates == grid.size() * raw_column_count){
+        return std::min(row_count, column_count);
     }
 
-    int vertical_count = 0;
-    for(int column = 0; column < column_count; ++column){
-        int segment = -1;
-        for(int row = 0; row < row_count; ++row){
-            if(grid[static_cast<std::size_t>(row)]
-                   [static_cast<std::size_t>(column)] == blocker_cell){
-                segment = -1;
-                continue;
-            }
-            if(segment == -1) segment = vertical_count++;
-            vertical_segment[static_cast<std::size_t>(row)]
-                            [static_cast<std::size_t>(column)] = segment;
-        }
-    }
-
+    // Only segments containing a placeable cell need a matching vertex.
+    std::vector<int> vertical_segment(raw_column_count, -1);
     std::vector<std::pair<int, int>> allowed_placements;
-    for(int row = 0; row < row_count; ++row){
-        for(int column = 0; column < column_count; ++column){
-            if(grid[static_cast<std::size_t>(row)]
-                   [static_cast<std::size_t>(column)] != placeable_cell){
-                continue;
+    allowed_placements.reserve(candidates);
+    int horizontal_count = 0, vertical_count = 0;
+    for(const auto& row: grid){
+        int horizontal = -1;
+        for(std::size_t column = 0; column < raw_column_count; ++column){
+            int& vertical = vertical_segment[column];
+            if(row[column] == blocker_cell){
+                horizontal = vertical = -1;
+            }else if(row[column] == placeable_cell){
+                if(horizontal == -1) horizontal = horizontal_count++;
+                if(vertical == -1) vertical = vertical_count++;
+                allowed_placements.emplace_back(horizontal, vertical);
             }
-            allowed_placements.emplace_back(
-                horizontal_segment[static_cast<std::size_t>(row)]
-                                  [static_cast<std::size_t>(column)],
-                vertical_segment[static_cast<std::size_t>(row)]
-                                [static_cast<std::size_t>(column)]
-            );
         }
     }
     return maximum_bipartite_pair_count(
