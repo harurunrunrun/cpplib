@@ -209,6 +209,8 @@ def aba12c(out: Path) -> None:
         return -1 if answer == 10**9 else answer
     source = random.Random(158)
     cases = [(3, [-1, -1, 4, 5, -1]), (5, [1, 2, 3, 4, 5])]
+    cases.extend([(1, [-1, 3, -1]), (7, [1] + [30] * 14),
+                  (6, [1, 4, -1, 9] + [-1] * 13), (4, [-1, 5] * 5)])
     for _ in range(40):
         k = source.randint(1, 12); cases.append((source.randint(1, 12), [(-1 if source.random() < .3 else source.randint(1, 30)) for _ in range(k)]))
     data = [str(len(cases))]; answers = []
