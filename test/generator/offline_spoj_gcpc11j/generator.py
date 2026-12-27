@@ -48,7 +48,11 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     write_case(out_dir, "basic", [
+        (1, []),
         (2, [(1, 0)]),
+        (9, [(i, 0) for i in range(1, 9)]),
+        (10, [(0, 1)] + [(i, i % 2) for i in range(2, 10)]),
+        (65, [(i - 1, i) for i in range(1, 65)]),
         (5, [(3, 2), (2, 1), (0, 2), (2, 4)]),
         (6, [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)]),
     ])

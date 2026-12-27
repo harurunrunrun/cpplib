@@ -1,10 +1,8 @@
 #ifndef CPPLIB_SRC_ALGORITHM_TREE_DYNAMIC_PROGRAMMING_UNWEIGHTED_TREE_RADIUS_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_TREE_DYNAMIC_PROGRAMMING_UNWEIGHTED_TREE_RADIUS_HPP_INCLUDED
 
-#include <algorithm>
-#include <numeric>
+#include <cstddef>
 #include <stdexcept>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -22,61 +20,55 @@ inline int unweighted_tree_radius(
             "library assertion fault: not a tree (unweighted_tree_radius)."
         );
     }
-    if(vertex_count == 0) return 0;
-    std::vector<std::size_t> offset(static_cast<std::size_t>(vertex_count) + 1);
+    if(vertex_count <= 1) return 0;
+
+    // At degree one, the XOR of the remaining neighbors is the sole neighbor.
+    struct Vertex{
+        unsigned degree = 0;
+        int neighbor_xor = 0;
+    };
+    std::vector<Vertex> vertices(static_cast<std::size_t>(vertex_count));
     for(const auto& [left, right]: edges){
         if(left < 0 || vertex_count <= left || right < 0 || vertex_count <= right)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: range violation (unweighted_tree_radius)."
             );
         }
-        ++offset[static_cast<std::size_t>(left) + 1];
-        ++offset[static_cast<std::size_t>(right) + 1];
+        ++vertices[left].degree;
+        ++vertices[right].degree;
+        vertices[left].neighbor_xor ^= right;
+        vertices[right].neighbor_xor ^= left;
     }
-    std::partial_sum(offset.begin(), offset.end(), offset.begin());
-    std::vector<int> graph(offset.back());
-    for(const auto& [left, right]: edges){
-        graph[offset[left]++] = right;
-        graph[offset[right]++] = left;
-    }
-    std::move_backward(offset.begin(), offset.end() - 1, offset.end());
-    offset.front() = 0;
 
-    std::vector<int> distance(static_cast<std::size_t>(vertex_count));
-    std::vector<int> queue(static_cast<std::size_t>(vertex_count));
-    auto farthest = [&](int start){
-        std::fill(distance.begin(), distance.end(), -1);
-        distance[static_cast<std::size_t>(start)] = 0;
-        queue[0] = start;
-        int reached_count = 1;
-        int result = start;
-        for(int current = 0; current < reached_count; ++current){
-            const int vertex = queue[current];
-            if(distance[static_cast<std::size_t>(result)] <
-               distance[static_cast<std::size_t>(vertex)]) result = vertex;
-            for(std::size_t edge = offset[vertex]; edge < offset[vertex + 1]; ++edge){
-                const int to = graph[edge];
-                if(distance[static_cast<std::size_t>(to)] != -1) continue;
-                distance[static_cast<std::size_t>(to)] =
-                    distance[static_cast<std::size_t>(vertex)] + 1;
-                queue[reached_count++] = to;
-            }
-        }
-        return std::tuple<int, int, int>{
-            result, distance[static_cast<std::size_t>(result)], reached_count
-        };
-    };
-    const auto [endpoint, ignored_distance, reached_count] = farthest(0);
-    (void)ignored_distance;
-    if(reached_count != vertex_count)[[unlikely]]{
-        throw std::runtime_error(
-            "library assertion fault: not a tree (unweighted_tree_radius)."
-        );
+    std::vector<int> leaves;
+    leaves.reserve(vertices.size());
+    for(int i = 0; i < vertex_count; ++i){
+        if(vertices[i].degree == 1) leaves.push_back(i);
     }
-    const auto [ignored_endpoint, diameter, ignored_count] = farthest(endpoint);
-    (void)ignored_endpoint;
-    (void)ignored_count;
-    return (diameter + 1) / 2;
+    int radius = 0;
+    std::size_t begin = 0;
+    while(leaves.size() < vertices.size()){
+        const std::size_t end = leaves.size();
+        if(begin == end)[[unlikely]]{
+            // With n - 1 edges, a disconnected graph must contain a cycle.
+            throw std::runtime_error(
+                "library assertion fault: not a tree (unweighted_tree_radius)."
+            );
+        }
+        ++radius;
+        for(; begin < end; ++begin){
+            const int leaf = leaves[begin];
+            auto& vertex = vertices[leaf];
+            if(vertex.degree == 0) continue;
+            const int neighbor = vertex.neighbor_xor;
+            auto& next = vertices[neighbor];
+            vertex.degree = 0;
+            next.neighbor_xor ^= leaf;
+            if(--next.degree == 1) leaves.push_back(neighbor);
+        }
+    }
+    // The final layer is either the center or the two ends of a central edge.
+    return radius + (leaves.size() - begin == 2);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_TREE_DYNAMIC_PROGRAMMING_UNWEIGHTED_TREE_RADIUS_HPP_INCLUDED
