@@ -45,6 +45,12 @@ def main() -> None:
         bytes(range(256)),
         bytes(range(256)) + bytes(range(255, -1, -1)),
     ]
+    # Test carries across word boundaries with odd and even centers.
+    for size in (63, 64, 65, 127, 128, 129):
+        run = bytes([255]) * size
+        texts.append(run + b"\x00" + run + b"\x80")
+        texts.append(b"\x00" + run + run + b"\x80")
+        texts.append(b"ab" * size + b"ba" * size + b"b")
     source = random.Random(1021097)
     for size in (2, 62, 63, 64, 65, 66, 127, 128, 129):
         texts.append(bytes(source.randrange(256) for _ in range(size)))
