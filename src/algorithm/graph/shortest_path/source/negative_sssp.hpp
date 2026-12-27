@@ -14,7 +14,6 @@
 #include<numeric>
 #include<random>
 #include<stdexcept>
-#include<string>
 #include<tuple>
 #include<type_traits>
 #include<utility>
@@ -307,7 +306,7 @@ w[e]=1+(x>=0?((x+ms)>>bI):-((-x)>>bI));if(w[e]<0){J b=J(-w[e]);assert(b<=2);if(b
 re.so[u]=re.o[u]=nr;}for(J j=(J)Sz(se)-1;j>=0;--j){J e=se[j];auto[u,v]=X[e];G.S[--G.o[u]]={v,e};re.S[--re.o[v]]={u,e};}sH();for(J u:O){po[u]+=ut*p[u];l0[u]=0;}nE=0;J kp=0;for(J e:li){auto[u,v]=X[e];Y x=bs[e]+po[u]-po[v];assert(x>-2*ut);
 nE=max(nE,-x);if(x>=0&&(x>>bI)>=2*(N-1))continue;li[kp++]=e;}li.resize(kp);}G=std::move(al);O=std::move(rc);for(J e=0;e<m;++e){auto[u,v]=X[e];w[e]=(rounded?wt[e]:bs[e]+1)+po[u]-po[v];
 assert(w[e]>=0);}auto an=dj(s);for(J v:O){Y z=an[v]-po[s]+po[v];an[v]=rounded?z:z/F-(z%F<0);}return uo(std::move(an));}catch(NegativeCycle&){parent.clear();return{};}}};
-inline std::string decimal(I x){return x==INF?"INF":std::to_string(x);}}
+}
 struct NegativeSSSP{
 using I=negative_sssp_rim::I;
 using Solver=negative_sssp_rim::Solver;
@@ -317,5 +316,5 @@ const int n=int(graph.size());Solver solver(n);int m=0;for(const auto&row:graph)
 solver.reserve_edges(m);for(int u=0;u<n;++u){for(const auto&[to,cost]:graph[u]){static_assert(std::is_integral_v<decltype(to)>);static_assert(std::is_integral_v<decltype(cost)>&&std::is_signed_v<decltype(cost)>&&sizeof(cost)<=sizeof(long long));if(static_cast<std::size_t>(to)>=graph.size())throw std::out_of_range("vertex");
 solver.add(u,int(to),cost);}}dist=solver.run(source);has_negative_cycle=dist.empty();parent=std::move(solver.parent);}
 std::vector<int>path_to(int t)const{if(has_negative_cycle)return{};if(unsigned(t)>=parent.size())throw std::out_of_range("target");return negative_sssp_rim::restore_path(parent,t);}
-static std::string decimal(I x){return negative_sssp_rim::decimal(x);}};
+};
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_SOURCE_NEGATIVE_SSSP_HPP_INCLUDED

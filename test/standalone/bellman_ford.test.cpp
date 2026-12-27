@@ -93,8 +93,6 @@ int main(){
         const std::vector<long long> dist = graph.run(0);
         assert(dist.size() == 6 && dist[5] == NegativeSSSP::INF);
         assert(dist[2] == -2*w && dist[4] == 2*w);
-        assert(NegativeSSSP::decimal(dist[2]) == "-3074457345618258602");
-        assert(NegativeSSSP::decimal(dist[5]) == "INF");
         assert((graph.path_to(2) == std::vector<int>{0, 1, 2}));
         assert(graph.path_to(5).empty());
     }
