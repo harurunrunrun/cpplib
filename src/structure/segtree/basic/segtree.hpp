@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_SEGTREE_BASIC_SEGTREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_BASIC_SEGTREE_HPP_INCLUDED
 #include "../../array/static_or_vector.hpp"
+#include "../detail/segtree_product.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -68,21 +69,7 @@ struct Segtree{
         if(l < 0 || l > r || _n < r)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (prod).");
         }
-        S sml = Monoid.e();
-        S smr = Monoid.e();
-        l += sz;
-        r += sz;
-        while(l < r){
-            if(l & 1){
-                sml = Monoid.op(sml, data[l++]);
-            }
-            if(r & 1){
-                smr = Monoid.op(data[--r], smr);
-            }
-            l >>= 1;
-            r >>= 1;
-        }
-        return Monoid.op(sml, smr);
+        return cpplib_detail::segtree_product<Monoid>(data, sz, l, r);
     }
 
     S all_prod()const{
@@ -208,21 +195,7 @@ struct Segtree<Monoid, -1>{
         if(l < 0 || l > r || _n < r)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (prod).");
         }
-        S sml = Monoid.e();
-        S smr = Monoid.e();
-        l += sz;
-        r += sz;
-        while(l < r){
-            if(l & 1){
-                sml = Monoid.op(sml, data[l++]);
-            }
-            if(r & 1){
-                smr = Monoid.op(data[--r], smr);
-            }
-            l >>= 1;
-            r >>= 1;
-        }
-        return Monoid.op(sml, smr);
+        return cpplib_detail::segtree_product<Monoid>(data, sz, l, r);
     }
 
     S all_prod()const{

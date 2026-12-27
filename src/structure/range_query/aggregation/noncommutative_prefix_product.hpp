@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../types/monoid/monoid.hpp"
+#include "../../segtree/detail/segtree_product.hpp"
 
 template<auto Monoid, int MAX_SIZE = -1>
 class NoncommutativePrefixProduct{
@@ -110,17 +111,9 @@ public:
             "library assertion fault: range violation "
             "(NoncommutativePrefixProduct::range_product)."
         );
-        std::size_t l = BASE + static_cast<std::size_t>(left);
-        std::size_t r = BASE + static_cast<std::size_t>(right);
-        value_type left_product = Monoid.e();
-        value_type right_product = Monoid.e();
-        while(l < r){
-            if(l & 1U) left_product = Monoid.op(left_product, tree[l++]);
-            if(r & 1U) right_product = Monoid.op(tree[--r], right_product);
-            l >>= 1;
-            r >>= 1;
-        }
-        return Monoid.op(left_product, right_product);
+        return cpplib_detail::segtree_product<Monoid>(
+            tree, BASE, left, right
+        );
     }
 
     value_type prefix_product(int right) const{
@@ -225,17 +218,9 @@ public:
             "library assertion fault: range violation "
             "(NoncommutativePrefixProduct::range_product)."
         );
-        std::size_t l = BASE + static_cast<std::size_t>(left);
-        std::size_t r = BASE + static_cast<std::size_t>(right);
-        value_type left_product = Monoid.e();
-        value_type right_product = Monoid.e();
-        while(l < r){
-            if(l & 1U) left_product = Monoid.op(left_product, tree[l++]);
-            if(r & 1U) right_product = Monoid.op(tree[--r], right_product);
-            l >>= 1;
-            r >>= 1;
-        }
-        return Monoid.op(left_product, right_product);
+        return cpplib_detail::segtree_product<Monoid>(
+            tree, BASE, left, right
+        );
     }
 
     value_type prefix_product(int right) const{

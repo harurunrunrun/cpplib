@@ -90,6 +90,17 @@ int main(){
         assert(!values.best()); values.push(2, values.best());
         assert(!values.best()); values.expire(2); assert(!values.best());
     }
+    {
+        // Equal keys retain the newest index, even across ring wraparound.
+        const std::vector<int> a{10, 21, 32, 43, 51, 61, 71, 82, 92};
+        const auto by_key = [](int x, int y){ return x % 10 < y % 10; };
+        const std::vector<int> expected{10, 21, 51, 61, 71, 71, 71};
+        assert(sliding_window_extreme(a, 3, by_key) == expected);
+        assert((sliding_window_extreme<int, 3>(a, 3, by_key) == expected));
+        assert(sliding_window_min(a, 1) == a);
+        const auto mutable_less = [](int& x, const int& y){ return x < y; };
+        assert(sliding_window_extreme(a, 3, mutable_less) == sliding_window_min(a, 3));
+    }
     // Dynamic storage: verify growth and retained values.
     {
         MonotoneMinQueue<int> queue;
