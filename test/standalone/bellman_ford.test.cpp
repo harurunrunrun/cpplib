@@ -149,6 +149,64 @@ int main(){
         assert(!result.has_negative_cycle && result.dist.back() == 1 - n);
     }
 
+    {
+        // Long shortest path on a bidirectional grid. The potential hides the cheap edges.
+        constexpr int k = 12, n = k*k;
+        std::vector<int> order, rank(n);
+        for(int l = 0, r = k - 1; l < r; ++l, --r){
+            for(int j = l; j < r; ++j) order.push_back(l*k + j);
+            for(int i = l; i < r; ++i) order.push_back(i*k + r);
+            for(int j = r; j > l; --j) order.push_back(r*k + j);
+            for(int i = r; i > l; --i) order.push_back(i*k + l);
+        }
+        for(int i = 0; i < n; ++i) rank[order[i]] = i;
+        for(long long step: {1000LL, 3000000000LL}){
+            auto potential = [&](int v){ return step*(v % 2); };
+            std::vector<BellmanFordEdge<long long>> edges;
+            auto add = [&](int u, int v){
+                long long cost = rank[v] == rank[u] + 1 ? 1 : n;
+                edges.push_back({u, v, cost + potential(v) - potential(u)});
+            };
+            for(int v = 0; v < n; ++v){
+                if(v >= k){
+                    add(v - k, v);
+                    add(v, v - k);
+                }
+                if(v % k){
+                    add(v - 1, v);
+                    add(v, v - 1);
+                }
+            }
+            const auto expected = bellman_ford(n, edges, 0);
+            check_negative_sssp(n, edges, 0, expected);
+            NegativeSSSP::Solver solver(n, 42);
+            for(auto e: edges) solver.add(e.from, e.to, e.cost);
+            const auto dist = solver.run_integer(0);
+            assert(dist == expected.dist);
+            assert(solver.path_to(order.back()) == order);
+
+            // A cheap shortcut invalidates the original order.
+            edges.push_back({0, order.back(), potential(order.back())});
+            edges.push_back({order.back(), order[2], potential(order[2]) - potential(order.back())});
+            check_negative_sssp(n, edges, 0, bellman_ford(n, edges, 0));
+            edges.push_back({order.back(), 0, -potential(order.back()) - 1});
+            check_negative_sssp(n, edges, 0, bellman_ford(n, edges, 0));
+        }
+    }
+    {
+        // All rows have six edges. A finite distance can exceed INT_MAX.
+        constexpr int n = 80;
+        std::vector<BellmanFordEdge<long long>> edges;
+        for(int u = 0; u < n; ++u){
+            for(int j = 1; j <= 6; ++j){
+                long long cost = j == 1 ? (u % 2 ? -1 : 200000000LL) : 2000000000LL;
+                edges.push_back({u, (u + j) % n, cost});
+            }
+        }
+        const auto expected = bellman_ford(n, edges, 0);
+        assert(expected.dist.back() > std::numeric_limits<int>::max());
+        check_negative_sssp(n, edges, 0, expected);
+    }
     int test_count;
     if(std::cin >> test_count){
         constexpr long long INF = 1LL << 60;
