@@ -336,6 +336,11 @@ def scubadiv(out: Path) -> None:
     cases = [(5,60,[(3,36,120),(10,25,129),(5,50,250),(1,45,130),(4,20,119)])]
     for _ in range(25):
         ro,rn=source.randint(1,8),source.randint(1,10); cylinders=[(source.randint(1,8),source.randint(1,10),source.randint(1,30)) for _ in range(source.randint(1,10))]; cylinders.append((ro,rn,source.randint(1,30))); cases.append((ro,rn,cylinders))
+    cases.extend([
+        (5, 5, [(3, 3, 1), (5, 5, 20)]),
+        (4, 6, [(4, 6, 15), (4, 1, 2), (1, 5, 3)]),
+        (6, 5, [(6, 1, 5), (6, 2, 2), (1, 3, 2), (6, 5, 7)]),
+    ])
     cases.append((21,79,[(21,79,800)]+[(1,1,800)]*999))
     data=[str(len(cases))]; answers=[]
     for ro,rn,cylinders in cases:
