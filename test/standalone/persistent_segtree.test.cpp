@@ -274,6 +274,20 @@ int main(){
         );
     }
 
+    PartiallyPersistentSegtree<concat_monoid> history(
+        std::vector<std::string>{"a", "b", "c", "d", "e"}
+    );
+    const int partial_version = history.set(2, "xy");
+    assert(history.prod(0, 1, 5) == "bcde");
+    assert(history.prod(partial_version, 1, 5) == "bxyde");
+    assert(history.prod(partial_version, 2, 2).empty());
+    auto short_word = [](const std::string& s){ return s.size() <= 3; };
+    assert(history.max_right(0, 1, short_word) == 4);
+    assert(history.max_right(partial_version, 1, short_word) == 3);
+    assert(history.min_left(0, 5, short_word) == 2);
+    assert(history.min_left(partial_version, 5, short_word) == 3);
+    assert(history.min_left(partial_version, 4, short_word) == 2);
+
     RollbackSegtree<concat_monoid, 4, 2> rollback_string(words);
     auto snapshot = rollback_string.snapshot();
     rollback_string.set(2, std::string("Y"));

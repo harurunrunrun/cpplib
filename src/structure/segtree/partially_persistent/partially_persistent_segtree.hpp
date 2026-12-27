@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_SEGTREE_PARTIALLY_PERSISTENT_PARTIALLY_PERSISTENT_SEGTREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_PARTIALLY_PERSISTENT_PARTIALLY_PERSISTENT_SEGTREE_HPP_INCLUDED
 #include "../../array/static_or_vector.hpp"
+#include "../detail/segtree_product.hpp"
 
 #include <array>
 #include <cstddef>
@@ -57,17 +58,27 @@ private:
             );
         }
         _n = n;
-        std::array<std::optional<S>, 2 * sz> initial;
-        for(int k = 0; k < sz; k++){
-            if(k < n && values != nullptr) initial[k + sz].emplace(values[k]);
-            else initial[k + sz].emplace(Monoid.e());
+        // 最大の添字から初期化すると、可変長版の領域を一度で確保できる。
+        for(int k = sz - 1; k >= 0; --k){
+            if(k < n && values != nullptr) data.initialize(k + sz, values[k]);
+            else data.initialize(k + sz, Monoid.e());
         }
-        for(int k = sz - 1; k > 0; k--){
-            initial[k].emplace(Monoid.op(*initial[2 * k], *initial[2 * k + 1]));
+        for(int k = sz - 1; k > 0; --k){
+            data.initialize(k, Monoid.op(data.current(2 * k), data.current(2 * k + 1)));
         }
-        initial[0].emplace(Monoid.e());
-        for(int k = 0; k < 2 * sz; k++) data.initialize(k, *initial[k]);
+        data.initialize(0, Monoid.e());
     }
+
+    struct VersionView{
+        using value_type = S;
+        const PartiallyPersistentSegtree& tree;
+        int version;
+
+        const S& operator[](int node) const{
+            return version == tree.latest_version() ?
+                tree.data.current(node) : tree.data.get(node, version);
+        }
+    };
 
     S prod_impl(int version, int node, int l, int r, int ql, int qr) const{
         if(r <= ql || qr <= l) return Monoid.e();
@@ -77,40 +88,6 @@ private:
             prod_impl(version, 2 * node, l, mid, ql, qr),
             prod_impl(version, 2 * node + 1, mid, r, ql, qr)
         );
-    }
-
-    template<class F, class... Args>
-    int max_right_impl(
-        int version, int node, int l, int r, int ql,
-        S& sm, F& f, Args&... args
-    ) const{
-        if(r <= ql || _n <= l) return -1;
-        if(ql <= l && r <= _n){
-            S next = Monoid.op(sm, data.get(node, version));
-            if(std::invoke(f, next, args...)){ sm = next; return -1; }
-            if(r - l == 1) return l;
-        }
-        int mid = l + (r - l) / 2;
-        int res = max_right_impl(version, 2 * node, l, mid, ql, sm, f, args...);
-        if(res != -1) return res;
-        return max_right_impl(version, 2 * node + 1, mid, r, ql, sm, f, args...);
-    }
-
-    template<class F, class... Args>
-    int min_left_impl(
-        int version, int node, int l, int r, int qr,
-        S& sm, F& f, Args&... args
-    ) const{
-        if(qr <= l || _n <= l) return -1;
-        if(r <= qr && r <= _n){
-            S next = Monoid.op(data.get(node, version), sm);
-            if(std::invoke(f, next, args...)){ sm = next; return -1; }
-            if(r - l == 1) return r;
-        }
-        int mid = l + (r - l) / 2;
-        int res = min_left_impl(version, 2 * node + 1, mid, r, qr, sm, f, args...);
-        if(res != -1) return res;
-        return min_left_impl(version, 2 * node, l, mid, qr, sm, f, args...);
     }
 
 public:
@@ -171,7 +148,12 @@ public:
         if(l < 0 || r < l || _n < r)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (prod).");
         }
-        return prod_impl(version, 1, 0, sz, l, r);
+        if constexpr(std::is_assignable_v<S&, S> && std::is_move_constructible_v<S>){
+            return cpplib_detail::segtree_product<Monoid>(VersionView{*this, version}, sz, l, r);
+        }else{
+            // 代入できない型でも、積の値を直接構築して返せる。
+            return prod_impl(version, 1, 0, sz, l, r);
+        }
     }
     S prod(int l, int r) const{ return prod(latest_version(), l, r); }
 
@@ -191,8 +173,9 @@ public:
             throw std::runtime_error("library assertion fault: identity violation (max_right).");
         }
         if(l == _n) return _n;
-        int res = max_right_impl(version, 1, 0, sz, l, sm, f, args...);
-        return res == -1 ? _n : res;
+        return cpplib_detail::segtree_max_right<Monoid>(
+            VersionView{*this, version}, sz, _n, l, sm, f, args...
+        );
     }
     int max_right(int l, auto f, auto&&... args) const{
         return max_right(latest_version(), l, f, std::forward<decltype(args)>(args)...);
@@ -208,8 +191,9 @@ public:
             throw std::runtime_error("library assertion fault: identity violation (min_left).");
         }
         if(r == 0) return 0;
-        int res = min_left_impl(version, 1, 0, sz, r, sm, f, args...);
-        return res == -1 ? 0 : res;
+        return cpplib_detail::segtree_min_left<Monoid>(
+            VersionView{*this, version}, sz, r, sm, f, args...
+        );
     }
     int min_left(int r, auto f, auto&&... args) const{
         return min_left(latest_version(), r, f, std::forward<decltype(args)>(args)...);
@@ -265,17 +249,27 @@ private:
             );
         }
         _n = n;
-        cpplib_detail::StaticOrVector<std::optional<S>, -1> initial(2 * sz);
-        for(int k = 0; k < sz; k++){
-            if(k < n && values != nullptr) initial[k + sz].emplace(values[k]);
-            else initial[k + sz].emplace(Monoid.e());
+        // 最大の添字から初期化すると、可変長版の領域を一度で確保できる。
+        for(int k = sz - 1; k >= 0; --k){
+            if(k < n && values != nullptr) data.initialize(k + sz, values[k]);
+            else data.initialize(k + sz, Monoid.e());
         }
-        for(int k = sz - 1; k > 0; k--){
-            initial[k].emplace(Monoid.op(*initial[2 * k], *initial[2 * k + 1]));
+        for(int k = sz - 1; k > 0; --k){
+            data.initialize(k, Monoid.op(data.current(2 * k), data.current(2 * k + 1)));
         }
-        initial[0].emplace(Monoid.e());
-        for(int k = 0; k < 2 * sz; k++) data.initialize(k, *initial[k]);
+        data.initialize(0, Monoid.e());
     }
+
+    struct VersionView{
+        using value_type = S;
+        const PartiallyPersistentSegtree& tree;
+        int version;
+
+        const S& operator[](int node) const{
+            return version == tree.latest_version() ?
+                tree.data.current(node) : tree.data.get(node, version);
+        }
+    };
 
     S prod_impl(int version, int node, int l, int r, int ql, int qr) const{
         if(r <= ql || qr <= l) return Monoid.e();
@@ -285,40 +279,6 @@ private:
             prod_impl(version, 2 * node, l, mid, ql, qr),
             prod_impl(version, 2 * node + 1, mid, r, ql, qr)
         );
-    }
-
-    template<class F, class... Args>
-    int max_right_impl(
-        int version, int node, int l, int r, int ql,
-        S& sm, F& f, Args&... args
-    ) const{
-        if(r <= ql || _n <= l) return -1;
-        if(ql <= l && r <= _n){
-            S next = Monoid.op(sm, data.get(node, version));
-            if(std::invoke(f, next, args...)){ sm = next; return -1; }
-            if(r - l == 1) return l;
-        }
-        int mid = l + (r - l) / 2;
-        int res = max_right_impl(version, 2 * node, l, mid, ql, sm, f, args...);
-        if(res != -1) return res;
-        return max_right_impl(version, 2 * node + 1, mid, r, ql, sm, f, args...);
-    }
-
-    template<class F, class... Args>
-    int min_left_impl(
-        int version, int node, int l, int r, int qr,
-        S& sm, F& f, Args&... args
-    ) const{
-        if(qr <= l || _n <= l) return -1;
-        if(r <= qr && r <= _n){
-            S next = Monoid.op(data.get(node, version), sm);
-            if(std::invoke(f, next, args...)){ sm = next; return -1; }
-            if(r - l == 1) return r;
-        }
-        int mid = l + (r - l) / 2;
-        int res = min_left_impl(version, 2 * node + 1, mid, r, qr, sm, f, args...);
-        if(res != -1) return res;
-        return min_left_impl(version, 2 * node, l, mid, qr, sm, f, args...);
     }
 
 public:
@@ -379,7 +339,12 @@ public:
         if(l < 0 || r < l || _n < r)[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (prod).");
         }
-        return prod_impl(version, 1, 0, sz, l, r);
+        if constexpr(std::is_assignable_v<S&, S> && std::is_move_constructible_v<S>){
+            return cpplib_detail::segtree_product<Monoid>(VersionView{*this, version}, sz, l, r);
+        }else{
+            // 代入できない型でも、積の値を直接構築して返せる。
+            return prod_impl(version, 1, 0, sz, l, r);
+        }
     }
     S prod(int l, int r) const{ return prod(latest_version(), l, r); }
 
@@ -399,8 +364,9 @@ public:
             throw std::runtime_error("library assertion fault: identity violation (max_right).");
         }
         if(l == _n) return _n;
-        int res = max_right_impl(version, 1, 0, sz, l, sm, f, args...);
-        return res == -1 ? _n : res;
+        return cpplib_detail::segtree_max_right<Monoid>(
+            VersionView{*this, version}, sz, _n, l, sm, f, args...
+        );
     }
     int max_right(int l, auto f, auto&&... args) const{
         return max_right(latest_version(), l, f, std::forward<decltype(args)>(args)...);
@@ -416,8 +382,9 @@ public:
             throw std::runtime_error("library assertion fault: identity violation (min_left).");
         }
         if(r == 0) return 0;
-        int res = min_left_impl(version, 1, 0, sz, r, sm, f, args...);
-        return res == -1 ? 0 : res;
+        return cpplib_detail::segtree_min_left<Monoid>(
+            VersionView{*this, version}, sz, r, sm, f, args...
+        );
     }
     int min_left(int r, auto f, auto&&... args) const{
         return min_left(latest_version(), r, f, std::forward<decltype(args)>(args)...);

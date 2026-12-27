@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+#include "../detail/segtree_product.hpp"
 
 #include "../../persistence/partially_persistent_storage.hpp"
 
@@ -494,8 +495,8 @@ private:
         );
         _height = height;
         _width = width;
-        for(int node = 0; node < NODE_COUNT; ++node){
-            data.initialize(node, Monoid.e());
+        for(int node = NODE_COUNT; node > 0; --node){
+            data.initialize(node - 1, Monoid.e());
         }
     }
 
@@ -530,35 +531,6 @@ private:
                 );
             }
         }
-    }
-
-    S column_prod(
-        int version,
-        int row_node,
-        int col_begin,
-        int col_end
-    ) const{
-        S left_result = Monoid.e();
-        S right_result = Monoid.e();
-        int left = col_begin + COL_SIZE;
-        int right = col_end + COL_SIZE;
-        while(left < right){
-            if(left & 1){
-                left_result = Monoid.op(
-                    left_result,
-                    value_at(version, index(row_node, left++))
-                );
-            }
-            if(right & 1){
-                right_result = Monoid.op(
-                    value_at(version, index(row_node, --right)),
-                    right_result
-                );
-            }
-            left >>= 1;
-            right >>= 1;
-        }
-        return Monoid.op(left_result, right_result);
     }
 
 public:
@@ -718,26 +690,11 @@ public:
             col_end,
             "library assertion fault: range violation (prod)."
         );
-        S result = Monoid.e();
-        int top = row_begin + ROW_SIZE;
-        int bottom = row_end + ROW_SIZE;
-        while(top < bottom){
-            if(top & 1){
-                result = Monoid.op(
-                    result,
-                    column_prod(version, top++, col_begin, col_end)
-                );
-            }
-            if(bottom & 1){
-                result = Monoid.op(
-                    result,
-                    column_prod(version, --bottom, col_begin, col_end)
-                );
-            }
-            top >>= 1;
-            bottom >>= 1;
-        }
-        return result;
+        return cpplib_detail::segtree_product_2d<Monoid>(
+            row_begin + ROW_SIZE, row_end + ROW_SIZE,
+            col_begin + COL_SIZE, col_end + COL_SIZE,
+            [&](int row, int col) -> const S&{ return value_at(version, index(row, col)); }
+        );
     }
 
     S prod(

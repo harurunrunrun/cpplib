@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
+#include "../detail/segtree_product.hpp"
 
 namespace rollback_segtree_2d_internal{
 
@@ -88,7 +89,6 @@ private:
     std::array<int, NODE_COUNT> current_value_ref;
     std::array<std::optional<S>, HISTORY_CAPACITY> updated_values;
     std::array<History, HISTORY_CAPACITY> history;
-    std::array<int, MAX_UPDATE> operation_history;
 
     static constexpr int index(int row_node, int col_node){
         return row_node * COL_NODES + col_node;
@@ -185,11 +185,6 @@ private:
     }
 
     void write(int tree_index, const S& value){
-        if(static_cast<std::size_t>(node_history_size) >= HISTORY_CAPACITY)[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: history capacity exceeded (set)."
-            );
-        }
         updated_values[static_cast<std::size_t>(node_history_size)].emplace(value);
         history[static_cast<std::size_t>(node_history_size)] = {
             tree_index,
@@ -211,47 +206,10 @@ private:
         }
     }
 
-    void undo_one(){
-        if constexpr(MAX_UPDATE == 0){
-            throw std::runtime_error(
-                "library assertion fault: undo history is empty (undo)."
-            );
-        }else{
-            const int previous = operation_count - 1;
-            if(previous < 0 || MAX_UPDATE <= previous)[[unlikely]]{
-                throw std::runtime_error(
-                    "library assertion fault: undo history is empty (undo)."
-                );
-            }
-            operation_count = previous;
-            restore_nodes(
-                operation_history[static_cast<std::size_t>(previous)]
-            );
-        }
-    }
-
-    S column_prod(int row_node, int col_begin, int col_end) const{
-        S left_result = Monoid.e();
-        S right_result = Monoid.e();
-        int left = col_begin + COL_SIZE;
-        int right = col_end + COL_SIZE;
-        while(left < right){
-            if(left & 1){
-                left_result = Monoid.op(
-                    left_result,
-                    current_value(index(row_node, left++))
-                );
-            }
-            if(right & 1){
-                right_result = Monoid.op(
-                    current_value(index(row_node, --right)),
-                    right_result
-                );
-            }
-            left >>= 1;
-            right >>= 1;
-        }
-        return Monoid.op(left_result, right_result);
+    // set は毎回、葉から根まで同じ件数の履歴を追加する。
+    void restore_operations(int target){
+        restore_nodes(static_cast<int>(target * CHANGES_PER_UPDATE));
+        operation_count = target;
     }
 
 public:
@@ -361,7 +319,7 @@ public:
             restore_nodes(snapshot);
             throw;
         }
-        operation_history[static_cast<std::size_t>(operation_count++)] = snapshot;
+        ++operation_count;
     }
 
     void apply(int row, int col, const S& value){
@@ -390,26 +348,11 @@ public:
             col_end,
             "library assertion fault: range violation (prod)."
         );
-        S result = Monoid.e();
-        int top = row_begin + ROW_SIZE;
-        int bottom = row_end + ROW_SIZE;
-        while(top < bottom){
-            if(top & 1){
-                result = Monoid.op(
-                    result,
-                    column_prod(top++, col_begin, col_end)
-                );
-            }
-            if(bottom & 1){
-                result = Monoid.op(
-                    result,
-                    column_prod(--bottom, col_begin, col_end)
-                );
-            }
-            top >>= 1;
-            bottom >>= 1;
-        }
-        return result;
+        return cpplib_detail::segtree_product_2d<Monoid>(
+            row_begin + ROW_SIZE, row_end + ROW_SIZE,
+            col_begin + COL_SIZE, col_end + COL_SIZE,
+            [&](int row, int col) -> const S&{ return current_value(index(row, col)); }
+        );
     }
 
     S all_prod() const{
@@ -426,16 +369,16 @@ public:
                 "library assertion fault: undo history is empty (undo)."
             );
         }
-        undo_one();
+        restore_operations(operation_count - 1);
     }
 
     void rollback(Snapshot target){
-        if(target < 0 || operation_count < target)[[unlikely]]{
+        if(target < 0 || target > MAX_UPDATE || operation_count < target)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: range violation (rollback)."
             );
         }
-        while(target < operation_count) undo_one();
+        restore_operations(target);
     }
 };
 
@@ -495,7 +438,6 @@ private:
     cpplib_detail::StaticOrVector<int, -1> current_value_ref;
     cpplib_detail::StaticOrVector<std::optional<S>, -1> updated_values;
     cpplib_detail::StaticOrVector<History, -1> history;
-    cpplib_detail::StaticOrVector<int, -1> operation_history;
 
     int index(int row_node, int col_node) const{
         return row_node * COL_NODES + col_node;
@@ -593,13 +535,6 @@ private:
     }
 
     void write(int tree_index, const S& value){
-        updated_values.ensure(static_cast<std::size_t>(node_history_size) + 1);
-        history.ensure(static_cast<std::size_t>(node_history_size) + 1);
-        if(static_cast<std::size_t>(node_history_size) >= HISTORY_CAPACITY)[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: history capacity exceeded (set)."
-            );
-        }
         updated_values[static_cast<std::size_t>(node_history_size)].emplace(value);
         history[static_cast<std::size_t>(node_history_size)] = {
             tree_index,
@@ -621,48 +556,10 @@ private:
         }
     }
 
-    void undo_one(){
-        operation_history.ensure(static_cast<std::size_t>(operation_count) + 1);
-        if constexpr(MAX_UPDATE == 0){
-            throw std::runtime_error(
-                "library assertion fault: undo history is empty (undo)."
-            );
-        }else{
-            const int previous = operation_count - 1;
-            if(previous < 0 || MAX_UPDATE <= previous)[[unlikely]]{
-                throw std::runtime_error(
-                    "library assertion fault: undo history is empty (undo)."
-                );
-            }
-            operation_count = previous;
-            restore_nodes(
-                operation_history[static_cast<std::size_t>(previous)]
-            );
-        }
-    }
-
-    S column_prod(int row_node, int col_begin, int col_end) const{
-        S left_result = Monoid.e();
-        S right_result = Monoid.e();
-        int left = col_begin + COL_SIZE;
-        int right = col_end + COL_SIZE;
-        while(left < right){
-            if(left & 1){
-                left_result = Monoid.op(
-                    left_result,
-                    current_value(index(row_node, left++))
-                );
-            }
-            if(right & 1){
-                right_result = Monoid.op(
-                    current_value(index(row_node, --right)),
-                    right_result
-                );
-            }
-            left >>= 1;
-            right >>= 1;
-        }
-        return Monoid.op(left_result, right_result);
+    // set は毎回、葉から根まで同じ件数の履歴を追加する。
+    void restore_operations(int target){
+        restore_nodes(static_cast<int>(target * CHANGES_PER_UPDATE));
+        operation_count = target;
     }
 
 public:
@@ -719,7 +616,6 @@ public:
     }
 
     void set(int row, int col, const S& value){
-        operation_history.ensure(static_cast<std::size_t>(operation_count) + 1);
         check_point(
             row,
             col,
@@ -731,6 +627,14 @@ public:
             );
         }
 
+        const std::size_t needed = static_cast<std::size_t>(node_history_size) + CHANGES_PER_UPDATE;
+        if(needed > HISTORY_CAPACITY)[[unlikely]]{
+            throw std::runtime_error(
+                "library assertion fault: history capacity exceeded (set)."
+            );
+        }
+        updated_values.ensure(needed);
+        history.ensure(needed);
         const int snapshot = node_history_size;
         try{
             const int leaf_row = row + ROW_SIZE;
@@ -773,7 +677,7 @@ public:
             restore_nodes(snapshot);
             throw;
         }
-        operation_history[static_cast<std::size_t>(operation_count++)] = snapshot;
+        ++operation_count;
     }
 
     void apply(int row, int col, const S& value){
@@ -802,26 +706,11 @@ public:
             col_end,
             "library assertion fault: range violation (prod)."
         );
-        S result = Monoid.e();
-        int top = row_begin + ROW_SIZE;
-        int bottom = row_end + ROW_SIZE;
-        while(top < bottom){
-            if(top & 1){
-                result = Monoid.op(
-                    result,
-                    column_prod(top++, col_begin, col_end)
-                );
-            }
-            if(bottom & 1){
-                result = Monoid.op(
-                    result,
-                    column_prod(--bottom, col_begin, col_end)
-                );
-            }
-            top >>= 1;
-            bottom >>= 1;
-        }
-        return result;
+        return cpplib_detail::segtree_product_2d<Monoid>(
+            row_begin + ROW_SIZE, row_end + ROW_SIZE,
+            col_begin + COL_SIZE, col_end + COL_SIZE,
+            [&](int row, int col) -> const S&{ return current_value(index(row, col)); }
+        );
     }
 
     S all_prod() const{
@@ -838,16 +727,16 @@ public:
                 "library assertion fault: undo history is empty (undo)."
             );
         }
-        undo_one();
+        restore_operations(operation_count - 1);
     }
 
     void rollback(Snapshot target){
-        if(target < 0 || operation_count < target)[[unlikely]]{
+        if(target < 0 || target > MAX_UPDATE || operation_count < target)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: range violation (rollback)."
             );
         }
-        while(target < operation_count) undo_one();
+        restore_operations(target);
     }
 
 };

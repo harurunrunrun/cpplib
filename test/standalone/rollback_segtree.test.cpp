@@ -61,6 +61,16 @@ void check_all(const RollbackSegtree<range_sum, 128, 512>& seg, const std::vecto
 }
 
 void self_test(){
+    RollbackSegtree<range_sum> growing(9);
+    for(int i = 0; i < 256; ++i) growing.set(i % 9, i + 1);
+    growing.rollback(9);
+    assert(growing.snapshot() == 9 && growing.prod(0, 9) == 45);
+    growing.set(8, 100);
+    assert(growing.prod(7, 9) == 108);
+    growing.undo();
+    growing.rollback(0);
+    assert(!growing.can_undo() && growing.all_prod() == 0);
+
     std::vector<long long> a = {1, 2, 3, 4, 5};
     RollbackSegtree<range_sum, 128, 512> seg(a);
     std::vector<std::vector<long long>> states = {a};
