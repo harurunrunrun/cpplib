@@ -52,6 +52,12 @@ def main() -> None:
         ("abc", "", 2, 3, 4),
         ("abcab", "bcba", 1, 1, 5),
     ]
+    for n in (4, 64, 65, 129):
+        a = ("abc" * n)[:n]
+        b = ("bac" * 64)[:max(64, n + 7)]
+        for costs in ((3, 3, 3), (2, 3, 5), (3, 1, 7), (0, 2, 2), (2, 3, 0), (2, 3, 4)):
+            cases.append((a, b, *costs))
+            cases.append((b, a, *costs))
     rng = random.Random(20260713)
     for _ in range(700):
         a = "".join(rng.choice("abcde") for _ in range(rng.randrange(31)))
