@@ -54,10 +54,7 @@ private:
         node_capacity <= static_cast<std::size_t>(std::numeric_limits<int>::max())
     );
 
-    struct Node{
-        int left;
-        int right;
-    };
+    using Node = std::array<int, 2>;
 
     int _n = 0;
     int version_count = 1;
@@ -105,11 +102,11 @@ private:
     }
 
     int left_child(int node) const{
-        return node == -1 ? -1 : nodes[node].left;
+        return node == -1 ? -1 : nodes[node][0];
     }
 
     int right_child(int node) const{
-        return node == -1 ? -1 : nodes[node].right;
+        return node == -1 ? -1 : nodes[node][1];
     }
 
     int make_node(int left, int right, const S& value){
@@ -143,17 +140,20 @@ private:
         int ql,
         int qr
     ) const{
-        if(r <= ql || qr <= l){
-            return Monoid.e();
-        }
-        if(ql <= l && r <= qr){
+        // [ql, qr) は [l, r) 内の空でない区間。両側にまたがるときだけ積を取る。
+        if(ql == l && qr == r){
             return value_at(node, tree_index);
         }
-
-        int mid = l + (r - l) / 2;
+        const int mid = l + (r - l) / 2;
+        if(qr <= mid){
+            return prod_impl(left_child(node), 2 * tree_index, l, mid, ql, qr);
+        }
+        if(mid <= ql){
+            return prod_impl(right_child(node), 2 * tree_index + 1, mid, r, ql, qr);
+        }
         return Monoid.op(
-            prod_impl(left_child(node), 2 * tree_index, l, mid, ql, qr),
-            prod_impl(right_child(node), 2 * tree_index + 1, mid, r, ql, qr)
+            prod_impl(left_child(node), 2 * tree_index, l, mid, ql, mid),
+            prod_impl(right_child(node), 2 * tree_index + 1, mid, r, mid, qr)
         );
     }
 
@@ -368,23 +368,12 @@ public:
             );
         }
 
+        // 未更新の部分木では初期配列の葉を直接参照できる。
         int node = root[version];
-        int tree_index = 1;
-        int l = 0;
-        int r = sz;
-        while(r - l > 1){
-            int mid = l + (r - l) / 2;
-            if(k < mid){
-                node = left_child(node);
-                tree_index *= 2;
-                r = mid;
-            }else{
-                node = right_child(node);
-                tree_index = 2 * tree_index + 1;
-                l = mid;
-            }
+        for(int bit = sz >> 1; bit && node != -1; bit >>= 1){
+            node = nodes[node][(k & bit) != 0];
         }
-        return value_at(node, tree_index);
+        return value_at(node, sz + k);
     }
 
     S prod(int version, int l, int r) const{
@@ -397,6 +386,7 @@ public:
                 "library assertion fault: range violation (prod)."
             );
         }
+        if(l == r) return Monoid.e();
         return prod_impl(root[version], 1, 0, sz, l, r);
     }
 
@@ -503,10 +493,7 @@ private:
 
     static constexpr std::size_t node_capacity = (std::numeric_limits<int>::max() - 1);
 
-    struct Node{
-        int left;
-        int right;
-    };
+    using Node = std::array<int, 2>;
 
     int _n = 0;
     int version_count = 1;
@@ -555,11 +542,11 @@ private:
     }
 
     int left_child(int node) const{
-        return node == -1 ? -1 : nodes[node].left;
+        return node == -1 ? -1 : nodes[node][0];
     }
 
     int right_child(int node) const{
-        return node == -1 ? -1 : nodes[node].right;
+        return node == -1 ? -1 : nodes[node][1];
     }
 
     int make_node(int left, int right, const S& value){
@@ -593,17 +580,20 @@ private:
         int ql,
         int qr
     ) const{
-        if(r <= ql || qr <= l){
-            return Monoid.e();
-        }
-        if(ql <= l && r <= qr){
+        // [ql, qr) は [l, r) 内の空でない区間。両側にまたがるときだけ積を取る。
+        if(ql == l && qr == r){
             return value_at(node, tree_index);
         }
-
-        int mid = l + (r - l) / 2;
+        const int mid = l + (r - l) / 2;
+        if(qr <= mid){
+            return prod_impl(left_child(node), 2 * tree_index, l, mid, ql, qr);
+        }
+        if(mid <= ql){
+            return prod_impl(right_child(node), 2 * tree_index + 1, mid, r, ql, qr);
+        }
         return Monoid.op(
-            prod_impl(left_child(node), 2 * tree_index, l, mid, ql, qr),
-            prod_impl(right_child(node), 2 * tree_index + 1, mid, r, ql, qr)
+            prod_impl(left_child(node), 2 * tree_index, l, mid, ql, mid),
+            prod_impl(right_child(node), 2 * tree_index + 1, mid, r, mid, qr)
         );
     }
 
@@ -822,23 +812,12 @@ public:
             );
         }
 
+        // 未更新の部分木では初期配列の葉を直接参照できる。
         int node = root[version];
-        int tree_index = 1;
-        int l = 0;
-        int r = sz;
-        while(r - l > 1){
-            int mid = l + (r - l) / 2;
-            if(k < mid){
-                node = left_child(node);
-                tree_index *= 2;
-                r = mid;
-            }else{
-                node = right_child(node);
-                tree_index = 2 * tree_index + 1;
-                l = mid;
-            }
+        for(int bit = sz >> 1; bit && node != -1; bit >>= 1){
+            node = nodes[node][(k & bit) != 0];
         }
-        return value_at(node, tree_index);
+        return value_at(node, sz + k);
     }
 
     S prod(int version, int l, int r) const{
@@ -851,6 +830,7 @@ public:
                 "library assertion fault: range violation (prod)."
             );
         }
+        if(l == r) return Monoid.e();
         return prod_impl(root[version], 1, 0, sz, l, r);
     }
 
