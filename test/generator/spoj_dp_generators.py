@@ -232,6 +232,14 @@ def bytesm2(out: Path) -> None:
         width = source.randint(1, 8)
         cases.append([[source.randint(0, 100) for _ in range(width)] for _ in range(height)])
     cases.append([[100] * 100 for _ in range(100)])
+    cases.extend([
+        [[-8, -3, -7]],
+        [[-1], [-2], [-3]],
+        [[-9, 1], [3, -2], [-4, 8]],
+        [[7, 1, 0], [0, 2, 9], [1, 2, 8]],
+        [[9, 0, 0, 1], [0, 7, 0, 2], [1, 1, 8, 0]],
+        [[1, 0, 0, 0, 7], [0, 2, 0, 8, 0], [1, 0, 9, 0, 0]],
+    ])
     data = [str(len(cases))]; answers = []
     for grid in cases:
         data.append(f"{len(grid)} {len(grid[0])}"); data.extend(" ".join(map(str, row)) for row in grid); answers.append(str(solve(grid)))

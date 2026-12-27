@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -21,20 +20,37 @@ inline long long maximum_downward_grid_path_sum(
             );
         }
     }
-    std::vector<long long> previous(width), current(width);
-    for(std::size_t column = 0; column < width; column++){
-        previous[column] = grid.front()[column];
+    if(grid.size() == 1){
+        return *std::max_element(grid.front().begin(), grid.front().end());
     }
-    for(std::size_t row = 1; row < grid.size(); row++){
-        for(std::size_t column = 0; column < width; column++){
-            long long best = previous[column];
-            if(column > 0) best = std::max(best, previous[column - 1]);
-            if(column + 1 < width) best = std::max(best, previous[column + 1]);
-            current[column] = best + grid[row][column];
+    if(width <= 2){
+        // Every column of the next row is reachable.
+        long long sum = 0;
+        for(const auto& row: grid) sum += std::max(row.front(), row.back());
+        return sum;
+    }
+    std::vector<long long> dp(grid.front().begin(), grid.front().end());
+    for(std::size_t row = 1; row < grid.size(); ++row){
+        const auto& cells = grid[row];
+        long long left = dp[0];
+        std::size_t i = 0;
+        // Adjacent destinations share two predecessors. Save the last
+        // overwritten value for the next pair before updating in place.
+        for(; i + 2 < width; i += 2){
+            const long long middle = std::max(dp[i], dp[i + 1]);
+            dp[i] = std::max(left, middle) + cells[i];
+            left = dp[i + 1];
+            dp[i + 1] = std::max(middle, dp[i + 2]) + cells[i + 1];
         }
-        previous.swap(current);
+        if(i + 1 < width){
+            const long long middle = std::max(dp[i], dp[i + 1]);
+            dp[i] = std::max(left, middle) + cells[i];
+            dp[i + 1] = middle + cells[i + 1];
+        }else{
+            dp[i] = std::max(left, dp[i]) + cells[i];
+        }
     }
-    return *std::max_element(previous.begin(), previous.end());
+    return *std::max_element(dp.begin(), dp.end());
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_PROFILE_GRID_MAXIMUM_DOWNWARD_GRID_PATH_SUM_HPP_INCLUDED
