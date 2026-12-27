@@ -1,5 +1,6 @@
 // competitive-verifier: STANDALONE
 
+#include <cassert>
 #include <iostream>
 #include <string>
 
@@ -15,6 +16,21 @@ constexpr Monoid<concatenate, empty_string> string_monoid{};
 int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
+    {
+        AggregateQueue<string_monoid> q;
+        q.push("a");
+        q.push("b");
+        q.push(q.front());
+        assert(q.fold() == "aba");
+        q.pop();
+        q.push(q.front());
+        assert(q.fold() == "bab");
+        q.pop();
+        q.pop();
+        assert(q.front() == "b");
+        q.pop();
+        assert(q.empty() && q.fold().empty());
+    }
     int operation_count;
     if(!(std::cin >> operation_count)) return 1;
     AggregateQueue<string_monoid> queue;

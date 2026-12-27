@@ -29,14 +29,15 @@ void pop_back()
 value_type fold() const
 ```
 
-`fold` は全要素のモノイド積を両端キューの順に計算して返し、空なら `Monoid.e()` を返す。`front` / `pop_front`（`back` / `pop_back`）の呼び出し時に対応する側のスタックが空であれば、論理的な順序を保ったまま要素をほぼ半分ずつ両側に再配置する。`capacity` は内部領域を予約するためのヒントであり、上限ではない。
+`fold` は全要素のモノイド積を両端キューの順に計算して返し、空なら `Monoid.e()` を返す。`front` / `back` は再配置せずに端の要素を参照する。`pop_front` / `pop_back` の呼び出し時に対応する側のスタックが空であれば、論理的な順序を保ったまま要素をほぼ半分ずつ両側に再配置する。`capacity` は内部領域を予約するためのヒントであり、上限ではない。
 
 ## 時間計算量
 
-要素数を $N$ とする。
+要素数を $N$ とし、要素のコピー・移動・破棄とモノイド演算は $O(1)$ とする。
 
-- `size`, `empty`, `clear`, `fold`, `push_front`, `push_back`: $O(1)$
-- `front`, `back`, `pop_front`, `pop_back`: 1 回あたりでは $O(N)$ の再配置が起こり得るが、操作列全体でならし $O(1)$
+- `size`, `empty`, `fold`, `front`, `back`: $O(1)$
+- `push_front`, `push_back`, `pop_front`, `pop_back`: ならし $O(1)$、最悪 $O(N)$
+- `clear`: $O(N)$
 
 空間計算量は $O(N)$。
 
