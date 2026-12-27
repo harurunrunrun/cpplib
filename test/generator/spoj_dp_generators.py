@@ -266,12 +266,12 @@ def tilings(height: int, width: int) -> int:
 
 
 def m3tile(out: Path) -> None:
-    values = [0, 1, 2, 3, 8, 12, 30]
+    values = list(range(68))  # All widths before the first overflowing column.
     write(out, "all", "\n".join(map(str, values + [-1])) + "\n", "\n".join(str(tilings(3, n)) for n in values) + "\n")
 
 
 def m4tile(out: Path) -> None:
-    values = [0, 1, 2, 3, 7, 10]
+    values = list(range(44))
     write(out, "all", str(len(values)) + "\n" + "\n".join(map(str, values)) + "\n", "".join(f"{i} {tilings(4, n)}\n" for i, n in enumerate(values, 1)))
 
 
