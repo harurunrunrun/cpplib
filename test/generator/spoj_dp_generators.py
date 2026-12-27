@@ -511,7 +511,7 @@ def lsort(out: Path) -> None:
                 rank_right=right_position+1-smaller_before
                 dp[left][right]=min(dp[left+1][right]+rank_left*length,dp[left][right-1]+rank_right*length)
         return dp[1][n]
-    source=random.Random(175); cases=[]
+    source=random.Random(175); cases=[[1], [4, 1, 6, 2, 5, 3], [2, 5, 3, 1, 4]]
     for _ in range(40):
         p=list(range(1,source.randint(1,10)+1)); source.shuffle(p); cases.append(p)
     cases += [list(range(1,1001)),list(range(1000,0,-1))]
