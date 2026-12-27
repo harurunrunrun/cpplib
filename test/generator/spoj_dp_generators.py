@@ -164,6 +164,13 @@ def trt(out: Path) -> None:
         return dp(0, len(values) - 1)
     source = random.Random(156)
     cases = [[1, 3, 1, 5, 2]] + [[source.randint(1, 30) for _ in range(source.randint(1, 11))] for _ in range(20)]
+    cases.extend([
+        [-(1 << 63)],
+        [-8, 0, 6, -5, 3],
+        [-(1 << 62), 1],
+        [(1 << 60), -(1 << 60), (1 << 60)],
+        [((1 << 63) - 1) // 6] * 3,
+    ])
     for index, values in enumerate(cases):
         write(out, "official" if index == 0 else f"random_{index:02d}", str(len(values)) + "\n" + "\n".join(map(str, values)) + "\n", f"{solve(values)}\n")
     n = 2000
