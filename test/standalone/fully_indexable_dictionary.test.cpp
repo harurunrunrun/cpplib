@@ -24,6 +24,20 @@ int main(){
             ++rank;
         }
     }
+    // Check every byte and every valid rank with and without preceding ones.
+    for(int shift = 0; shift < 64; shift += 8){
+        for(std::uint64_t byte = 1; byte < 256; ++byte){
+            for(int prefix: {0, shift}){
+                const auto word = (byte << shift) | ((std::uint64_t{1} << prefix) - 1);
+                int rank = prefix;
+                for(int bit = 0; bit < 8; ++bit){
+                    if((byte >> bit & 1) == 0) continue;
+                    assert(cpplib_detail::select_set_bit_portable(word, rank) == shift + bit);
+                    ++rank;
+                }
+            }
+        }
+    }
     int input_n, q;
     if(std::cin >> input_n >> q){
         std::vector<bool> input(static_cast<std::size_t>(input_n));

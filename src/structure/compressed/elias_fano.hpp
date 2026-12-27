@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "../bit/select_set_bit.hpp"
+
 class EliasFano {
     std::size_t size_ = 0;
     std::uint64_t universe_ = 0;
@@ -41,29 +43,37 @@ class EliasFano {
                 select_long_offsets_[block] + index % SAMPLE
             ];
         }
-        std::size_t position = select_samples_[block];
-        std::size_t rank = block * SAMPLE;
-        if (rank == index) return position;
-        ++position;
-        std::size_t word_index = position / 64;
-        std::uint64_t word =
-            high_bits_[word_index] & (~std::uint64_t{0} << (position % 64));
+        const auto position = select_samples_[block];
+        if (index % SAMPLE == 0) return position;
+        return select_from<true>(position + 1, index % SAMPLE - 1);
+    }
+
+    // Select by zero-based rank from position. For zeros, limit is the
+    // requested high part plus the index just past the candidate block.
+    template<bool One>
+    [[nodiscard]] std::size_t select_from(
+        std::size_t position, std::size_t rank, std::size_t limit = 0
+    ) const {
+        constexpr auto mask = One ? std::uint64_t{0} : ~std::uint64_t{0};
+        auto word = position / 64;
+        auto bits = (high_bits_[word] ^ mask) &
+            (~std::uint64_t{0} << (position % 64));
         while (true) {
-            const std::size_t count = static_cast<std::size_t>(
-                std::popcount(word)
-            );
-            if (rank + count >= index) {
-                std::size_t needed = index - rank;
-                while (needed > 1) {
-                    word &= word - 1;
-                    --needed;
-                }
-                return word_index * 64
-                    + static_cast<std::size_t>(std::countr_zero(word));
+            const auto count = static_cast<std::size_t>(std::popcount(bits));
+            if (rank < count) {
+                return word * 64 + cpplib_detail::select_set_bit(
+                    bits, static_cast<int>(rank)
+                );
             }
-            rank += count;
-            ++word_index;
-            word = high_bits_[word_index];
+            rank -= count;
+            ++word;
+            if constexpr (!One) {
+                // word * 64 + rank + 1 is the requested high part plus
+                // the number of ones already passed. Stop at the block end
+                // even if the next sample follows a very long gap.
+                if (word * 64 + rank + 1 == limit) return limit - 1;
+            }
+            bits = high_bits_[word] ^ mask;
         }
     }
 
@@ -91,8 +101,8 @@ public:
         lows_.assign((low_total + 63) / 64 + 1, 0);
         const std::uint64_t low_mask = low_bits_ == 0
             ? 0 : (std::uint64_t{1} << low_bits_) - 1;
-        for (std::size_t i = 0; i < size_; ++i) {
-            if (low_bits_ != 0) {
+        if (low_bits_ != 0) {
+            for (std::size_t i = 0; i < size_; ++i) {
                 const std::size_t bit =
                     i * static_cast<std::size_t>(low_bits_);
                 lows_[bit / 64] |= (values[i] & low_mask) << (bit % 64);
@@ -105,16 +115,22 @@ public:
         const std::size_t high_length = size_ == 0 ? 1
             : static_cast<std::size_t>(universe_ >> low_bits_) + size_ + 1;
         high_bits_.assign((high_length + 63) / 64, 0);
-        select_samples_.clear();
-        select_long_offsets_.clear();
+        select_samples_.resize((size_ + SAMPLE - 1) / SAMPLE);
         select_long_positions_.clear();
+        std::size_t word_index = 0;
+        std::uint64_t word = 0;
         for (std::size_t i = 0; i < size_; ++i) {
             const std::size_t position =
                 static_cast<std::size_t>(values[i] >> low_bits_) + i;
-            high_bits_[position / 64] |=
-                std::uint64_t{1} << (position % 64);
-            if (i % SAMPLE == 0) select_samples_.push_back(position);
+            if (position / 64 != word_index) {
+                high_bits_[word_index] = word;
+                word_index = position / 64;
+                word = 0;
+            }
+            word |= std::uint64_t{1} << (position % 64);
+            if (i % SAMPLE == 0) select_samples_[i / SAMPLE] = position;
         }
+        high_bits_[word_index] = word;
         select_long_offsets_.assign(select_samples_.size(), NO_LONG_BLOCK);
         for (std::size_t block = 0; block < select_samples_.size(); ++block) {
             const std::size_t first = block * SAMPLE;
@@ -143,11 +159,59 @@ public:
         return (high << low_bits_) | low_at(index);
     }
     [[nodiscard]] std::size_t lower_bound(std::uint64_t value) const {
-        std::size_t left = 0, right = size_;
+        if (value == 0) return 0;
+        if (value > universe_) return size_;
+        const auto high = static_cast<std::size_t>(value >> low_bits_);
+        const auto low = value & ((std::uint64_t{1} << low_bits_) - 1);
+
+        // Find the first sample at least as large as the query.
+        std::size_t left = 0, right = select_samples_.size();
         while (left < right) {
-            const std::size_t middle = (left + right) / 2;
-            if (select(middle) < value) left = middle + 1;
-            else right = middle;
+            const auto mid = (left + right) / 2;
+            const auto part = select_samples_[mid] - mid * SAMPLE;
+            if (part < high || (part == high && low_at(mid * SAMPLE) < low)) {
+                left = mid + 1;
+            } else {
+                right = mid;
+            }
+        }
+        if (left == 0) return 0;
+        const auto block = left - 1;
+        right = std::min(size_, left * SAMPLE);
+        left = block * SAMPLE;
+        auto pos = select_samples_[block];
+        if (select_long_offsets_[block] != NO_LONG_BLOCK) {
+            // Avoid scanning a long run of zeros in a sparse block.
+            while (left < right) {
+                const auto mid = (left + right) / 2;
+                if (select(mid) < value) left = mid + 1;
+                else right = mid;
+            }
+            return left;
+        }
+        // Each zero separates consecutive high parts. After skipping gap
+        // separators, pos - high counts the preceding ones.
+        const auto gap = high - (pos - left);
+        if (gap != 0) {
+            pos = select_from<false>(pos, gap - 1, right + high) + 1;
+        }
+        left = pos - high;
+        if (low == 0 || left == right) return left;
+
+        // Only the consecutive ones in this bucket share the query's high part.
+        std::size_t end = left;
+        while (end < right) {
+            const auto word = high_bits_[pos / 64] >> (pos % 64);
+            const auto run = static_cast<std::size_t>(std::countr_one(word));
+            end += run;
+            pos += run;
+            if (run == 0 || pos % 64 != 0) break;
+        }
+        right = std::min(right, end);
+        while (left < right) {
+            const auto mid = (left + right) / 2;
+            if (low_at(mid) < low) left = mid + 1;
+            else right = mid;
         }
         return left;
     }
