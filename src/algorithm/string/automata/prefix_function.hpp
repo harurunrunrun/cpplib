@@ -9,15 +9,16 @@ template<class Sequence>
 std::vector<int> prefix_function(const Sequence& sequence){
     const int n = static_cast<int>(sequence.size());
     std::vector<int> result(static_cast<std::size_t>(n));
-    for(int i = 1; i < n; i++){
-        int length = result[static_cast<std::size_t>(i - 1)];
-        while(length > 0 && !(sequence[static_cast<std::size_t>(i)] ==
-            sequence[static_cast<std::size_t>(length)])){
+    int length = 0;
+    for(int i = 1; i < n; ++i){
+        for(;;){
+            if(sequence[static_cast<std::size_t>(i)] ==
+               sequence[static_cast<std::size_t>(length)]){
+                ++length;
+                break;
+            }
+            if(length == 0) break;
             length = result[static_cast<std::size_t>(length - 1)];
-        }
-        if(sequence[static_cast<std::size_t>(i)] ==
-            sequence[static_cast<std::size_t>(length)]){
-            length++;
         }
         result[static_cast<std::size_t>(i)] = length;
     }

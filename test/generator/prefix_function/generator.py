@@ -28,6 +28,8 @@ def main() -> None:
         ("a" * 50000, "a" * 137),
         ("".join(rng.choice("abcd") for _ in range(60000)), "abacabadabacaba"),
         ("abc", "z"),
+        ("ababacababababaca", "ababaca"),
+        ("aaaaabaaaab", "aaaab"),
     ]
     for case_id, (text, pattern) in enumerate(cases):
         answer = occurrences(text, pattern)
