@@ -151,6 +151,7 @@ def mixtures(out: Path) -> None:
 
     source = random.Random(155)
     cases = [[18, 19], [40, 60, 20]] + [[source.randrange(100) for _ in range(source.randint(1, 9))] for _ in range(30)] + [[0] * 100]
+    cases.extend([[1, 0, 2, 0, 96], [0, 40, 0, 60, 20, 0], [99] * 12, [50, 50] * 10])
     write(out, "all", "".join(f"{len(case)}\n{' '.join(map(str, case))}\n" for case in cases), "".join(f"{solve(case)}\n" for case in cases))
 
 
