@@ -32,6 +32,11 @@ void self_test(){
     assert(built.size() == 5);
     assert(built.range_search(3, 3, 4, 4) == std::vector<int>{1});
 
+    // Include the entire left subtree, whose root has only one child.
+    built.build({{0, 0, 0}, {1, 1, 1}, {2, 2, 2}, {3, 3, 3}});
+    assert((built.range_search(0, 1, 0, 1) == std::vector<int>{1, 0}));
+    assert((built.range_search(0, 3, 0, 3) == std::vector<int>{2, 1, 0, 3}));
+
     bool thrown = false;
     try{
         (void)tree.range_search(2, 1, 0, 1);

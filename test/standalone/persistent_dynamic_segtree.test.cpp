@@ -3,6 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include "../../src/structure/segtree/detail/dynamic_segtree_traversal.hpp"
 #include "../../src/structure/segtree/persistent/persistent_dynamic_segtree.hpp"
 
 constexpr long long sum_op(long long a, long long b){ return a + b; }
@@ -35,6 +36,17 @@ int main(){
         }
         return 0;
     }
+    // 最大の経路長と、同じ根から別の葉へ分岐する場合。
+    constexpr long long n = (1LL << 62) - 2;
+    PersistentDynamicSegtree<sum_monoid> large(n);
+    const int last = large.set(0, n - 1, 8);
+    assert(large.nodes_used() == 63);
+    const int both = large.set(last, 0, 1);
+    assert(large.prod(last, 0, n - 1) == 0);
+    assert(large.prod(both, 0, n) == 9 && large.prod(both, 1, 1) == 0);
+    assert(large.max_right(both, 1, [](long long x){ return x < 8; }) == n - 1);
+    assert(large.min_left(both, n - 1, [](long long x){ return x == 0; }) == 1);
+
     Tree tree;
     int v1 = tree.set(0, 999999999999LL, 5);
     int v2 = tree.set(0, 7, 3);
@@ -54,7 +66,21 @@ int main(){
     PersistentDynamicSegtree<concat_monoid, 16, 30, 4> ordered;
     int ordered_v1 = ordered.set(0, 9, std::string("b"));
     int ordered_v2 = ordered.set(ordered_v1, 2, std::string("a"));
-    assert(ordered.prod(ordered_v2, 0, 16) == "ab");    PersistentDynamicSegtree<sum_monoid, 8, 3, 2> small;
+    assert(ordered.prod(ordered_v2, 0, 16) == "ab");
+    assert(ordered.prod(ordered_v2, 1, 10) == "ab");
+    assert(ordered.max_right(ordered_v2, 1, [](const std::string& x){
+        return x.empty() || x == "a";
+    }) == 9);
+    assert(ordered.min_left(ordered_v2, 10, [](const std::string& x){
+        return x.empty() || x == "b";
+    }) == 3);
+    assert(ordered.max_right(ordered_v2, 1, [](const std::string& x){
+        return x.empty() || x == "a" || x == "ab";
+    }) == 16);
+    assert(ordered.min_left(ordered_v2, 10, [](const std::string& x){
+        return x.empty() || x == "b" || x == "ab";
+    }) == 0);
+    PersistentDynamicSegtree<sum_monoid, 8, 3, 2> small;
     bool thrown = false;
     try{ (void)small.set(0, 2, 1); }catch(const std::runtime_error&){ thrown = true; }
     assert(thrown && small.versions() == 1 && small.nodes_used() == 0 && small.all_prod(0) == 0);

@@ -199,6 +199,9 @@ int main(){
         LinkCutTree<concat_monoid, 10> tree(value);
         assert(tree.link(0, 1));
         assert(tree.link(1, 2));
+        tree.evert(1);
+        assert(tree.connected(0, 2));
+        assert(tree.root(0) == 1);
         assert(tree.path_prod(0, 2) == "abc");
         assert(tree.path_prod(2, 0) == "cba");
     }

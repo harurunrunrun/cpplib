@@ -592,162 +592,55 @@ struct Int_Set{
             }
         }
 
-        inline L child_count(const Branch* branch, int child){
-            L res = (L)branch->sum[child];
-            if(child > 0){
-                res -= (L)branch->sum[child - 1];
+        // Count [0, end) by following only the child containing end - 1.
+        L prefix_count(L end){
+            if(end == 0) return 0;
+            Node* node = root.get();
+            L l = 0, r = MAX_SIZE, count = 0;
+            while(r - l > node_size){
+                auto* branch = static_cast<Branch*>(node);
+                apply_pending(branch);
+                if(end == r) return count + branch->sum.back();
+                const L child = child_index(l, r, end - 1);
+                if(child > 0) count += branch->sum[child - 1];
+                node = branch->nodes[child].get();
+                if(!node) return count;
+                const L nl = child_l(l, r, child);
+                r = child_r(l, r, child);
+                l = nl;
             }
-            return res;
+            const auto mask = full_mask(static_cast<int>(end - l));
+            return count + std::popcount(static_cast<unsigned short>(node->exist & mask));
         }
 
-        // k-th value among elements not less than x, in ascending order
-        std::optional<L> internal_kth_ge(Node* node, L l, L r, const L& x, L k){
-            if(!node || node->exist == 0 || r <= x){
-                return std::nullopt;
-            }
+        // Select by zero-based rank in the whole set.
+        std::optional<L> by_rank(L k){
+            Node* node = root.get();
+            L l = 0, r = MAX_SIZE;
+            while(r - l > node_size){
+                auto* branch = static_cast<Branch*>(node);
+                apply_pending(branch);
+                if(k >= static_cast<L>(branch->sum.back())) return std::nullopt;
 
-            if(r - l <= node_size){
-                unsigned int bit = node->exist;
-
-                if(l < x){
-                    bit &= (~0u << (int)(x - l));
-                }
-
-                if(k >= (L)std::popcount(bit)){
-                    return std::nullopt;
-                }
-
-                while(k > 0){
-                    bit &= bit - 1;
-                    --k;
-                }
-
-                return l + (L)std::countr_zero(bit);
-            }
-
-            auto* branch = static_cast<Branch*>(node);
-            apply_pending(branch);
-            if(x <= l){
-                L total = (L)branch->sum[node_size - 1];
-                if(k >= total){
-                    return std::nullopt;
-                }
-
-                for(int child = 0; child < node_size; child++){
-                    L cnt = child_count(branch, child);
-                    if(k < cnt){
-                        L nl = child_l(l, r, child);
-                        L nr = child_r(l, r, child);
-                        return internal_kth_ge(branch->nodes[child].get(), nl, nr, nl, k);
+                // Find the first cumulative count strictly greater than k.
+                int child = 0;
+                if(k >= static_cast<L>(branch->sum.front())){
+                    for(int step = node_size / 2; step > 0; step >>= 1){
+                        if(static_cast<L>(branch->sum[child + step - 1]) <= k) child += step;
                     }
-                    k -= cnt;
+                    k -= branch->sum[child - 1];
                 }
-
-                return std::nullopt;
+                node = branch->nodes[child].get();
+                const L nl = child_l(l, r, child);
+                r = child_r(l, r, child);
+                l = nl;
             }
-
-            L child_x = child_index(l, r, x);
-
-            if(branch->nodes[child_x]){
-                L nl = child_l(l, r, child_x);
-                L nr = child_r(l, r, child_x);
-
-                L cnt = internal_range_sum(branch->nodes[child_x].get(), nl, nr, x, nr);
-
-                if(k < cnt){
-                    return internal_kth_ge(branch->nodes[child_x].get(), nl, nr, x, k);
-                }
-
-                k -= cnt;
-            }
-
-            for(int child = (int)child_x + 1; child < node_size; child++){
-                L cnt = child_count(branch, child);
-                if(k < cnt){
-                    L nl = child_l(l, r, child);
-                    L nr = child_r(l, r, child);
-                    return internal_kth_ge(branch->nodes[child].get(), nl, nr, nl, k);
-                }
-                k -= cnt;
-            }
-
-            return std::nullopt;
+            unsigned int bits = node->exist;
+            if(k >= static_cast<L>(std::popcount(bits))) return std::nullopt;
+            for(; k > 0; --k) bits &= bits - 1;
+            return l + std::countr_zero(bits);
         }
 
-        // k-th value among elements not greater than x, in descending order
-        std::optional<L> internal_kth_le(Node* node, L l, L r, const L& x, L k){
-            if(!node || node->exist == 0 || x < l){
-                return std::nullopt;
-            }
-
-            if(r - l <= node_size){
-                unsigned int bit = node->exist;
-
-                if(x < r - 1){
-                    bit &= ((1u << ((int)(x - l) + 1)) - 1);
-                }
-
-                if(k >= (L)std::popcount(bit)){
-                    return std::nullopt;
-                }
-
-                while(k > 0){
-                    unsigned int pos = std::bit_width(bit) - 1;
-                    bit &= ~(1u << pos);
-                    --k;
-                }
-
-                return l + (L)(std::bit_width(bit) - 1);
-            }
-
-            auto* branch = static_cast<Branch*>(node);
-            apply_pending(branch);
-            if(r - 1 <= x){
-                L total = (L)branch->sum[node_size - 1];
-                if(k >= total){
-                    return std::nullopt;
-                }
-
-                for(int child = node_size - 1; child >= 0; child--){
-                    L cnt = child_count(branch, child);
-                    if(k < cnt){
-                        L nl = child_l(l, r, child);
-                        L nr = child_r(l, r, child);
-                        return internal_kth_le(branch->nodes[child].get(), nl, nr, nr - 1, k);
-                    }
-                    k -= cnt;
-                }
-
-                return std::nullopt;
-            }
-
-            L child_x = child_index(l, r, x);
-
-            if(branch->nodes[child_x]){
-                L nl = child_l(l, r, child_x);
-                L nr = child_r(l, r, child_x);
-
-                L cnt = internal_range_sum(branch->nodes[child_x].get(), nl, nr, nl, x + 1);
-
-                if(k < cnt){
-                    return internal_kth_le(branch->nodes[child_x].get(), nl, nr, x, k);
-                }
-
-                k -= cnt;
-            }
-
-            for(int child = (int)child_x - 1; child >= 0; child--){
-                L cnt = child_count(branch, child);
-                if(k < cnt){
-                    L nl = child_l(l, r, child);
-                    L nr = child_r(l, r, child);
-                    return internal_kth_le(branch->nodes[child].get(), nl, nr, nr - 1, k);
-                }
-                k -= cnt;
-            }
-
-            return std::nullopt;
-        }
     public:
         explicit Int_Set(): root(make_node(MAX_SIZE)){}
 
@@ -839,6 +732,7 @@ struct Int_Set{
             if(l >= r || l >= MAX_SIZE){
                 return (L)0;
             }
+            if(l == 0) return prefix_count(std::min(r, MAX_SIZE));
             return internal_range_sum(root.get(), (L)0, MAX_SIZE, l, std::min(r, MAX_SIZE));
         }
 
@@ -946,10 +840,8 @@ struct Int_Set{
 
         // x <= y を満たす y のうち、昇順で k 番目
         std::optional<L> kth_ge(const L& x, const L& k){
-            if(x >= MAX_SIZE){
-                return std::nullopt;
-            }
-            return internal_kth_ge(root.get(), (L)0, MAX_SIZE, x, k);
+            if(x >= MAX_SIZE || k >= MAX_SIZE - x) return std::nullopt;
+            return by_rank(prefix_count(x) + k);
         }
 
         std::optional<L> kth_ge(const std::make_signed_t<L>& x, const L& k){
@@ -1010,10 +902,9 @@ struct Int_Set{
 
         // x >= y を満たす y のうち、降順で k 番目
         std::optional<L> kth_le(const L& x, const L& k){
-            if(x >= MAX_SIZE){
-                return internal_kth_le(root.get(), (L)0, MAX_SIZE, MAX_SIZE - 1, k);
-            }
-            return internal_kth_le(root.get(), (L)0, MAX_SIZE, x, k);
+            const L count = prefix_count(std::min(x, MAX_SIZE - 1) + 1);
+            if(k >= count) return std::nullopt;
+            return by_rank(count - 1 - k);
         }
 
         std::optional<L> kth_le(const std::make_signed_t<L>& x, const L& k){

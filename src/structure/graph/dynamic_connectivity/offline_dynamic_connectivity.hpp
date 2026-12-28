@@ -26,18 +26,24 @@ struct OfflineDynamicConnectivity{
     };
 
 private:
-    static constexpr std::ptrdiff_t SEG_SIZE = static_cast<std::ptrdiff_t>(MAX_TIME) * 4 + 6;
+    static constexpr std::ptrdiff_t SEG_SIZE = static_cast<std::ptrdiff_t>(MAX_TIME) * 2 + 1;
 
     struct Interval{
         int begin, end;
         Edge edge;
     };
 
+    struct Starts{
+        int first;
+        std::vector<int> extra;
+        explicit Starts(int time): first(time){}
+    };
+
     struct State{
         cpplib_detail::StaticOrVector<std::size_t, (MAX_TIME < 0 ? -1 : SEG_SIZE)> end;
         std::vector<Edge> edges;
         std::vector<Interval> closed;
-        std::map<std::pair<int, int>, std::vector<int>> active;
+        std::map<std::pair<int, int>, Starts> active;
     };
 
     int _n = 0;
@@ -61,27 +67,69 @@ private:
         if(v < u) std::swap(u, v);
         return {u, v};
     }
+    // Preorder numbering: a subtree with k time points has 2*k - 1 nodes.
+    static int right_child(int node, int left, int mid){
+        return node + 2 * (mid - left);
+    }
     template<class Visit>
     static void cover(int ql, int qr, int node, int nl, int nr, Visit& visit){
-        if(qr <= nl || nr <= ql) return;
-        if(ql <= nl && nr <= qr){
-            visit(node);
-            return;
+        // Descend to the first split, then follow only the two boundary paths.
+        while(ql > nl || qr < nr){
+            const int mid = (nl + nr) >> 1;
+            if(qr <= mid){
+                ++node;
+                nr = mid;
+            }else if(mid <= ql){
+                node = right_child(node, nl, mid);
+                nl = mid;
+            }else{
+                int left = node + 1, right = right_child(node, nl, mid);
+                int end = mid;
+                while(nl < ql){
+                    const int m = (nl + end) >> 1;
+                    if(ql < m){
+                        visit(right_child(left, nl, m));
+                        ++left;
+                        end = m;
+                    }else{
+                        left = right_child(left, nl, m);
+                        nl = m;
+                    }
+                }
+                visit(left);
+                int begin = mid;
+                while(qr < nr){
+                    const int m = (begin + nr) >> 1;
+                    if(qr <= m){
+                        ++right;
+                        nr = m;
+                    }else{
+                        visit(right + 1);
+                        right = right_child(right, begin, m);
+                        begin = m;
+                    }
+                }
+                visit(right);
+                return;
+            }
         }
-        int mid = (nl + nr) >> 1;
-        cover(ql, qr, node << 1, nl, mid, visit);
-        cover(ql, qr, node << 1 | 1, mid, nr, visit);
+        visit(node);
     }
     void build(){
         if(built) return;
+        if(state->closed.empty() && state->active.empty()){
+            built = true;
+            return;
+        }
         const auto intervals = [&](auto visit){
             for(const auto& interval: state->closed) visit(interval);
             for(const auto& [edge, starts]: state->active){
                 if(edge.first == edge.second) continue;
-                for(int begin: starts) visit(Interval{begin, _time_size, {edge.first, edge.second}});
+                visit(Interval{starts.first, _time_size, {edge.first, edge.second}});
+                for(int begin: starts.extra) visit(Interval{begin, _time_size, {edge.first, edge.second}});
             }
         };
-        const auto table_size = static_cast<std::size_t>(_time_size) * 4 + 6;
+        const auto table_size = static_cast<std::size_t>(_time_size) * 2 + 1;
         auto& end = state->end;
         end.resize(table_size);
         std::fill_n(end.begin(), table_size, std::size_t(0));
@@ -114,8 +162,8 @@ private:
             f(l, *dsu);
         }else{
             int mid = (l + r) >> 1;
-            dfs(node << 1, l, mid, f);
-            dfs(node << 1 | 1, mid, r, f);
+            dfs(node + 1, l, mid, f);
+            dfs(right_child(node, l, mid), mid, r, f);
         }
         dsu->rollback(snapshot);
     }
@@ -146,22 +194,24 @@ public:
         check_not_built("library assertion fault: already built (add_edge).");
         check_time(time, "library assertion fault: range violation (add_edge).");
         auto edge = normalize(u, v);
-        state->active[edge].push_back(time);
+        auto [it, inserted] = state->active.try_emplace(edge, time);
+        if(!inserted) it->second.extra.push_back(time);
     }
     void erase_edge(int time, int u, int v){
         check_not_built("library assertion fault: already built (erase_edge).");
         check_time(time, "library assertion fault: range violation (erase_edge).");
         auto edge = normalize(u, v);
         auto it = state->active.find(edge);
-        if(it == state->active.end() || it->second.empty())[[unlikely]]{
+        if(it == state->active.end())[[unlikely]]{
             throw std::runtime_error("library assertion fault: edge is not active (erase_edge).");
         }
-        const int begin = it->second.back();
+        auto& extra = it->second.extra;
+        const int begin = extra.empty() ? it->second.first : extra.back();
         if(begin < time && edge.first != edge.second){
             state->closed.push_back({begin, time, {edge.first, edge.second}});
         }
-        it->second.pop_back();
-        if(it->second.empty()) state->active.erase(it);
+        if(extra.empty()) state->active.erase(it);
+        else extra.pop_back();
     }
 
     template<class F>

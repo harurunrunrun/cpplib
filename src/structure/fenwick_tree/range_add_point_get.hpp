@@ -1,8 +1,10 @@
 #ifndef CPPLIB_SRC_STRUCTURE_FENWICK_TREE_RANGE_ADD_POINT_GET_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_FENWICK_TREE_RANGE_ADD_POINT_GET_HPP_INCLUDED
 
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 
 #include "fenwick_tree.hpp"
 
@@ -23,6 +25,14 @@ public:
             );
         }
         if(left == right) return;
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            // 0 始まりの更新では下位の 0 を順に立てる。left が初めて
+            // right 以上になった位置で合流し、以降の加減算は相殺される。
+            for(; left < right; left |= left + 1) difference_->data[left + 1] += value;
+            const int end = std::min(left, size());
+            for(; right < end; right |= right + 1) difference_->data[right + 1] -= value;
+            return;
+        }
         difference_->add(left, value);
         if(right < size()) difference_->add(right, -value);
     }

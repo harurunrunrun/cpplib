@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_RANGE_QUERY_AGGREGATION_AGGREGATE_QUEUE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_RANGE_QUERY_AGGREGATION_AGGREGATE_QUEUE_HPP_INCLUDED
 
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -12,22 +13,29 @@ public:
 
 private:
     struct Node{
-        value_type value;
         value_type aggregate;
+        value_type value;
     };
 
     std::vector<Node> front_stack_;
     std::vector<Node> back_stack_;
 
-    void transfer_to_front(){
-        while(!back_stack_.empty()){
-            value_type value = std::move(back_stack_.back().value);
+    void transfer_and_pop(){
+        // Index zero is the element being removed.
+        if(back_stack_.size() > 1){
+            front_stack_.reserve(back_stack_.size() - 1);
+            const auto& last = back_stack_.back().value;
+            front_stack_.emplace_back(last, last);
             back_stack_.pop_back();
-            const value_type aggregate = front_stack_.empty()
-                ? value
-                : Monoid.op(value, front_stack_.back().aggregate);
-            front_stack_.push_back({std::move(value), aggregate});
         }
+        while(back_stack_.size() > 1){
+            auto& value = back_stack_.back().value;
+            front_stack_.emplace_back(
+                Monoid.op(value, front_stack_.back().aggregate), std::move(value)
+            );
+            back_stack_.pop_back();
+        }
+        back_stack_.pop_back();
     }
 
 public:
@@ -50,33 +58,38 @@ public:
     }
 
     void push(const value_type& value){
-        const value_type aggregate = back_stack_.empty()
+        value_type aggregate = back_stack_.empty()
             ? value
             : Monoid.op(back_stack_.back().aggregate, value);
-        back_stack_.push_back({value, aggregate});
+        back_stack_.emplace_back(std::move_if_noexcept(aggregate), value);
     }
 
     void push(value_type&& value){
-        const value_type aggregate = back_stack_.empty()
+        value_type aggregate = back_stack_.empty()
             ? value
             : Monoid.op(back_stack_.back().aggregate, value);
-        back_stack_.push_back({std::move(value), aggregate});
+        back_stack_.emplace_back(
+            std::move_if_noexcept(aggregate), std::move(value)
+        );
     }
 
     const value_type& front(){
-        if(front_stack_.empty()) transfer_to_front();
-        if(front_stack_.empty())[[unlikely]]{
+        if(!front_stack_.empty()) return front_stack_.back().value;
+        if(back_stack_.empty())[[unlikely]]{
             throw std::runtime_error("AggregateQueue::front on an empty queue");
         }
-        return front_stack_.back().value;
+        return back_stack_.front().value;
     }
 
     void pop(){
-        if(front_stack_.empty()) transfer_to_front();
-        if(front_stack_.empty())[[unlikely]]{
+        if(!front_stack_.empty()){
+            front_stack_.pop_back();
+            return;
+        }
+        if(back_stack_.empty())[[unlikely]]{
             throw std::runtime_error("AggregateQueue::pop on an empty queue");
         }
-        front_stack_.pop_back();
+        transfer_and_pop();
     }
 
     [[nodiscard]] value_type fold() const{

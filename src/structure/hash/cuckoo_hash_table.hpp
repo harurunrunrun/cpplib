@@ -30,20 +30,22 @@ class CuckooHashTable {
         value *= 0x94d049bb133111ebULL;
         return value ^ (value >> 31);
     }
-    std::size_t index(const Key& key, int table) const {
-        const std::uint64_t value =
-            static_cast<std::uint64_t>(hash_(key));
+    std::uint64_t hash_value(const Key& key) const {
+        return static_cast<std::uint64_t>(hash_(key));
+    }
+    std::size_t index(std::uint64_t value, int table) const {
         return static_cast<std::size_t>(
             mix(value + seed_ + static_cast<std::uint64_t>(table)
                 * 0x517cc1b727220a95ULL)
         ) & (first_.size() - 1);
     }
-    std::optional<Entry> place(Entry entry) {
+    std::optional<Entry> place(Entry entry, std::uint64_t hash) {
         int table = 0;
         for (std::size_t step = 0; step < 4 * first_.size(); ++step) {
+            if (step != 0) hash = hash_value(entry.key);
             auto& slot = table == 0
-                ? first_[index(entry.key, 0)]
-                : second_[index(entry.key, 1)];
+                ? first_[index(hash, 0)]
+                : second_[index(hash, 1)];
             if (!slot) {
                 slot.emplace(std::move(entry));
                 return std::nullopt;
@@ -67,7 +69,7 @@ class CuckooHashTable {
             second_.assign(capacity, std::nullopt);
             bool success = true;
             for (const Entry& entry : entries) {
-                if (place(entry)) {
+                if (place(entry, hash_value(entry.key))) {
                     success = false;
                     break;
                 }
@@ -84,22 +86,26 @@ class CuckooHashTable {
         size_ = fallback_.size();
     }
 
-public:
-    CuckooHashTable() { rehash(8); }
-    [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
-    [[nodiscard]] std::size_t size() const noexcept { return size_; }
-    Value* find(const Key& key) {
+    Value* find_with_hash(const Key& key, std::uint64_t hash) {
         if (fallback_mode_) {
             for (Entry& entry : fallback_) {
                 if (equal_(entry.key, key)) return &entry.value;
             }
             return nullptr;
         }
-        auto& a = first_[index(key, 0)];
+        auto& a = first_[index(hash, 0)];
         if (a && equal_(a->key, key)) return &a->value;
-        auto& b = second_[index(key, 1)];
+        auto& b = second_[index(hash, 1)];
         if (b && equal_(b->key, key)) return &b->value;
         return nullptr;
+    }
+
+public:
+    CuckooHashTable() { rehash(8); }
+    [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
+    [[nodiscard]] std::size_t size() const noexcept { return size_; }
+    Value* find(const Key& key) {
+        return find_with_hash(key, fallback_mode_ ? 0 : hash_value(key));
     }
     const Value* find(const Key& key) const {
         return const_cast<CuckooHashTable*>(this)->find(key);
@@ -108,7 +114,8 @@ public:
         return find(key) != nullptr;
     }
     bool insert_or_assign(const Key& key, const Value& value) {
-        if (Value* current = find(key)) {
+        const auto hash = fallback_mode_ ? 0 : hash_value(key);
+        if (Value* current = find_with_hash(key, hash)) {
             *current = value;
             return false;
         }
@@ -119,7 +126,7 @@ public:
         }
         if ((size_ + 1) * 2 > first_.size()) {
             rehash(first_.size() * 2, Entry{key, value});
-        } else if (auto displaced = place(Entry{key, value})) {
+        } else if (auto displaced = place(Entry{key, value}, hash)) {
             rehash(first_.size() * 2, std::move(displaced));
         } else ++size_;
         return true;
@@ -137,13 +144,14 @@ public:
             }
             return false;
         }
-        auto& a = first_[index(key, 0)];
+        const auto hash = hash_value(key);
+        auto& a = first_[index(hash, 0)];
         if (a && equal_(a->key, key)) {
             a.reset();
             --size_;
             return true;
         }
-        auto& b = second_[index(key, 1)];
+        auto& b = second_[index(hash, 1)];
         if (b && equal_(b->key, key)) {
             b.reset();
             --size_;

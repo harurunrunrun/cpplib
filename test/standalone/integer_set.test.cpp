@@ -6,6 +6,7 @@
 #include <cassert>
 #include <string>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <random>
 #include <set>
@@ -256,6 +257,19 @@ int main(){
         Int_Set<unsigned int> values;
         values.insert(1); values.insert(1000000000u);
         assert(values.contain(1000000000u)); assert(values.range_sum(0u, 1000000001u) == 2);
+    }
+    {
+        Int_Set<unsigned int, 17> values;
+        for(unsigned x: {0u, 8u, 15u, 16u}) values.insert(x);
+        const auto max = std::numeric_limits<unsigned int>::max();
+        assert(!values.kth_ge(1u, max));
+        assert(!values.kth_le(max, max));
+        assert(values.kth_le(max, 1u) == 15u);
+        assert(values.kth_ge(1u, 2u) == 16u);
+        values.erase(15u);
+        assert(values.kth_lt(16u, 0u) == 8u);
+        assert(values.range_sum(8u, 16u) == 1u);
+        assert(values.range_sum(8u, max) == 2u);
     }
     int type, q;
     if(!(std::cin >> type >> q)){

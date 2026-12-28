@@ -13,5 +13,12 @@ int main() {
     assert((ids == std::vector<int>{0, 2}));
     assert(tree.nearest({4, 4})->id == 1);
     assert(tree.erase(1) && tree.nearest({4, 4})->id == 2);
+    DynamicKdTree<int, 2> ties;
+    ties.insert(9, {0, 5});
+    ties.insert(4, {-1, 0});
+    ties.insert(2, {1, 0});
+    assert(ties.nearest({0, 0})->id == 2);
+    assert(ties.erase(2));
+    assert(ties.nearest({0, 0})->id == 4);
     std::cout << "OK\n";
 }

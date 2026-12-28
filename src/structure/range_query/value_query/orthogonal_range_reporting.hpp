@@ -2,7 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_RANGE_QUERY_VALUE_QUERY_ORTHOGONAL_RANGE_REPORTING_HPP_INCLUDED
 
 #include <algorithm>
-#include <bit>
+#include <cstddef>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -23,9 +23,11 @@ class OrthogonalRangeReporting{
 
     std::vector<Point> points_;
     std::vector<YEntry> tree_;
-    std::vector<std::size_t> tree_begin_;
-    std::vector<int> tree_size_;
-    std::size_t leaf_count_ = 1;
+
+    // 幅は 2 の冪。末尾に余る n % width 個を除いた長さ。
+    static std::size_t level_size(std::size_t n, std::size_t width){
+        return n & ~(width - 1);
+    }
 
     static bool y_less(const YEntry& left, const YEntry& right){
         if(left.y < right.y) return true;
@@ -34,27 +36,41 @@ class OrthogonalRangeReporting{
     }
 
     void append(
-        std::size_t node,
+        std::size_t start,
+        std::size_t width,
         const Coordinate& lower_y,
         const Coordinate& upper_y,
         std::vector<int>& result
     ) const {
-        const auto begin = tree_.begin() + tree_begin_[node];
-        const auto end = begin + tree_size_[node];
+        const auto begin = tree_.begin() + start;
+        const auto end = begin + width;
         const auto first = std::lower_bound(
             begin, end, lower_y,
             [](const YEntry& entry, const Coordinate& bound){
                 return entry.y < bound;
             }
         );
-        const auto last = std::lower_bound(
-            begin, end, upper_y,
-            [](const YEntry& entry, const Coordinate& bound){
-                return entry.y < bound;
-            }
-        );
-        for(auto iterator = first; iterator != last; ++iterator){
-            result.push_back(iterator->input_index);
+        if(first == end || !(first->y < upper_y)) return;
+        // 少数なら走査だけで済ませ、多数なら上端を求めて一括で容量を確保する。
+        constexpr int scan_limit = 8;
+        if(end - first > scan_limit && first[scan_limit].y < upper_y){
+            const auto last = std::lower_bound(
+                first + scan_limit + 1, end, upper_y,
+                [](const YEntry& entry, const Coordinate& bound){
+                    return entry.y < bound;
+                }
+            );
+            const auto count = static_cast<std::size_t>(last - first);
+            const auto start_index = result.size();
+            result.resize(start_index + count);
+            std::transform(first, last, result.begin() + start_index,
+                [](const YEntry& entry){ return entry.input_index; });
+        }else{
+            auto it = first;
+            do{
+                result.push_back(it->input_index);
+                ++it;
+            }while(it != end && it->y < upper_y);
         }
     }
 
@@ -88,33 +104,28 @@ public:
                 return left.input_index < right.input_index;
             }
         );
-        while(leaf_count_ < points_.size()) leaf_count_ *= 2;
-        tree_begin_.resize(leaf_count_ * 2);
-        tree_size_.resize(leaf_count_ * 2);
-        tree_.reserve(
-            points_.size() * std::bit_width(leaf_count_)
-        );
-        for(std::size_t index = 0; index < points_.size(); ++index){
-            const std::size_t node = leaf_count_ + index;
-            tree_begin_[node] = tree_.size();
-            tree_size_[node] = 1;
-            tree_.push_back({
-                points_[index].y, points_[index].input_index
-            });
+        const std::size_t n = points_.size();
+        if(n == 0) return;
+        // 完全な区間だけを葉から段ごとに詰める。端数の区間は検索で使わない。
+        std::size_t total = 0;
+        for(std::size_t width = 1; width <= n; width *= 2){
+            total += level_size(n, width);
         }
-        for(std::size_t node = leaf_count_; node-- > 1; ){
-            const std::size_t left_node = node * 2;
-            const std::size_t right_node = left_node + 1;
-            const auto left = tree_.begin() + tree_begin_[left_node];
-            const auto left_end = left + tree_size_[left_node];
-            const auto right = tree_.begin() + tree_begin_[right_node];
-            const auto right_end = right + tree_size_[right_node];
-            tree_begin_[node] = tree_.size();
-            tree_size_[node] = tree_size_[left_node] + tree_size_[right_node];
-            std::merge(
-                left, left_end, right, right_end,
-                std::back_inserter(tree_), y_less
-            );
+        tree_.reserve(total);
+        for(const auto& point: points_){
+            tree_.push_back({point.y, point.input_index});
+        }
+        std::size_t offset = 0;
+        for(std::size_t width = 1; width <= n / 2; width *= 2){
+            const auto* level = tree_.data() + offset;
+            offset = tree_.size();
+            for(std::size_t i = 0; i + 2 * width <= n; i += 2 * width){
+                const auto middle = level + i + width;
+                std::merge(
+                    level + i, middle, middle, middle + width,
+                    std::back_inserter(tree_), y_less
+                );
+            }
         }
     }
 
@@ -133,6 +144,7 @@ public:
                 "OrthogonalRangeReporting: invalid rectangle"
             );
         }
+        if(!(lower_x < upper_x) || !(lower_y < upper_y)) return {};
         std::size_t left = static_cast<std::size_t>(
             std::lower_bound(
                 points_.begin(), points_.end(), lower_x,
@@ -149,14 +161,19 @@ public:
                 }
             ) - points_.begin()
         );
-        left += leaf_count_;
-        right += leaf_count_;
         std::vector<int> result;
-        while(left < right){
-            if((left & 1U) != 0U) append(left++, lower_y, upper_y, result);
-            if((right & 1U) != 0U) append(--right, lower_y, upper_y, result);
-            left /= 2;
-            right /= 2;
+        // 半開区間に完全に含まれる節点だけを使うため、各節点の長さは width。
+        std::size_t offset = 0;
+        for(std::size_t width = 1; left < right; width *= 2){
+            if((left & width) != 0){
+                append(offset + left, width, lower_y, upper_y, result);
+                left += width;
+            }
+            if((right & width) != 0){
+                right -= width;
+                append(offset + right, width, lower_y, upper_y, result);
+            }
+            offset += level_size(points_.size(), width);
         }
         return result;
     }

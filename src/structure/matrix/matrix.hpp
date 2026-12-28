@@ -67,20 +67,35 @@ private:
         }
     }
 
-    static void convolution(
+    // Bostan--Mori keeps only coefficients whose indices have this parity.
+    static void convolution_parity(
         const std::vector<T>& lhs,
         const std::vector<T>& rhs,
+        std::size_t parity,
         std::vector<T>& res
     ){
-        if(lhs.empty() || rhs.empty()){
-            res.clear();
-            return;
-        }
-        res.assign(lhs.size() + rhs.size() - 1, T());
-        for(std::size_t i = 0; i < lhs.size(); i++){
-            for(std::size_t j = 0; j < rhs.size(); j++){
-                res[i + j] += lhs[i] * rhs[j];
+        res.assign((lhs.size() + rhs.size() - parity) / 2, T());
+        for(std::size_t i = 0; i < lhs.size(); ++i){
+            for(std::size_t j = (i & 1) ^ parity; j < rhs.size(); j += 2){
+                res[(i + j) / 2] += lhs[i] * rhs[j];
             }
+        }
+    }
+
+    T row_product(int i, const T* vec) const{
+        constexpr int modulus = matrix_detail::modint_modulus<T>::value;
+        if constexpr(modulus > 1){
+            const T* row = data.data() + static_cast<std::size_t>(i) * stride();
+            return matrix_detail::dot_modint(row, vec, 1, _cols);
+        }else{
+            T value{};
+            if constexpr(std::is_same_v<T, bool>){
+                for(int j = 0; j < _cols; ++j) value += (*this)(i, j) * vec[j];
+            }else{
+                const T* row = data.data() + static_cast<std::size_t>(i) * stride();
+                for(int j = 0; j < _cols; ++j) value += row[j] * vec[j];
+            }
+            return value;
         }
     }
 
@@ -112,7 +127,7 @@ private:
                 continue;
             }
 
-            backup.assign(current.begin(), current.end());
+            if(degree <= i / 2) backup.assign(current.begin(), current.end());
             T coeff = diff / last;
             if(current.size() < previous.size() + static_cast<std::size_t>(shift)){
                 current.resize(previous.size() + static_cast<std::size_t>(shift));
@@ -123,7 +138,7 @@ private:
 
             if(degree <= i / 2){
                 degree = i + 1 - degree;
-                previous = backup;
+                previous.swap(backup);
                 last = diff;
                 shift = 1;
             }else{
@@ -169,15 +184,9 @@ private:
         }
 
         std::vector<T> q_neg;
-        std::vector<T> next_p_full;
-        std::vector<T> next_q_full;
         std::vector<T> next_p;
         std::vector<T> next_q;
         q_neg.reserve(static_cast<std::size_t>(degree + 1));
-        next_p_full.reserve(2 * static_cast<std::size_t>(degree));
-        next_q_full.reserve(2 * static_cast<std::size_t>(degree) + 1);
-        next_p.reserve(static_cast<std::size_t>(degree));
-        next_q.reserve(static_cast<std::size_t>(degree + 1));
 
         while(k > 0){
             q_neg.assign(q.begin(), q.end());
@@ -185,24 +194,10 @@ private:
                 q_neg[i] = -q_neg[i];
             }
 
-            convolution(p, q_neg, next_p_full);
-            convolution(q, q_neg, next_q_full);
-
-            next_p.clear();
-            for(std::size_t i = static_cast<std::size_t>(k & 1);
-                i < next_p_full.size();
-                i += 2
-            ){
-                next_p.push_back(next_p_full[i]);
-            }
-
-            next_q.clear();
-            for(std::size_t i = 0; i < next_q_full.size(); i += 2){
-                next_q.push_back(next_q_full[i]);
-            }
-
-            p = std::move(next_p);
-            q = std::move(next_q);
+            convolution_parity(p, q_neg, k & 1, next_p);
+            convolution_parity(q, q_neg, 0, next_q);
+            p.swap(next_p);
+            q.swap(next_q);
             k >>= 1;
         }
 
@@ -401,7 +396,8 @@ public:
         if constexpr(std::is_same_v<T, bool>){
             for(int i = 0; i < _rows; i++){
                 for(int k = 0; k < _cols; k++){
-                    for(int j = 0; j < rhs_cols; j++) res(i, j) += (*this)(i, k) * rhs(k, j);
+                    if(!(*this)(i, k)) continue;
+                    for(int j = 0; j < rhs_cols; j++) res(i, j) |= rhs(k, j);
                 }
             }
         }else for(int i = 0; i < _rows; i++){
@@ -433,34 +429,29 @@ public:
         int n = _rows;
         if(n > (std::numeric_limits<int>::max() - 1) / 2)
             throw std::length_error("matrix recurrence size exceeds the index type");
+        if(exponent == 0) return row == col ? T(1) : T();
+        if(exponent == 1) return (*this)(row, col);
+
         const int sample_size = 2 * n;
+        const int last = exponent < sample_size
+            ? static_cast<int>(exponent) : sample_size - 1;
         auto workspace = std::make_unique_for_overwrite<T[]>(
-            static_cast<std::size_t>(n) * 4
+            static_cast<std::size_t>(last + 1) + 2 * n
         );
         T* samples = workspace.get();
-        T* vec = samples + sample_size;
+        T* vec = samples + last + 1;
         T* next = vec + n;
-        for(int i = 0; i < n; i++) vec[i] = T();
-        vec[col] = T(1);
-        for(int step = 0; step < sample_size; step++){
-            samples[step] = vec[row];
-            for(int i = 0; i < n; i++){
-                T value{};
-                if constexpr(std::is_same_v<T, bool>){
-                    for(int j = 0; j < n; j++) value += (*this)(i, j) * vec[j];
-                }else{
-                    const T* matrix_row = data.data() +
-                        static_cast<std::size_t>(i) * stride();
-                    for(int j = 0; j < n; j++) value += matrix_row[j] * vec[j];
-                }
-                next[i] = value;
-            }
+        samples[0] = row == col ? T(1) : T();
+        // A times a unit vector is the corresponding column of A.
+        for(int i = 0; i < n; ++i) vec[i] = (*this)(i, col);
+        samples[1] = vec[row];
+        for(int step = 2; step < last; ++step){
+            for(int i = 0; i < n; ++i) next[i] = row_product(i, vec);
             std::swap(vec, next);
+            samples[step] = vec[row];
         }
-
-        if(exponent < sample_size){
-            return samples[exponent];
-        }
+        if(last >= 2) samples[last] = row_product(row, vec);
+        if(exponent < sample_size) return samples[last];
 
         std::vector<T> recurrence = berlekamp_massey(samples, sample_size);
         return bostan_mori(samples, sample_size, recurrence, exponent);

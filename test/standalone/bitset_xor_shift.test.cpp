@@ -150,6 +150,37 @@ void print_state(const BitsetXorShift<MAX_BITS>& bits){
 }
 
 int main(){
+    // Exercise both ends of the final word on fresh, nonzero inputs.
+    for(std::size_t n: {0U, 1U, 63U, 64U, 65U, 127U, 128U, 129U}){
+        BitsetXorShift<> initial(n);
+        initial.set();
+        assert(initial.all());
+        if(n != 0){
+            initial.reset(n - 1);
+            assert(!initial.all());
+            initial.set(n - 1);
+        }
+        for(std::size_t shift = 0; shift <= n + 1; ++shift){
+            auto left = initial;
+            auto right = initial;
+            left.xor_left_shift(shift);
+            right.xor_right_shift(shift);
+            for(std::size_t i = 0; i < n; ++i){
+                assert(left[i] == (i < shift));
+                assert(right[i] == (i + shift >= n));
+            }
+            assert(left.count() == (shift < n ? shift : n));
+            assert(right.count() == left.count());
+        }
+    }
+    BitsetXorShift<64> single(63);
+    single.set().xor_left_shift(1);
+    assert(single.count() == 1 && single[0]);
+    single.set().xor_right_shift(62);
+    assert(single.count() == 62 && !single[0]);
+    single.xor_left_shift(0);
+    assert(single.none());
+
     // Dynamic storage: verify growth and retained values.
     {
         BitsetXorShift<> bits(1031); bits.set(0).set(1024).xor_left_shift(3);

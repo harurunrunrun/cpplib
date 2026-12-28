@@ -185,6 +185,24 @@ int main(){
     assert(persistent_string.prod(0, 0, 4) == "abcd");
     assert(persistent_string.prod(changed, 0, 4) == "aXcd");
 
+    // 非 2 冪長で、更新した枝と初期値のままの枝にまたがる区間も調べる。
+    PersistentSegtree<concat_monoid> dynamic_words(
+        std::vector<std::string>{"a", "b", "c", "d", "e"}
+    );
+    const int first = dynamic_words.set(0, 0, "X");
+    const int copy = dynamic_words.fork(first);
+    dynamic_words.set(copy, 4, "Y");
+    dynamic_words.set(0, 2, "Z");
+    const std::array<std::string, 5> expected{"abcde", "Xbcde", "Xbcde", "XbcdY", "abZde"};
+    for(int v = 0; v < dynamic_words.versions(); ++v){
+        for(int l = 0; l <= 5; ++l){
+            if(l < 5) assert(dynamic_words.get(v, l) == expected[v].substr(l, 1));
+            for(int r = l; r <= 5; ++r){
+                assert(dynamic_words.prod(v, l, r) == expected[v].substr(l, r - l));
+            }
+        }
+    }
+
     Partial partial(initial);
     std::vector<std::vector<ll>> partial_versions(1, initial);
     for(int q = 0; q < 2000; q++){
@@ -255,6 +273,20 @@ int main(){
             naive_min_left(states.back(), r, limit)
         );
     }
+
+    PartiallyPersistentSegtree<concat_monoid> history(
+        std::vector<std::string>{"a", "b", "c", "d", "e"}
+    );
+    const int partial_version = history.set(2, "xy");
+    assert(history.prod(0, 1, 5) == "bcde");
+    assert(history.prod(partial_version, 1, 5) == "bxyde");
+    assert(history.prod(partial_version, 2, 2).empty());
+    auto short_word = [](const std::string& s){ return s.size() <= 3; };
+    assert(history.max_right(0, 1, short_word) == 4);
+    assert(history.max_right(partial_version, 1, short_word) == 3);
+    assert(history.min_left(0, 5, short_word) == 2);
+    assert(history.min_left(partial_version, 5, short_word) == 3);
+    assert(history.min_left(partial_version, 4, short_word) == 2);
 
     RollbackSegtree<concat_monoid, 4, 2> rollback_string(words);
     auto snapshot = rollback_string.snapshot();

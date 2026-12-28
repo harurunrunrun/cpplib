@@ -41,6 +41,12 @@ public:
 
     void insert(T value){
         const auto right = values.lower_bound(value);
+        // An equal neighbour adds only a zero edge.
+        if(right != values.end() && *right == value){
+            values.insert(right, value);
+            adjacent_xors.insert(adjacent_xors.begin(), T{});
+            return;
+        }
         const auto left = right == values.begin() ? values.end() : std::prev(right);
         if(left != values.end() && right != values.end()) erase_xor(left, right);
         const auto inserted = values.insert(right, value);
@@ -49,9 +55,14 @@ public:
     }
 
     bool erase(T value){
-        const auto erased = values.find(value);
-        if(erased == values.end()) return false;
+        const auto erased = values.lower_bound(value);
+        if(erased == values.end() || *erased != value) return false;
         const auto right = std::next(erased);
+        if(right != values.end() && *right == value){
+            adjacent_xors.erase(adjacent_xors.begin());
+            values.erase(erased);
+            return true;
+        }
         const auto left = erased == values.begin() ? values.end() : std::prev(erased);
         if(left != values.end()) erase_xor(left, erased);
         if(right != values.end()) erase_xor(erased, right);

@@ -92,14 +92,10 @@ private:
         }
     }
 
-    int coordinate_index(long long x) const{
-        const auto iterator = std::lower_bound(xs_.begin(), xs_.end(), x);
-        if(iterator == xs_.end() || *iterator != x)[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: unregistered coordinate (SegmentLiChaoTree)."
-            );
-        }
-        return static_cast<int>(iterator - xs_.begin());
+    [[noreturn]] static void throw_unregistered(){
+        throw std::runtime_error(
+            "library assertion fault: unregistered coordinate (SegmentLiChaoTree)."
+        );
     }
 
 public:
@@ -153,8 +149,11 @@ public:
     }
 
     std::optional<long long> query(long long x) const{
-        int index = coordinate_index(x);
-        if(!has_line_) return std::nullopt;
+        if(!has_line_ || xs_.empty()){
+            if(!std::binary_search(xs_.begin(), xs_.end(), x)) throw_unregistered();
+            return std::nullopt;
+        }
+        // Locate the coordinate while descending the tree and check it at the leaf.
         std::size_t node = 0;
         int left = 0;
         int right = size();
@@ -165,7 +164,7 @@ public:
             if(occupied_[node]) answer = std::min(answer, lines_[node].eval128(x));
             if(right - left == 1) break;
             const int middle = left + (right - left) / 2;
-            if(index < middle){
+            if(x < xs_[middle]){
                 ++node;
                 right = middle;
             }else{
@@ -173,6 +172,7 @@ public:
                 left = middle;
             }
         }
+        if(xs_[left] != x)[[unlikely]] throw_unregistered();
         if(answer == no_answer) return std::nullopt;
         if(answer < static_cast<__int128_t>(std::numeric_limits<long long>::min()) ||
            static_cast<__int128_t>(std::numeric_limits<long long>::max()) < answer)[[unlikely]]{

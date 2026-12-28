@@ -34,7 +34,7 @@ RangeAddPointGet<long long> values(n);
 
 ## add
 
-半開区間 $[\mathrm{left}, \mathrm{right})$ の各要素に `value` を加える。
+半開区間 $[\mathrm{left}, \mathrm{right})$ の各要素に `value` を加える。整数型（`bool` を除く）では、両端の更新経路が合流した後は加減算が相殺されるため、その手前で更新を止める。
 
 ## get
 

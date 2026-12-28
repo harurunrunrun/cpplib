@@ -92,6 +92,15 @@ void test_duplicates_boundaries_and_errors(){
     assert(structure.size() == 5);
     assert(structure.k() == 5);
 
+    thrown = false;
+    try{
+        structure.erase(123456);
+    }catch(const std::runtime_error& e){
+        thrown = std::string(e.what()).find("missing value") != std::string::npos;
+    }
+    assert(thrown && structure.size() == 5 && structure.k() == 5);
+    assert(structure.smallest_sum() == 13 && structure.largest_sum() == 13);
+
     structure.set_k(4);
     structure.erase(5);
     assert(structure.size() == 4);

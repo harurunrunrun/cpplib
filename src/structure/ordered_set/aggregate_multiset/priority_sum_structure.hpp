@@ -122,10 +122,20 @@ private:
     }
 
     void erase_node(std::unique_ptr<Node>& node, const T& value){
+        if(!node)[[unlikely]]{
+            throw std::runtime_error(
+                "library assertion fault: missing value (PrioritySumStructure::erase)."
+            );
+        }
         if(comp(value, node->value)){
             erase_node(node->left, value);
         }else if(comp(node->value, value)){
             erase_node(node->right, value);
+        }else if(size() == selected_count)[[unlikely]]{
+            throw std::runtime_error(
+                "library assertion fault: erase would make k exceed size "
+                "(PrioritySumStructure::erase)."
+            );
         }else if(!node->left){
             node = std::move(node->right);
             return;
@@ -186,10 +196,6 @@ private:
         cached_largest = suffix_sum(selected_count);
     }
 
-    bool equivalent(const T& left, const T& right) const{
-        return !comp(left, right) && !comp(right, left);
-    }
-
 public:
     explicit PrioritySumStructure(
         const Compare& compare = Compare(),
@@ -226,8 +232,9 @@ public:
     bool contains(const T& value) const{
         const Node* node = root.get();
         while(node){
-            if(equivalent(value, node->value)) return true;
-            node = comp(value, node->value) ? node->left.get() : node->right.get();
+            if(comp(value, node->value)) node = node->left.get();
+            else if(comp(node->value, value)) node = node->right.get();
+            else return true;
         }
         return false;
     }
@@ -239,17 +246,6 @@ public:
     }
 
     void erase(const T& value){
-        if(!contains(value))[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: missing value (PrioritySumStructure::erase)."
-            );
-        }
-        if(size() == selected_count)[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: erase would make k exceed size "
-                "(PrioritySumStructure::erase)."
-            );
-        }
         erase_node(root, value);
         refresh_cache();
     }

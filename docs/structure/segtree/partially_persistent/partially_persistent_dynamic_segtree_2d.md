@@ -54,14 +54,16 @@ S all_prod() const
 
 $H = \texttt{MAX_HEIGHT}$, $W = \texttt{MAX_WIDTH}$ とし、$R, C$ を行方向・列方向の更新経路長、$L=\lceil\log_2(\texttt{MAX_CHANGES}+1)\rceil$ とする。
 
-- コンストラクタ: $O(\texttt{MAX_ROW_NODES}+\texttt{MAX_COLUMN_NODES}+\texttt{MAX_CHANGES}\,L)$
-- `set`, `apply`: $O(RCL)$。1 回の更新で値履歴をちょうど $RC$ 件追加し、座標木はまだ存在しない経路上のノードだけを生成する。
+- コンストラクタ: 固定容量版は $O(\texttt{MAX_ROW_NODES}+\texttt{MAX_COLUMN_NODES}+\texttt{MAX_CHANGES})$
+- `set`, `apply`: $O(RC)$（可変長版は償却）。1 回の更新で値履歴をちょうど $RC$ 件追加し、座標木はまだ存在しない経路上のノードだけを生成する。
 - `get`: $O(\log H+\log W+L)$
 - `prod`: $O(L\log H\log W)$
 - `all_prod`: $O(L)$
 - version と使用量の取得: $O(1)$
 
-最新 version の履歴参照は先頭の記録から直接返せるが、上の値は任意の version に対する上界である。保存領域は $O(\texttt{MAX_ROW_NODES}+\texttt{MAX_COLUMN_NODES}+\texttt{MAX_CHANGES}\,L)$ である。
+最新 version の履歴参照は先頭の記録から直接返せるが、上の値は任意の version に対する上界である。各変更は直前の変更と次のブロックへのリンクを持つ。固定容量版の保存領域は $O(\texttt{MAX_ROW_NODES}+\texttt{MAX_COLUMN_NODES}+\texttt{MAX_CHANGES})$ である。
+
+可変長版の構築は $O(1)$ で、保存領域は生成した行ノード数、列ノード数、変更数の和に比例する。履歴の探索方法は `cpplib_detail::SegtreeHistoryLink` を参照。
 
 ## 注意点
 

@@ -50,6 +50,7 @@ void test_branching(){
     assert(seg.prod(second, 1, 1, 2, 3) == 21);
 }
 
+template<class Tree>
 void test_random(){
     std::mt19937 random(20260713);
     for(int iteration = 0; iteration < 80; ++iteration){
@@ -65,7 +66,7 @@ void test_random(){
             }
         }
 
-        PersistentSegtree2D<persistent_sum_2d, 4, 5, 100> seg(initial);
+        Tree seg(initial);
         std::vector<std::vector<std::vector<long long>>> versions = {initial};
         for(int operation = 0; operation < 80; ++operation){
             const int source = static_cast<int>(
@@ -151,7 +152,8 @@ void test_capacity_and_boundaries(){
 
 void self_test(){
     test_branching();
-    test_random();
+    test_random<PersistentSegtree2D<persistent_sum_2d, 4, 5, 100>>();
+    test_random<PersistentSegtree2D<persistent_sum_2d>>();
     test_capacity_and_boundaries();
 }
 

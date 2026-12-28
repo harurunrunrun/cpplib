@@ -18,36 +18,27 @@ struct PersistentArray{
     static_assert(MAX_VERSION < std::numeric_limits<int>::max());
 
 private:
-    static constexpr int height = []{
-        std::size_t width = 1;
-        int h = 0;
-        while(width < static_cast<std::size_t>(MAX_SIZE < 0 ? 0 : MAX_SIZE)){
-            width <<= 1;
-            h++;
-        }
-        return h;
-    }();
+    // Each level consumes two index bits. The last child is a value index.
+    static constexpr int path_length(int n){
+        return n <= 1 ? 0 : (std::bit_width(static_cast<unsigned>(n - 1)) + 1) / 2;
+    }
 
-    static constexpr std::size_t nodes_per_update =
-        static_cast<std::size_t>(height) + 1;
-
+    static constexpr std::size_t nodes_per_update = path_length(MAX_SIZE);
     static_assert(
-        MAX_VERSION < 0 || static_cast<std::size_t>(MAX_VERSION) <=
+        MAX_VERSION < 0 || nodes_per_update == 0 || static_cast<std::size_t>(MAX_VERSION) <=
         std::numeric_limits<std::size_t>::max() / nodes_per_update
     );
-
     static constexpr std::size_t node_capacity =
         static_cast<std::size_t>(MAX_VERSION) * nodes_per_update;
-
     static_assert(
         MAX_SIZE < 0 || MAX_VERSION < 0 || node_capacity <= static_cast<std::size_t>(std::numeric_limits<int>::max())
     );
 
     struct Node{
-        int left;
-        int right;
+        int child[4];
     };
 
+    int levels = 0;
     int _n = 0;
     int version_count = 1;
     int node_count = 0;
@@ -66,6 +57,7 @@ private:
         }
 
         _n = n;
+        levels = path_length(n);
         initial.resize(static_cast<std::size_t>(n));
         root.ensure(1);
         root.fill(-1);
@@ -77,50 +69,29 @@ private:
         }
     }
 
-    void prepare_path(int width, int position){
-        // Fixed storage includes one maximum-depth path for every available update.
+    void prepare_path(){
         if constexpr(MAX_SIZE < 0 || MAX_VERSION < 0){
-            const auto available = static_cast<std::size_t>(std::numeric_limits<int>::max() - node_count);
-            std::size_t length = std::bit_width(static_cast<unsigned>(width - 1)) + 1;
-            if(length > available)[[unlikely]]{
-                // For a non-power-of-two length, some leaves are one level shallower.
-                length = 1;
-                int left = 0, right = width;
-                while(right - left > 1){
-                    const int middle = left + (right - left) / 2;
-                    if(position < middle) right = middle;
-                    else left = middle;
-                    ++length;
-                }
-                if(length > available){
-                    throw std::runtime_error(
-                        "library assertion fault: node capacity exceeded (set)."
-                    );
-                }
+            if(levels > std::numeric_limits<int>::max() - node_count)[[unlikely]]{
+                throw std::runtime_error(
+                    "library assertion fault: node capacity exceeded (set)."
+                );
             }
-            nodes.ensure(static_cast<std::size_t>(node_count) + length);
+            nodes.ensure(static_cast<std::size_t>(node_count) + levels);
         }
     }
 
-    int copy_path(int source, int width, int position, int value_index){
+    int copy_path(int source, int position, int value_index){
+        if(levels == 0) return value_index;
         const int new_root = node_count;
-        int left = 0, right = width, current = new_root;
-        while(right - left > 1){
-            Node copy = source == -1 ? Node{-1, -1} : nodes[source];
-            const int middle = left + (right - left) / 2;
-            if(position < middle){
-                source = copy.left;
-                copy.left = current + 1;
-                right = middle;
-            }else{
-                source = copy.right;
-                copy.right = current + 1;
-                left = middle;
-            }
-            nodes[current++] = copy;
+        int current = new_root;
+        for(int level = levels - 1; level >= 0; --level){
+            const int slot = (position >> (2 * level)) & 3;
+            Node& copy = nodes[current++];
+            copy = source == -1 ? Node{{-1, -1, -1, -1}} : nodes[source];
+            source = copy.child[slot];
+            copy.child[slot] = level == 0 ? value_index : current;
         }
-        nodes[current] = {value_index, -1};
-        node_count = current + 1;
+        node_count = current;
         return new_root;
     }
 
@@ -195,27 +166,11 @@ public:
         }
 
         int current = root[version];
-        int l = 0;
-        int r = MAX_SIZE < 0 ? _n : MAX_SIZE;
-
-        while(current != -1 && r - l > 1){
-            int mid = l + (r - l) / 2;
-            if(k < mid){
-                current = nodes[current].left;
-                r = mid;
-            }else{
-                current = nodes[current].right;
-                l = mid;
-            }
+        for(int level = levels - 1; level >= 0 && current != -1; --level){
+            const int slot = (k >> (2 * level)) & 3;
+            current = nodes[current].child[slot];
         }
-
-        if(current != -1){
-            int value_index = nodes[current].left;
-            if(value_index != -1){
-                return *updated_values[value_index];
-            }
-        }
-        return *initial[k];
+        return current == -1 ? *initial[k] : *updated_values[current];
     }
 
     int set(int version, int k, const T& x){
@@ -236,15 +191,19 @@ public:
 
         int new_value_index = value_count;
         std::optional<T> copied;
-        if constexpr(MAX_VERSION < 0) copied.emplace(x);
+        if constexpr(MAX_VERSION < 0){
+            // x can refer to a previous update in the same array.
+            if(updated_values.capacity() == static_cast<std::size_t>(new_value_index)){
+                copied.emplace(x);
+            }
+        }
         root.ensure(static_cast<std::size_t>(version_count) + 1);
-        const int width = MAX_SIZE < 0 ? _n : MAX_SIZE;
-        prepare_path(width, k);
+        prepare_path();
         updated_values.ensure(static_cast<std::size_t>(new_value_index) + 1);
         updated_values[new_value_index].emplace(copied ? *copied : x);
         value_count++;
 
-        const int new_root = copy_path(root[version], width, k, new_value_index);
+        const int new_root = copy_path(root[version], k, new_value_index);
         int new_version = version_count++;
         root[new_version] = new_root;
         return new_version;

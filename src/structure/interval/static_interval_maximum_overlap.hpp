@@ -12,48 +12,40 @@
 template<class Coordinate, int MAX_ENDPOINTS = -1>
 class StaticIntervalMaximumOverlap{
     static constexpr MaxMonoid<int> maximum_{};
-    std::vector<Coordinate> starts_;
-    std::vector<Coordinate> ends_;
+    int interval_count_;
+    std::vector<int> after_;
     std::vector<Coordinate> coordinates_;
     std::unique_ptr<SparseTable<maximum_, MAX_ENDPOINTS>> table_;
 
 public:
     explicit StaticIntervalMaximumOverlap(
         std::vector<std::pair<Coordinate, Coordinate>> closed_intervals
-    ){
-        (void)cpplib_detail::checked_int_size(closed_intervals.size());
-        starts_.reserve(closed_intervals.size());
-        ends_.reserve(closed_intervals.size());
-        coordinates_.reserve(closed_intervals.size() * 2);
-        for(auto [left, right]: closed_intervals){
+    ) : interval_count_(cpplib_detail::checked_int_size(closed_intervals.size())){
+        std::vector<Coordinate> starts, ends;
+        starts.reserve(closed_intervals.size());
+        ends.reserve(closed_intervals.size());
+        for(auto& [left, right]: closed_intervals){
             if(right < left) std::swap(left, right);
-            starts_.push_back(left);
-            ends_.push_back(right);
-            coordinates_.push_back(left);
-            coordinates_.push_back(right);
+            starts.push_back(left);
+            ends.push_back(right);
         }
-        std::sort(starts_.begin(), starts_.end());
-        std::sort(ends_.begin(), ends_.end());
-        std::sort(coordinates_.begin(), coordinates_.end());
-        coordinates_.erase(
-            std::unique(coordinates_.begin(), coordinates_.end()),
-            coordinates_.end()
-        );
-        (void)cpplib_detail::checked_int_size(coordinates_.size());
+        std::sort(starts.begin(), starts.end());
+        std::sort(ends.begin(), ends.end());
+
         std::vector<int> overlap;
-        overlap.reserve(coordinates_.size());
-        for(const Coordinate& coordinate: coordinates_){
-            overlap.push_back(
-                static_cast<int>(
-                    std::upper_bound(starts_.begin(), starts_.end(), coordinate)
-                    - starts_.begin()
-                )
-                - static_cast<int>(
-                    std::lower_bound(ends_.begin(), ends_.end(), coordinate)
-                    - ends_.begin()
-                )
-            );
+        coordinates_.reserve(closed_intervals.size() * 2);
+        int begun = 0, ended = 0;
+        while(ended < interval_count_){
+            const auto& x = begun < interval_count_ && starts[begun] < ends[ended]
+                ? starts[begun] : ends[ended];
+            coordinates_.push_back(x);
+            // Closed intervals count both starts and ends at x.
+            while(begun < interval_count_ && !(x < starts[begun])) ++begun;
+            overlap.push_back(begun - ended);
+            while(ended < interval_count_ && !(x < ends[ended])) ++ended;
+            after_.push_back(begun - ended);
         }
+        (void)cpplib_detail::checked_int_size(coordinates_.size());
         if(!overlap.empty()){
             table_ = std::make_unique<
                 SparseTable<maximum_, MAX_ENDPOINTS>
@@ -61,27 +53,18 @@ public:
         }
     }
 
-    int interval_count() const{ return static_cast<int>(starts_.size()); }
+    int interval_count() const{ return coordinates_.empty() ? 0 : interval_count_; }
 
     int maximum_overlap(Coordinate left, Coordinate right) const{
         if(right < left) std::swap(left, right);
-        int answer = static_cast<int>(
-            std::upper_bound(starts_.begin(), starts_.end(), left)
-            - starts_.begin()
-        ) - static_cast<int>(
-            std::lower_bound(ends_.begin(), ends_.end(), left)
-            - ends_.begin()
-        );
-        const int first = static_cast<int>(
-            std::upper_bound(coordinates_.begin(), coordinates_.end(), left)
-            - coordinates_.begin()
-        );
-        const int last = static_cast<int>(
-            std::upper_bound(coordinates_.begin(), coordinates_.end(), right)
-            - coordinates_.begin()
-        );
-        if(first < last) answer = std::max(answer, table_->prod(first, last));
-        return answer;
+        const auto first = std::lower_bound(coordinates_.begin(), coordinates_.end(), left);
+        if(first == coordinates_.end()) return 0;
+        const int index = static_cast<int>(first - coordinates_.begin());
+        if(right < *first) return index == 0 ? 0 : after_[index - 1];
+
+        // At a closed endpoint coverage is at least that of either adjacent gap.
+        const auto last = std::upper_bound(first, coordinates_.end(), right);
+        return table_->prod(index, static_cast<int>(last - coordinates_.begin()));
     }
 };
 

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../../src/structure/fenwick_tree/fenwick_tree.hpp"
+#include "../../src/structure/fenwick_tree/fenwick_build.hpp"
 
 void test_basic(){
     FenwickTree<long long, 8> fw(std::vector<long long>{1, 2, 3, 4, 5});
@@ -46,6 +47,36 @@ void test_unsigned_point_access(){
     tree.set(7, max);
     assert(tree.get(7) == max);
     assert(tree.get(6) == 3);
+}
+
+void test_fenwick_paths(){
+    constexpr int high = std::numeric_limits<int>::max();
+    const std::vector<int> input{-1, 0, high, 1, -3};
+    int row[6] = {17};
+    cpplib_detail::build_fenwick_row(row, input);
+    assert(row[0] == 17 && row[2] == -1 && row[4] == high && row[5] == -3);
+    FenwickTree<int> tree(input);
+    assert(tree.sum(2, 3) == high && tree.sum(3, 4) == 1);
+    assert(tree.sum(4, 5) == -3 && tree.sum(5, 5) == 0);
+
+    // 接頭辞の経路と更新の経路が異なる位置で合流する区間を網羅する。
+    constexpr int n = 33;
+    RangeAddPointGet<long long, n> ranges(n);
+    std::vector<long long> values(n);
+    for(int i = 0; i < n; ++i) values[i] = i - 11;
+    FenwickTree<long long, n> sums(values);
+    for(int l = 0; l <= n; ++l){
+        long long total = 0;
+        for(int r = l; r <= n; ++r){
+            if(l < r) total += values[r - 1];
+            assert(sums.sum(l, r) == total);
+            ranges.add(l, r, 5);
+            for(int i = 0; i < n; ++i){
+                assert(ranges.get(i) == (l <= i && i < r ? 5 : 0));
+            }
+            ranges.add(l, r, -5);
+        }
+    }
 }
 
 void test_exceptions(){
@@ -157,6 +188,7 @@ int main(){
         return 0;
     }
 
+    test_fenwick_paths();
     test_basic();
     test_empty();
     test_unsigned_point_access();

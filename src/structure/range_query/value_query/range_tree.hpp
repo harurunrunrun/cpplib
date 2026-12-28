@@ -2,8 +2,9 @@
 #define CPPLIB_SRC_STRUCTURE_RANGE_QUERY_VALUE_QUERY_RANGE_TREE_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
+#include <cstddef>
 #include <stdexcept>
-#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -14,54 +15,83 @@ public:
 
 private:
     std::vector<Point> points_;
-    std::vector<std::pair<Coordinate, int>> tree_;
-    std::vector<std::size_t> tree_begin_;
+    std::vector<Coordinate> sorted_y_;
+    // 各深さで [left, right) の点を y 順に並べ、各位置より前に
+    // 左の子から取り込んだ点の個数を記録する。
+    std::vector<int> order_;
+    std::vector<int> left_count_;
 
-    std::size_t storage_size(int left, int right) const {
-        if(right - left == 1) return 1;
-        const int middle = left + (right - left) / 2;
-        return static_cast<std::size_t>(right - left) +
-            storage_size(left, middle) + storage_size(middle, right);
-    }
-
-    void build(int node, int left, int right){
+    void build(std::size_t offset, int left, int right){
         if(right - left == 1){
-            tree_begin_[node] = tree_.size();
-            tree_.emplace_back(points_[left].y, left);
+            order_[offset + left] = left;
+            return;
+        }
+        if(right - left == 2){
+            const bool reverse = points_[left + 1].y < points_[left].y;
+            order_[offset + left] = left + reverse;
+            order_[offset + left + 1] = left + !reverse;
             return;
         }
         const int middle = left + (right - left) / 2;
-        build(node * 2, left, middle);
-        build(node * 2 + 1, middle, right);
-        tree_begin_[node] = tree_.size();
-        const auto left_begin = tree_.begin() + tree_begin_[node * 2];
-        const auto left_end = left_begin + (middle - left);
-        const auto right_begin = tree_.begin() + tree_begin_[node * 2 + 1];
-        const auto right_end = right_begin + (right - middle);
-        std::merge(
-            left_begin, left_end, right_begin, right_end,
-            std::back_inserter(tree_)
-        );
+        const std::size_t next = offset + points_.size();
+        build(next, left, middle);
+        build(next, middle, right);
+        int l = left, r = middle;
+        int i = left;
+        while(l < middle && r < right){
+            left_count_[offset + i] = l - left;
+            const int a = order_[next + l], b = order_[next + r];
+            if(points_[b].y < points_[a].y){
+                order_[offset + i++] = b;
+                ++r;
+            }else{
+                order_[offset + i++] = a;
+                ++l;
+            }
+        }
+        while(l < middle){
+            left_count_[offset + i] = l - left;
+            order_[offset + i++] = order_[next + l++];
+        }
+        while(r < right){
+            left_count_[offset + i] = middle - left;
+            order_[offset + i++] = order_[next + r++];
+        }
     }
-    void report(int node, int left, int right, int query_left, int query_right,
-                const Coordinate& lower_y, const Coordinate& upper_y,
-                std::vector<Payload>& result) const {
-        if(query_right <= left || right <= query_left) return;
+
+    void report(std::size_t offset, int left, int right, int query_left, int query_right,
+                int first, int last, std::vector<Payload>& result) const {
+        if(first == last) return;
         if(query_left <= left && right <= query_right){
-            const auto node_begin = tree_.begin() + tree_begin_[node];
-            const auto node_end = node_begin + (right - left);
-            const auto begin = std::lower_bound(
-                node_begin, node_end, std::pair<Coordinate, int>{lower_y, -1}
-            );
-            const auto end = std::lower_bound(
-                node_begin, node_end, std::pair<Coordinate, int>{upper_y, -1}
-            );
-            for(auto it = begin; it != end; ++it) result.push_back(points_[it->second].payload);
+            const auto count = static_cast<std::size_t>(last - first);
+            if(count > result.capacity() - result.size()){
+                result.reserve(result.size() + std::max(count, result.size()));
+            }
+            for(int i = first; i < last; ++i){
+                result.push_back(points_[order_[offset + i]].payload);
+            }
+            return;
+        }
+        if(right - left == 2){
+            for(int i = first; i < last; ++i){
+                const int index = order_[offset + i];
+                if(query_left <= index && index < query_right) result.push_back(points_[index].payload);
+            }
             return;
         }
         const int middle = left + (right - left) / 2;
-        report(node * 2, left, middle, query_left, query_right, lower_y, upper_y, result);
-        report(node * 2 + 1, middle, right, query_left, query_right, lower_y, upper_y, result);
+        // 親の [first, last) を、両端より前の左の点数と右の点数で分割する。
+        const int before = left_count_[offset + first];
+        const int after = last == right ? middle - left : left_count_[offset + last];
+        const std::size_t next = offset + points_.size();
+        if(query_left < middle){
+            report(next, left, middle, query_left, query_right,
+                   left + before, left + after, result);
+        }
+        if(middle < query_right){
+            report(next, middle, right, query_left, query_right,
+                   middle + (first - left - before), middle + (last - left - after), result);
+        }
     }
 
 public:
@@ -72,9 +102,14 @@ public:
             return a.y < b.y;
         });
         if(!points_.empty()){
-            tree_begin_.resize(points_.size() * 4);
-            tree_.reserve(storage_size(0, static_cast<int>(points_.size())));
-            build(1, 0, static_cast<int>(points_.size()));
+            const std::size_t n = points_.size();
+            // 2 点以下の区間では子の配列を作らない。
+            const auto levels = std::max(1, static_cast<int>(std::bit_width(n - 1)));
+            order_.resize(n * levels);
+            left_count_.resize(n * (levels - 1));
+            build(0, 0, size());
+            sorted_y_.reserve(n);
+            for(std::size_t i = 0; i < n; ++i) sorted_y_.push_back(points_[order_[i]].y);
         }
     }
     int size() const noexcept { return static_cast<int>(points_.size()); }
@@ -82,12 +117,26 @@ public:
                                 const Coordinate& lower_y, const Coordinate& upper_y) const {
         if(upper_x < lower_x || upper_y < lower_y) throw std::invalid_argument("RangeTree: invalid rectangle");
         std::vector<Payload> result;
-        if(points_.empty()) return result;
+        if(points_.empty() || !(lower_x < upper_x) || !(lower_y < upper_y)) return result;
         const int left = static_cast<int>(std::lower_bound(points_.begin(), points_.end(), lower_x,
             [](const Point& point, const Coordinate& x){ return point.x < x; }) - points_.begin());
         const int right = static_cast<int>(std::lower_bound(points_.begin(), points_.end(), upper_x,
             [](const Point& point, const Coordinate& x){ return point.x < x; }) - points_.begin());
-        report(1, 0, size(), left, right, lower_y, upper_y, result);
+        if(left == right) return result;
+        if(!(points_[left].x != points_[right - 1].x)){
+            // x が全て同じなら、元の点列も y 順に並んでいる。
+            const auto end = points_.begin() + right;
+            auto it = std::lower_bound(points_.begin() + left, end, lower_y,
+                [](const Point& point, const Coordinate& y){ return point.y < y; });
+            for(; it != end && it->y < upper_y; ++it) result.push_back(it->payload);
+            return result;
+        }
+        auto lower_bound_y = [&](const Coordinate& y){
+            return static_cast<int>(std::lower_bound(
+                sorted_y_.begin(), sorted_y_.end(), y
+            ) - sorted_y_.begin());
+        };
+        report(0, 0, size(), left, right, lower_bound_y(lower_y), lower_bound_y(upper_y), result);
         return result;
     }
 };

@@ -59,6 +59,19 @@ void test_unsigned_point_access(){
     assert(tree.get(7, 6) == values[7][6]);
 }
 
+void test_row_build(){
+    const std::vector<std::vector<int>> values{{2, 4, 6}, {-1, -3, -5}};
+    FenwickTree2D<int, -1, 8> grid(values);
+    assert(grid.sum(0, 0, 2, 3) == 3);
+    assert(grid.get(1, 2) == -5);
+    FenwickTree2D<int> empty_rows(std::vector<std::vector<int>>(3));
+    assert(empty_rows.height() == 3 && empty_rows.sum(0, 0, 3, 0) == 0);
+
+    // 浮動小数点では最後の 1 を加える前に大きな値同士を相殺する。
+    FenwickTree2D<double> real(std::vector<std::vector<double>>{{-1e20, 0, 1, 1e20}});
+    assert(real.prefix_sum(1, 4) == 1);
+}
+
 void test_exceptions(){
     bool thrown = false;
     try{
@@ -160,6 +173,7 @@ int main(){
         return 0;
     }
 
+    test_row_build();
     test_basic();
     test_empty();
     test_unsigned_point_access();

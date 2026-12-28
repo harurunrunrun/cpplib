@@ -19,6 +19,32 @@ constexpr Affine affine_composition(Affine f, Affine g){ return {f.a * g.a, f.a 
 constexpr Affine affine_id(){ return {1, 0}; }
 constexpr Monoid_Act_Len<affine_op, affine_e, affine_mapping, affine_composition, affine_id> affine_monoid;
 
+constexpr long long length_op(long long x, long long l, long long y, long long r){
+    return x + y + l * r;
+}
+constexpr Monoid_Act_Len<length_op, lazy_e, lazy_mapping, lazy_composition, lazy_id> length_monoid;
+
+void test_sparse_versions(){
+    PersistentDynamicLazySegtree<length_monoid> lengths(8);
+    const int version = lengths.apply(0, 0, 8, 2);
+    // 長さ 1, 2, 2, 1 の区間を、元の分割位置で合成する。
+    assert(lengths.prod(version, 1, 7) == 25);
+    assert(lengths.prod(version, 0, 4) == 8);
+    assert(lengths.nodes_used() == 1);
+
+    constexpr long long n = (1LL << 62) - 2;
+    PersistentDynamicLazySegtree<affine_monoid> seg(n);
+    const int v = seg.apply(0, 0, n, Affine{1, 1});
+    assert(seg.prod(v, n - 10, n - 1) == 9);
+    assert(seg.nodes_used() == 1);
+    const int a = seg.apply(v, n - 3, n, Affine{2, 3});
+    const int b = seg.set(v, 0, 7);
+    assert(seg.get(a, n - 1) == 5 && seg.get(b, n - 1) == 1);
+    assert(seg.prod(a, n - 4, n - 1) == 11);
+    assert(seg.prod(b, 0, 2) == 8 && seg.prod(v, 0, 2) == 2);
+    assert(seg.prod(a, n, n) == 0);
+}
+
 int main(){
     int q;
     if(std::cin >> q){
@@ -44,6 +70,7 @@ int main(){
         }
         return 0;
     }
+    test_sparse_versions();
     constexpr long long n = 1000000000039LL;
     Tree tree(n);
     int v1 = tree.apply(0, 0, n, 1);

@@ -147,13 +147,37 @@ std::vector<T> sliding_window_extreme(
             "library assertion fault: range violation (sliding_window_extreme)."
         );
     }
-    MonotoneQueue<T, MAX_WINDOW, Compare> queue(compare);
+    const int n = static_cast<int>(values.size());
     std::vector<T> result;
     result.reserve(values.size() - static_cast<std::size_t>(window) + 1);
-    for(int i = 0; i < cpplib_detail::checked_int_size(values.size()); i++){
-        queue.expire(static_cast<long long>(i) - window + 1);
-        queue.push(i, values[static_cast<std::size_t>(i)]);
-        if(i + 1 >= window) result.push_back(queue.best());
+    if constexpr(requires(Compare& comp){ comp(values[0], values[0]); }){
+        // Keep only indices into the input. One spare slot distinguishes
+        // a full ring from an empty one, even for a window of size one.
+        const auto capacity = static_cast<std::size_t>(window) + 1;
+        auto candidates = std::make_unique_for_overwrite<int[]>(capacity);
+        Compare comp(compare);
+        std::size_t head = 0, tail = 0;
+        for(int i = 0; i < n; ++i){
+            if(head != tail && candidates[head] <= i - window){
+                if(++head == capacity) head = 0;
+            }
+            while(head != tail){
+                const auto back = (tail == 0 ? capacity : tail) - 1;
+                if(comp(values[candidates[back]], values[i])) break;
+                tail = back;
+            }
+            candidates[tail] = i;
+            if(++tail == capacity) tail = 0;
+            if(i + 1 >= window) result.push_back(values[candidates[head]]);
+        }
+    }else{
+        // Some existing comparators require a mutable candidate.
+        MonotoneQueue<T, MAX_WINDOW, Compare> queue(compare);
+        for(int i = 0; i < n; ++i){
+            queue.expire(i - window + 1);
+            queue.push(i, values[i]);
+            if(i + 1 >= window) result.push_back(queue.best());
+        }
     }
     return result;
 }

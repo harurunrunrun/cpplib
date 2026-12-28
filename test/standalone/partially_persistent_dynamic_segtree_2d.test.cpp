@@ -128,6 +128,17 @@ int main(){
         }
         return 0;
     }
+    PartiallyPersistentDynamicSegtree2D<partially_persistent_dynamic_2d_sum> dynamic(3, 5);
+    for(int i = 0; i < 1024; ++i){
+        dynamic.apply(i % 3, i % 5, 1);
+    }
+    for(int v = 0; v <= 1024; ++v){
+        assert(dynamic.all_prod(v) == v);
+        assert(dynamic.get(v, 0, 0) == (v + 14) / 15);
+        assert(dynamic.prod(v, 1, 0, 3, 5) == v - (v + 2) / 3);
+        assert(dynamic.prod(v, 0, 2, 3, 2) == 0);
+        assert(dynamic.prod(v, 1, 0, 1, 5) == 0);
+    }
     test_random();
     test_boundaries_and_capacity();
 }

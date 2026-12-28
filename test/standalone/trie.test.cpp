@@ -48,6 +48,14 @@ void test_node_api(){
     assert(trie.terminal_count(0) == 0);
     trie.insert(".");
     assert(trie.count(".") == 1);
+    assert(trie.prefix_count(".") == 1);
+    assert(trie.next_node(trie.node("."), '-') == -1);
+    assert(trie.next_node(trie.node("."), '.') == -1);
+    trie.insert("..");
+    assert(trie.count("..") == 1);
+    trie.clear();
+    trie.insert("");
+    assert(trie.is_prefix_free());
 }
 
 std::string random_string(std::mt19937& rng){

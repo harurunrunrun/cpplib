@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_SEGTREE_ROLLBACK_ROLLBACK_SEGTREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_ROLLBACK_ROLLBACK_SEGTREE_HPP_INCLUDED
 #include "../../array/static_or_vector.hpp"
+#include "../detail/segtree_product.hpp"
 
 #include <array>
 #include <cstddef>
@@ -68,7 +69,6 @@ private:
     std::array<int, 2 * sz> current_value_ref;
     std::array<std::optional<S>, history_capacity> updated_values;
     std::array<History, history_capacity> history;
-    std::array<int, MAX_UPDATE> operation_history;
 
     static int initial_value_ref(int tree_index){
         return -tree_index - 1;
@@ -104,15 +104,13 @@ private:
         return *updated_values[value_ref];
     }
 
-    void write(int tree_index, const S& value){
-        if(
-            static_cast<std::size_t>(node_history_size) >= history_capacity
-        )[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: history capacity exceeded (set)."
-            );
-        }
+    struct ProductView{
+        using value_type = S;
+        const RollbackSegtree& tree;
+        const S& operator[](int node) const{ return tree.current_value(node); }
+    };
 
+    void write(int tree_index, const S& value){
         updated_values[node_history_size].emplace(value);
         history[node_history_size] = {
             tree_index,
@@ -127,13 +125,17 @@ private:
             --node_history_size;
             const History& entry = history[node_history_size];
             current_value_ref[entry.tree_index] = entry.old_value_ref;
-            updated_values[node_history_size].reset();
+            // 自明にコピーできる値は次の emplace でそのまま置き換えられる。
+            if constexpr(!std::is_trivially_copyable_v<S>){
+                updated_values[node_history_size].reset();
+            }
         }
     }
 
-    void undo_one(){
-        --operation_count;
-        restore_nodes(operation_history[operation_count]);
+    // set は毎回、葉から根まで同じ件数の履歴を追加する。
+    void restore_operations(int target){
+        restore_nodes(static_cast<int>(target * changes_per_update));
+        operation_count = target;
     }
 
 public:
@@ -218,7 +220,7 @@ public:
             throw;
         }
 
-        operation_history[operation_count++] = snapshot;
+        ++operation_count;
     }
 
     S get(int k) const{
@@ -237,21 +239,7 @@ public:
             );
         }
 
-        S sml = Monoid.e();
-        S smr = Monoid.e();
-        l += sz;
-        r += sz;
-        while(l < r){
-            if(l & 1){
-                sml = Monoid.op(sml, current_value(l++));
-            }
-            if(r & 1){
-                smr = Monoid.op(current_value(--r), smr);
-            }
-            l >>= 1;
-            r >>= 1;
-        }
-        return Monoid.op(sml, smr);
+        return cpplib_detail::segtree_product<Monoid>(ProductView{*this}, sz, l, r);
     }
 
     S all_prod() const{
@@ -346,7 +334,7 @@ public:
                 "library assertion fault: undo history is empty (undo)."
             );
         }
-        undo_one();
+        restore_operations(operation_count - 1);
     }
 
     void rollback(Snapshot snapshot){
@@ -355,9 +343,7 @@ public:
                 "library assertion fault: range violation (rollback)."
             );
         }
-        while(snapshot < operation_count){
-            undo_one();
-        }
+        restore_operations(snapshot);
     }
 };
 
@@ -417,7 +403,6 @@ private:
     cpplib_detail::StaticOrVector<int, -1> current_value_ref;
     cpplib_detail::StaticOrVector<std::optional<S>, -1> updated_values;
     cpplib_detail::StaticOrVector<History, -1> history;
-    cpplib_detail::StaticOrVector<int, -1> operation_history;
 
     static int initial_value_ref(int tree_index){
         return -tree_index - 1;
@@ -454,17 +439,13 @@ private:
         return *updated_values[value_ref];
     }
 
-    void write(int tree_index, const S& value){
-        updated_values.ensure(static_cast<std::size_t>(node_history_size) + 1);
-        history.ensure(static_cast<std::size_t>(node_history_size) + 1);
-        if(
-            static_cast<std::size_t>(node_history_size) >= history_capacity
-        )[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: history capacity exceeded (set)."
-            );
-        }
+    struct ProductView{
+        using value_type = S;
+        const RollbackSegtree& tree;
+        const S& operator[](int node) const{ return tree.current_value(node); }
+    };
 
+    void write(int tree_index, const S& value){
         updated_values[node_history_size].emplace(value);
         history[node_history_size] = {
             tree_index,
@@ -479,14 +460,17 @@ private:
             --node_history_size;
             const History& entry = history[node_history_size];
             current_value_ref[entry.tree_index] = entry.old_value_ref;
-            updated_values[node_history_size].reset();
+            // 自明にコピーできる値は次の emplace でそのまま置き換えられる。
+            if constexpr(!std::is_trivially_copyable_v<S>){
+                updated_values[node_history_size].reset();
+            }
         }
     }
 
-    void undo_one(){
-        operation_history.ensure(static_cast<std::size_t>(operation_count) + 1);
-        --operation_count;
-        restore_nodes(operation_history[operation_count]);
+    // set は毎回、葉から根まで同じ件数の履歴を追加する。
+    void restore_operations(int target){
+        restore_nodes(static_cast<int>(target * changes_per_update));
+        operation_count = target;
     }
 
 public:
@@ -544,7 +528,6 @@ public:
     }
 
     void set(int k, const S& x){
-        operation_history.ensure(static_cast<std::size_t>(operation_count) + 1);
         if(k < 0 || _n <= k)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: range violation (set)."
@@ -556,7 +539,15 @@ public:
             );
         }
 
-        int snapshot = node_history_size;
+        const std::size_t needed = static_cast<std::size_t>(node_history_size) + changes_per_update;
+        if(needed > history_capacity)[[unlikely]]{
+            throw std::runtime_error(
+                "library assertion fault: history capacity exceeded (set)."
+            );
+        }
+        updated_values.ensure(needed);
+        history.ensure(needed);
+        const int snapshot = node_history_size;
         try{
             k += sz;
             write(k, x);
@@ -572,7 +563,7 @@ public:
             throw;
         }
 
-        operation_history[operation_count++] = snapshot;
+        ++operation_count;
     }
 
     S get(int k) const{
@@ -591,21 +582,7 @@ public:
             );
         }
 
-        S sml = Monoid.e();
-        S smr = Monoid.e();
-        l += sz;
-        r += sz;
-        while(l < r){
-            if(l & 1){
-                sml = Monoid.op(sml, current_value(l++));
-            }
-            if(r & 1){
-                smr = Monoid.op(current_value(--r), smr);
-            }
-            l >>= 1;
-            r >>= 1;
-        }
-        return Monoid.op(sml, smr);
+        return cpplib_detail::segtree_product<Monoid>(ProductView{*this}, sz, l, r);
     }
 
     S all_prod() const{
@@ -700,7 +677,7 @@ public:
                 "library assertion fault: undo history is empty (undo)."
             );
         }
-        undo_one();
+        restore_operations(operation_count - 1);
     }
 
     void rollback(Snapshot snapshot){
@@ -709,9 +686,7 @@ public:
                 "library assertion fault: range violation (rollback)."
             );
         }
-        while(snapshot < operation_count){
-            undo_one();
-        }
+        restore_operations(snapshot);
     }
 
 };

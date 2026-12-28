@@ -298,22 +298,12 @@ private:
         int row_tree_index,
         int position
     ) const{
-        int col_tree_index = 1;
-        int left = 0;
-        int right = COL_SIZE;
-        while(right - left > 1){
-            const int middle = left + (right - left) / 2;
-            if(position < middle){
-                node = col_left(node);
-                col_tree_index <<= 1;
-                right = middle;
-            }else{
-                node = col_right(node);
-                col_tree_index = col_tree_index << 1 | 1;
-                left = middle;
-            }
+        // 未更新部分は初期状態の葉を直接読む。行の集約値を更新する際にも使う。
+        for(int bit = COL_SIZE >> 1; bit && node != -1; bit >>= 1){
+            const ColNode& current = col_nodes[static_cast<std::size_t>(node)];
+            node = (position & bit) ? current.right : current.left;
         }
-        return col_value(node, row_tree_index, col_tree_index);
+        return col_value(node, row_tree_index, COL_SIZE + position);
     }
 
     S column_prod(
@@ -325,31 +315,21 @@ private:
         int query_left,
         int query_right
     ) const{
-        if(right <= query_left || query_right <= left) return Monoid.e();
         if(query_left <= left && right <= query_right){
             return col_value(node, row_tree_index, col_tree_index);
         }
         const int middle = left + (right - left) / 2;
-        return Monoid.op(
-            column_prod(
-                col_left(node),
-                row_tree_index,
-                col_tree_index << 1,
-                left,
-                middle,
-                query_left,
-                query_right
-            ),
-            column_prod(
-                col_right(node),
-                row_tree_index,
-                col_tree_index << 1 | 1,
-                middle,
-                right,
-                query_left,
-                query_right
-            )
-        );
+        auto left_prod = [&]{
+            return column_prod(col_left(node), row_tree_index, col_tree_index << 1,
+                left, middle, query_left, query_right);
+        };
+        auto right_prod = [&]{
+            return column_prod(col_right(node), row_tree_index, col_tree_index << 1 | 1,
+                middle, right, query_left, query_right);
+        };
+        if(query_right <= middle) return left_prod();
+        if(middle <= query_left) return right_prod();
+        return Monoid.op(left_prod(), right_prod());
     }
 
     int set_impl(
@@ -436,7 +416,6 @@ private:
         int col_begin,
         int col_end
     ) const{
-        if(bottom <= row_begin || row_end <= top) return Monoid.e();
         if(row_begin <= top && bottom <= row_end){
             return column_prod(
                 column_root(node),
@@ -449,28 +428,17 @@ private:
             );
         }
         const int middle = top + (bottom - top) / 2;
-        return Monoid.op(
-            prod_impl(
-                row_left(node),
-                row_tree_index << 1,
-                top,
-                middle,
-                row_begin,
-                row_end,
-                col_begin,
-                col_end
-            ),
-            prod_impl(
-                row_right(node),
-                row_tree_index << 1 | 1,
-                middle,
-                bottom,
-                row_begin,
-                row_end,
-                col_begin,
-                col_end
-            )
-        );
+        auto upper_prod = [&]{
+            return prod_impl(row_left(node), row_tree_index << 1,
+                top, middle, row_begin, row_end, col_begin, col_end);
+        };
+        auto lower_prod = [&]{
+            return prod_impl(row_right(node), row_tree_index << 1 | 1,
+                middle, bottom, row_begin, row_end, col_begin, col_end);
+        };
+        if(row_end <= middle) return upper_prod();
+        if(middle <= row_begin) return lower_prod();
+        return Monoid.op(upper_prod(), lower_prod());
     }
 
     void restore_nodes(int row_snapshot, int col_snapshot){
@@ -603,22 +571,11 @@ public:
             "library assertion fault: range violation (get)."
         );
         int node = roots[static_cast<std::size_t>(version)];
-        int row_tree_index = 1;
-        int top = 0;
-        int bottom = ROW_SIZE;
-        while(bottom - top > 1){
-            const int middle = top + (bottom - top) / 2;
-            if(row < middle){
-                node = row_left(node);
-                row_tree_index <<= 1;
-                bottom = middle;
-            }else{
-                node = row_right(node);
-                row_tree_index = row_tree_index << 1 | 1;
-                top = middle;
-            }
+        for(int bit = ROW_SIZE >> 1; bit && node != -1; bit >>= 1){
+            const RowNode& current = row_nodes[static_cast<std::size_t>(node)];
+            node = (row & bit) ? current.right : current.left;
         }
-        return column_get(column_root(node), row_tree_index, col);
+        return column_get(column_root(node), ROW_SIZE + row, col);
     }
 
     S prod(
@@ -639,6 +596,7 @@ public:
             col_end,
             "library assertion fault: range violation (prod)."
         );
+        if(row_begin == row_end || col_begin == col_end) return Monoid.e();
         return prod_impl(
             roots[static_cast<std::size_t>(version)],
             1,
@@ -928,22 +886,12 @@ private:
         int row_tree_index,
         int position
     ) const{
-        int col_tree_index = 1;
-        int left = 0;
-        int right = COL_SIZE;
-        while(right - left > 1){
-            const int middle = left + (right - left) / 2;
-            if(position < middle){
-                node = col_left(node);
-                col_tree_index <<= 1;
-                right = middle;
-            }else{
-                node = col_right(node);
-                col_tree_index = col_tree_index << 1 | 1;
-                left = middle;
-            }
+        // 未更新部分は初期状態の葉を直接読む。行の集約値を更新する際にも使う。
+        for(int bit = COL_SIZE >> 1; bit && node != -1; bit >>= 1){
+            const ColNode& current = col_nodes[static_cast<std::size_t>(node)];
+            node = (position & bit) ? current.right : current.left;
         }
-        return col_value(node, row_tree_index, col_tree_index);
+        return col_value(node, row_tree_index, COL_SIZE + position);
     }
 
     S column_prod(
@@ -955,31 +903,21 @@ private:
         int query_left,
         int query_right
     ) const{
-        if(right <= query_left || query_right <= left) return Monoid.e();
         if(query_left <= left && right <= query_right){
             return col_value(node, row_tree_index, col_tree_index);
         }
         const int middle = left + (right - left) / 2;
-        return Monoid.op(
-            column_prod(
-                col_left(node),
-                row_tree_index,
-                col_tree_index << 1,
-                left,
-                middle,
-                query_left,
-                query_right
-            ),
-            column_prod(
-                col_right(node),
-                row_tree_index,
-                col_tree_index << 1 | 1,
-                middle,
-                right,
-                query_left,
-                query_right
-            )
-        );
+        auto left_prod = [&]{
+            return column_prod(col_left(node), row_tree_index, col_tree_index << 1,
+                left, middle, query_left, query_right);
+        };
+        auto right_prod = [&]{
+            return column_prod(col_right(node), row_tree_index, col_tree_index << 1 | 1,
+                middle, right, query_left, query_right);
+        };
+        if(query_right <= middle) return left_prod();
+        if(middle <= query_left) return right_prod();
+        return Monoid.op(left_prod(), right_prod());
     }
 
     int set_impl(
@@ -1066,7 +1004,6 @@ private:
         int col_begin,
         int col_end
     ) const{
-        if(bottom <= row_begin || row_end <= top) return Monoid.e();
         if(row_begin <= top && bottom <= row_end){
             return column_prod(
                 column_root(node),
@@ -1079,28 +1016,17 @@ private:
             );
         }
         const int middle = top + (bottom - top) / 2;
-        return Monoid.op(
-            prod_impl(
-                row_left(node),
-                row_tree_index << 1,
-                top,
-                middle,
-                row_begin,
-                row_end,
-                col_begin,
-                col_end
-            ),
-            prod_impl(
-                row_right(node),
-                row_tree_index << 1 | 1,
-                middle,
-                bottom,
-                row_begin,
-                row_end,
-                col_begin,
-                col_end
-            )
-        );
+        auto upper_prod = [&]{
+            return prod_impl(row_left(node), row_tree_index << 1,
+                top, middle, row_begin, row_end, col_begin, col_end);
+        };
+        auto lower_prod = [&]{
+            return prod_impl(row_right(node), row_tree_index << 1 | 1,
+                middle, bottom, row_begin, row_end, col_begin, col_end);
+        };
+        if(row_end <= middle) return upper_prod();
+        if(middle <= row_begin) return lower_prod();
+        return Monoid.op(upper_prod(), lower_prod());
     }
 
     void restore_nodes(int row_snapshot, int col_snapshot){
@@ -1235,22 +1161,11 @@ public:
             "library assertion fault: range violation (get)."
         );
         int node = roots[static_cast<std::size_t>(version)];
-        int row_tree_index = 1;
-        int top = 0;
-        int bottom = ROW_SIZE;
-        while(bottom - top > 1){
-            const int middle = top + (bottom - top) / 2;
-            if(row < middle){
-                node = row_left(node);
-                row_tree_index <<= 1;
-                bottom = middle;
-            }else{
-                node = row_right(node);
-                row_tree_index = row_tree_index << 1 | 1;
-                top = middle;
-            }
+        for(int bit = ROW_SIZE >> 1; bit && node != -1; bit >>= 1){
+            const RowNode& current = row_nodes[static_cast<std::size_t>(node)];
+            node = (row & bit) ? current.right : current.left;
         }
-        return column_get(column_root(node), row_tree_index, col);
+        return column_get(column_root(node), ROW_SIZE + row, col);
     }
 
     S prod(
@@ -1271,6 +1186,7 @@ public:
             col_end,
             "library assertion fault: range violation (prod)."
         );
+        if(row_begin == row_end || col_begin == col_end) return Monoid.e();
         return prod_impl(
             roots[static_cast<std::size_t>(version)],
             1,

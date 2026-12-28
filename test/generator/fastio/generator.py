@@ -65,6 +65,17 @@ def main() -> None:
     (out_dir / "case_01.in").write_text("".join(large_input), encoding="utf-8")
     (out_dir / "case_01.out").write_text("".join(large_output), encoding="utf-8")
 
+    # Include zero-padded blocks and values on either side of the 64-bit cutoff.
+    wide = [-(1 << 127), (1 << 127) - 1, 0]
+    for boundary in (1 << 64, 10**32, (1 << 64) * 10**16, 10**38):
+        for delta in (-1, 0, 1):
+            wide.extend([boundary + delta, -boundary - delta])
+    expected_wide = "".join(f"{value}\n" for value in wide)
+    (out_dir / "case_02.in").write_text(
+        f"0\n{len(wide)}\n" + expected_wide, encoding="utf-8"
+    )
+    (out_dir / "case_02.out").write_text(expected_wide, encoding="utf-8")
+
 
 if __name__ == "__main__":
     main()

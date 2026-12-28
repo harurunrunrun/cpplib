@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_ROLLBACK_ROLLBACK_DYNAMIC_LAZYSEGTREE_HPP_INCLUDED
 #include <limits>
 #include "../../array/static_or_vector.hpp"
+#include "../detail/dynamic_segtree_traversal.hpp"
 
 #include <array>
 #include <cstddef>
@@ -176,15 +177,6 @@ private:
 
     S eval(int node, const T& carry, long long length) const{ return Monoid.mapping(carry, value_of(node), length); }
     T next_carry(int node, const T& carry) const{ return Monoid.composition(carry, lazy_of(node)); }
-    std::pair<S, long long> prod_impl(int node, long long left, long long right, long long query_left, long long query_right, const T& carry) const{
-        if(right <= query_left || query_right <= left) return {Monoid.e(), 0};
-        if(query_left <= left && right <= query_right) return {eval(node, carry, right - left), right - left};
-        const long long middle = left + (right - left) / 2;
-        const T next = next_carry(node, carry);
-        auto a = prod_impl(left_of(node), left, middle, query_left, query_right, next);
-        auto b = prod_impl(right_of(node), middle, right, query_left, query_right, next);
-        return {Monoid.op(a.first, a.second, b.first, b.second), a.second + b.second};
-    }
     template<class F, class... Args>
     long long max_right_impl(int node, long long left, long long right, long long query_left, const T& carry, S& sum, long long& length, F& predicate, Args&... args) const{
         if(right <= query_left) return -1;
@@ -278,7 +270,9 @@ public:
     S prod(long long left, long long right) const{
         if(left < 0 || right < left || _n < right)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (prod).");
         if(left == right) return Monoid.e();
-        return prod_impl(root, 0, _n, left, right, Monoid.id()).first;
+        using Query = cpplib_detail::DynamicLazySegtreeQuery<Monoid>;
+        auto read = [&](int node) -> const Node&{ return *nodes[static_cast<std::size_t>(node)]; };
+        return Query::prod(read, root, 0, _n, left, right, Monoid.id());
     }
     S all_prod() const{ return value_of(root); }
     long long max_right(long long left, auto predicate, auto&&... args) const{
@@ -351,16 +345,11 @@ private:
     S value_of(int node) const{ return node == -1 ? Monoid.e() : nodes[static_cast<std::size_t>(node)]->value; }
     T lazy_of(int node) const{ return node == -1 ? Monoid.id() : nodes[static_cast<std::size_t>(node)]->lazy; }
     int new_node(){
-        nodes.ensure(static_cast<std::size_t>(node_count) + 1);
         const int result = node_count++;
         nodes[static_cast<std::size_t>(result)].emplace(Monoid.e(), Monoid.id());
         return result;
     }
     void write_state(int node, const S& value, const T& lazy){
-        change_kind.ensure(static_cast<std::size_t>(change_count) + 1);
-        change_node.ensure(static_cast<std::size_t>(change_count) + 1);
-        change_old_value.ensure(static_cast<std::size_t>(change_count) + 1);
-        change_old_lazy.ensure(static_cast<std::size_t>(change_count) + 1);
         const int change = change_count++;
         change_kind[static_cast<std::size_t>(change)] = 0;
         change_node[static_cast<std::size_t>(change)] = node;
@@ -370,9 +359,6 @@ private:
         nodes[static_cast<std::size_t>(node)]->lazy = lazy;
     }
     void attach(int parent, bool right, int child){
-        change_kind.ensure(static_cast<std::size_t>(change_count) + 1);
-        change_node.ensure(static_cast<std::size_t>(change_count) + 1);
-        change_old_child.ensure(static_cast<std::size_t>(change_count) + 1);
         if(parent < 0)[[unlikely]] throw std::runtime_error("library assertion fault: invalid parent (update).");
         if(parent < node_snapshot){
             const int change = change_count++;
@@ -484,15 +470,6 @@ private:
 
     S eval(int node, const T& carry, long long length) const{ return Monoid.mapping(carry, value_of(node), length); }
     T next_carry(int node, const T& carry) const{ return Monoid.composition(carry, lazy_of(node)); }
-    std::pair<S, long long> prod_impl(int node, long long left, long long right, long long query_left, long long query_right, const T& carry) const{
-        if(right <= query_left || query_right <= left) return {Monoid.e(), 0};
-        if(query_left <= left && right <= query_right) return {eval(node, carry, right - left), right - left};
-        const long long middle = left + (right - left) / 2;
-        const T next = next_carry(node, carry);
-        auto a = prod_impl(left_of(node), left, middle, query_left, query_right, next);
-        auto b = prod_impl(right_of(node), middle, right, query_left, query_right, next);
-        return {Monoid.op(a.first, a.second, b.first, b.second), a.second + b.second};
-    }
     template<class F, class... Args>
     long long max_right_impl(int node, long long left, long long right, long long query_left, const T& carry, S& sum, long long& length, F& predicate, Args&... args) const{
         if(right <= query_left) return -1;
@@ -532,6 +509,13 @@ private:
         if(operation_count == MAX_CHANGES)[[unlikely]] throw std::runtime_error("library assertion fault: operation capacity exceeded (update).");
         if(static_cast<long long>(node_count) + required.nodes > MAX_NODES)[[unlikely]] throw std::runtime_error("library assertion fault: node capacity exceeded (update).");
         if(static_cast<long long>(change_count) + required.states + required.nodes > MAX_CHANGES)[[unlikely]] throw std::runtime_error("library assertion fault: history capacity exceeded (update).");
+        const std::size_t changes = static_cast<std::size_t>(change_count) + required.states + required.nodes;
+        cpplib_detail::ensure_dynamic_segtree_storage(nodes, static_cast<std::size_t>(node_count) + required.nodes);
+        cpplib_detail::ensure_dynamic_segtree_storage(change_kind, changes);
+        cpplib_detail::ensure_dynamic_segtree_storage(change_node, changes);
+        cpplib_detail::ensure_dynamic_segtree_storage(change_old_value, changes);
+        cpplib_detail::ensure_dynamic_segtree_storage(change_old_lazy, changes);
+        if(required.nodes != 0) cpplib_detail::ensure_dynamic_segtree_storage(change_old_child, changes);
         node_snapshot = node_count;
         const int old_root = root;
         const int old_changes = change_count;
@@ -550,9 +534,6 @@ private:
         operation_old_root[static_cast<std::size_t>(operation)] = old_root;
     }
     void undo_one(){
-        operation_node_snapshot.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_change_snapshot.ensure(static_cast<std::size_t>(operation_count) + 1);
-        operation_old_root.ensure(static_cast<std::size_t>(operation_count) + 1);
         const int operation = --operation_count;
         restore_changes(operation_change_snapshot[static_cast<std::size_t>(operation)]);
         root = operation_old_root[static_cast<std::size_t>(operation)];
@@ -593,7 +574,9 @@ public:
     S prod(long long left, long long right) const{
         if(left < 0 || right < left || _n < right)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (prod).");
         if(left == right) return Monoid.e();
-        return prod_impl(root, 0, _n, left, right, Monoid.id()).first;
+        using Query = cpplib_detail::DynamicLazySegtreeQuery<Monoid>;
+        auto read = [&](int node) -> const Node&{ return *nodes[static_cast<std::size_t>(node)]; };
+        return Query::prod(read, root, 0, _n, left, right, Monoid.id());
     }
     S all_prod() const{ return value_of(root); }
     long long max_right(long long left, auto predicate, auto&&... args) const{

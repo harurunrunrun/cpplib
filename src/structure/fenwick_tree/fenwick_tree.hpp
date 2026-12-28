@@ -4,6 +4,7 @@
 #include <array>
 #include <type_traits>
 #include "../array/static_or_vector.hpp"
+#include "fenwick_build.hpp"
 #include <cstddef>
 #include <stdexcept>
 #include <vector>
@@ -20,18 +21,12 @@ struct FenwickTree{
             throw std::runtime_error("library assertion fault: range violation (constructor).");
         }
         data.resize(static_cast<std::size_t>(_n) + 1);
-        data.fill(T{});
+        // resize と固定長配列の値初期化で算術型は既に 0 になっている。
+        if constexpr(!std::is_arithmetic_v<T>) data.fill(T{});
     }
 
     explicit FenwickTree(const std::vector<T>& v) : FenwickTree(cpplib_detail::checked_int_size(v.size())){
-        const std::size_t n = static_cast<std::size_t>(_n);
-        for(std::size_t i = 1; i <= n; i++) data[i] = v[i - 1];
-        for(std::size_t i = 1; i <= n; i++){
-            const std::size_t j = i + (i & -i);
-            if(j > n) continue;
-            if constexpr(std::is_same_v<T, bool>) data[j] = static_cast<T>(data[j]) + data[i];
-            else data[j] += data[i];
-        }
+        cpplib_detail::build_fenwick_row(data.begin(), v);
     }
 
     int size()const{
@@ -66,6 +61,15 @@ struct FenwickTree{
     T sum(int l, int r)const{
         if(l < 0 || l > r || _n < r) [[unlikely]] {
             throw std::runtime_error("library assertion fault: range violation (sum).");
+        }
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            // r が初めて l 以下になると、両端で異なる最上位ビットまでが
+            // 消えて共通の祖先に到達する。l 側もそこまでで打ち切る。
+            using U = std::make_unsigned_t<T>;
+            U result{};
+            for(; r > l; r &= r - 1) result += static_cast<U>(data[r]);
+            for(; l > r; l &= l - 1) result -= static_cast<U>(data[l]);
+            return static_cast<T>(result);
         }
         return prefix_sum(r) - prefix_sum(l);
     }

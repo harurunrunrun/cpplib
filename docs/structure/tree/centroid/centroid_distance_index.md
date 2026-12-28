@@ -7,6 +7,8 @@ documentation_of: ../../../../src/structure/tree/centroid/centroid_distance_inde
 重心を取り除いたときの連結成分を「ブランチ」（`branch`）として区別する。重心自身も独立した
 ブランチに属する。
 
+木の検査と各ブランチの距離計算で得た頂点の訪問順を使い、同じ連結成分を再走査せずに次の重心を求める。
+
 ## テンプレート引数
 
 ```cpp

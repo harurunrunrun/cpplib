@@ -49,7 +49,7 @@ optional<Value> successor_or_equal(const Value& value)
 
 計算量:
 
-- `kth_smallest`, `kth_smallest_one_based`: $O(\log U+16\log_{16} M)$
+- `kth_smallest`, `kth_smallest_one_based`: $O(\log_{16} M)$
 - その他: $O(\log U+\log_{16} M)$
 
 ## その他
@@ -60,7 +60,7 @@ bool empty()
 bool contains(const Value& value)
 ```
 
-`size` は $O(\log_{16} M)$、`empty` は $O(1)$、`contains` は $O(\log U+\log_{16} M)$ の時間計算量である。
+`size` と `empty` は $O(1)$、`contains` は $O(\log U+\log_{16} M)$ の時間計算量である。
 
 ## 注意点
 

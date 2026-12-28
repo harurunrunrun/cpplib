@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_FENWICK_TREE_FENWICK_ORDERED_SETS_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <stdexcept>
 #include <type_traits>
@@ -28,6 +29,19 @@ class FenwickOrderedSets{
         int result = 0;
         for(; right > 0; right -= right & -right){
             result += bit_[begin + right];
+        }
+        return result;
+    }
+
+    int count_until(int& p, int limit, const Value& value) const {
+        int result = 0;
+        for(; p > limit; p -= p & -p){
+            const auto begin = coordinates_.begin() + coordinate_offsets_[p];
+            const auto end = coordinates_.begin() + coordinate_offsets_[p + 1];
+            const std::size_t count = static_cast<std::size_t>(
+                std::lower_bound(begin, end, value) - begin
+            );
+            result += sum_bit(p, count);
         }
         return result;
     }
@@ -144,20 +158,17 @@ public:
     }
     int prefix_count_less(int right, const Value& value) const {
         if(right < 0 || right > n_) throw std::out_of_range("FenwickOrderedSets: invalid range");
-        int result = 0;
-        for(int p = right; p > 0; p -= p & -p){
-            const auto begin = coordinates_.begin() + coordinate_offsets_[p];
-            const auto end = coordinates_.begin() + coordinate_offsets_[p + 1];
-            const std::size_t count = static_cast<std::size_t>(
-                std::lower_bound(begin, end, value) - begin
-            );
-            result += sum_bit(p, count);
-        }
-        return result;
+        return count_until(right, 0, value);
     }
     int count_less(int left, int right, const Value& value) const {
         if(left < 0 || left > right || right > n_) throw std::out_of_range("FenwickOrderedSets: invalid range");
-        return prefix_count_less(right, value) - prefix_count_less(left, value);
+        if(static_cast<unsigned>(left) < std::bit_floor(static_cast<unsigned>(right))){
+            return prefix_count_less(right, value) - prefix_count_less(left, value);
+        }
+        // Clearing the low bits of right until right <= left leaves their
+        // common high bits. Both prefix walks cancel from that node on.
+        const int result = count_until(right, left, value);
+        return result - count_until(left, right, value);
     }
     int count(int left, int right, const Value& lower, const Value& upper) const {
         if(upper < lower) throw std::invalid_argument("FenwickOrderedSets: invalid value range");

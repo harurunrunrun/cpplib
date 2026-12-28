@@ -4,7 +4,7 @@ documentation_of: ../../../src/structure/interval/static_interval_maximum_overla
 ---
 
 静的な閉区間の集合について、問い合わせの閉区間内の点で重なっている区間の個数の最大値を返す。
-端点で座標圧縮した各点の被覆数を Sparse Table に載せる。
+始点列と終点列をそれぞれソートし、端点を昇順に走査して各点の被覆数を Sparse Table に載せる。閉区間では端点の被覆数がその両側の被覆数以上になる。問い合わせ範囲に端点があれば端点での最大値を返し、なければ直前の端点を過ぎた時点の被覆数を使う。
 
 ## StaticIntervalMaximumOverlap
 

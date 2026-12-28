@@ -22,6 +22,20 @@ void check_version(
 }
 
 void self_test(){
+    {
+        PersistentArray<int, 1, 3> single(1, 42);
+        const int first = single.set(0, 0, 7);
+        const int second = single.fork(first);
+        const int third = single.set(second, 0, single.get(0, 0));
+        assert(single.get(first, 0) == 7 && single.get(second, 0) == 7);
+        assert(single.get(third, 0) == 42);
+    }
+    {
+        PersistentArray<int, 17, 17> values(17, -1);
+        for(int i = 0; i < 17; ++i) values.set(i, i, i);
+        for(int v = 0; v <= 17; ++v)
+            for(int i = 0; i < 17; ++i) assert(values.get(v, i) == (i < v ? i : -1));
+    }
     PersistentArray<long long, 64, 512> array(std::vector<long long>{1, 2, 3, 4});
     std::vector<std::vector<long long>> naive = {{1, 2, 3, 4}};
 

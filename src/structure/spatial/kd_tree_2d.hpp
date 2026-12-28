@@ -139,11 +139,15 @@ private:
     }
 
     void collect(int node_id, std::vector<int>& result) const{
-        if(node_id == -1) return;
-        const auto& node = state->nodes[static_cast<std::size_t>(node_id)];
-        result.push_back(node.point.id);
-        collect(node.left, result);
-        collect(node.right, result);
+        // Subtrees occupy consecutive slots in preorder. Each visited node
+        // consumes one pending slot and contributes one per child.
+        if(node_id == root_node) result.reserve(static_cast<std::size_t>(node_count));
+        int pending = 1;
+        while(pending > 0){
+            const auto& node = state->nodes[static_cast<std::size_t>(node_id++)];
+            result.push_back(node.point.id);
+            pending += (node.left != -1) + (node.right != -1) - 1;
+        }
     }
 
     void range_search_rec(

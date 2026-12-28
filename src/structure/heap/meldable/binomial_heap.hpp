@@ -1,10 +1,12 @@
 #ifndef CPPLIB_SRC_STRUCTURE_HEAP_MELDABLE_BINOMIAL_HEAP_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_HEAP_MELDABLE_BINOMIAL_HEAP_HPP_INCLUDED
 
+#include <bit>
 #include <cstddef>
 #include <functional>
 #include <memory>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -39,25 +41,43 @@ class BinomialHeap {
         roots_[order] = std::move(tree);
     }
 
+    template<class C>
+    std::size_t best_order(C& compare) const {
+        // A tree of order i exists exactly when bit i of size_ is set.
+        std::size_t best = std::countr_zero(size_);
+        for (auto bits = size_ & (size_ - 1); bits; bits &= bits - 1) {
+            const std::size_t i = std::countr_zero(bits);
+            if (compare(roots_[i]->value, roots_[best]->value)) best = i;
+        }
+        return best;
+    }
+
 public:
     BinomialHeap() = default;
     explicit BinomialHeap(Compare compare) : compare_(std::move(compare)) {}
-    BinomialHeap(BinomialHeap&&) noexcept = default;
-    BinomialHeap& operator=(BinomialHeap&&) noexcept = default;
+    BinomialHeap(BinomialHeap&& other) noexcept
+        requires std::is_move_constructible_v<Compare>
+        : roots_(std::move(other.roots_)), size_(std::exchange(other.size_, 0)),
+          compare_(std::move(other.compare_)) {}
+    BinomialHeap& operator=(BinomialHeap&& other) noexcept
+        requires std::is_move_assignable_v<Compare> {
+        if (this != &other) {
+            roots_ = std::move(other.roots_);
+            size_ = std::exchange(other.size_, 0);
+            compare_ = std::move(other.compare_);
+        }
+        return *this;
+    }
     BinomialHeap(const BinomialHeap&) = delete;
     BinomialHeap& operator=(const BinomialHeap&) = delete;
 
     [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
     [[nodiscard]] std::size_t size() const noexcept { return size_; }
     const T& top() const {
-        const Node* best = nullptr;
-        for (const auto& root : roots_) {
-            if (root && (!best || compare_(root->value, best->value))) {
-                best = root.get();
-            }
+        if (empty()) {
+            throw std::out_of_range("BinomialHeap::top on empty heap");
         }
-        if (!best) throw std::out_of_range("BinomialHeap::top on empty heap");
-        return best->value;
+        return roots_[best_order(compare_)]->value;
     }
     void push(const T& value) {
         add_tree(std::make_unique<Node>(value), 0);
@@ -68,30 +88,19 @@ public:
         ++size_;
     }
     void meld(BinomialHeap&& other) {
-        const std::size_t old_size = size_;
-        auto old_roots = std::move(roots_);
-        roots_.clear();
-        for (std::size_t order = 0; order < old_roots.size(); ++order) {
-            if (old_roots[order]) {
-                add_tree(std::move(old_roots[order]), order);
-            }
-        }
+        if (this == &other) return;
         for (std::size_t order = 0; order < other.roots_.size(); ++order) {
             if (other.roots_[order]) {
                 add_tree(std::move(other.roots_[order]), order);
             }
         }
-        size_ = old_size + other.size_;
+        size_ += other.size_;
         other.size_ = 0;
         other.roots_.clear();
     }
     void pop() {
         if (empty()) throw std::out_of_range("BinomialHeap::pop on empty heap");
-        std::size_t best = roots_.size();
-        for (std::size_t i = 0; i < roots_.size(); ++i) {
-            if (roots_[i] && (best == roots_.size()
-                || compare_(roots_[i]->value, roots_[best]->value))) best = i;
-        }
+        const std::size_t best = best_order(compare_);
         auto children = std::move(roots_[best]->child);
         roots_[best].reset();
         std::size_t order = best;

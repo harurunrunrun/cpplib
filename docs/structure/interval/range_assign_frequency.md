@@ -83,7 +83,7 @@ void set(std::size_t left, std::size_t right, const T& value);
 
 $N$ を要素数、$R$ を連続区間の個数、$U$ を異なる値の個数とする。
 
-- コンストラクタ: 空列と一様な列は $O(1)$、`values` からは $O(N(\log U + \log R))$
+- コンストラクタ: 空列と一様な列は $O(1)$、`values` からは $O(N + R\log(U+1))$（連続区間ごとに頻度を加算し、区間の開始位置は昇順に末尾へ挿入する）
 - `size`、`empty`、`segment_count`: $O(1)$
 - `get`、`segment`: $O(\log R)$
 - `frequency`: $O(\log U)$

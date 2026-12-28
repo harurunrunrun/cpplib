@@ -16,7 +16,9 @@ class CompressedOrderedSet{
     static_assert(MAX_UNIQUE == -1 || MAX_UNIQUE > 0);
 
     std::vector<Value> coordinates_;
-    Int_Set<unsigned int, static_cast<unsigned int>(MAX_UNIQUE < 0 ? std::numeric_limits<int>::max() : MAX_UNIQUE)> set_;
+    static constexpr unsigned int capacity =
+        MAX_UNIQUE < 0 ? std::numeric_limits<int>::max() : MAX_UNIQUE;
+    Int_Set<unsigned int, capacity> set_;
 
     unsigned int registered_index(const Value& value) const{
         const auto iterator = std::lower_bound(
@@ -55,9 +57,8 @@ public:
     }
 
     int size(){
-        return static_cast<int>(set_.range_sum(
-            0u, static_cast<unsigned int>(coordinates_.size())
-        ));
+        // Only registered indices can be inserted, so the root covers all keys.
+        return static_cast<int>(set_.range_sum(0u, capacity));
     }
 
     bool empty(){ return set_.empty(); }

@@ -133,6 +133,18 @@ void test_capacity_and_boundaries(){
 }
 
 void self_test(){
+    RollbackSegtree2D<rollback_sum_2d> growing(5, 7);
+    growing.set(1, 4, 8);
+    for(int i = 0; i < 128; ++i) growing.apply(i % 5, i % 7, 1);
+    growing.rollback(1);
+    growing.set(3, 5, 7);
+    assert(growing.prod(1, 2, 4, 6) == 15);
+    assert(growing.prod(0, 1, 5, 1) == 0);
+    growing.undo();
+    assert(growing.snapshot() == 1 && growing.all_prod() == 8);
+    growing.rollback(0);
+    assert(growing.all_prod() == 0);
+
     test_rollback();
     test_random();
     test_capacity_and_boundaries();

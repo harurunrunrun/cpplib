@@ -22,4 +22,12 @@ int main(){
         io.writell(long_integer);
         io.write('\n');
     }
+    int wide_count;
+    io.readint(wide_count);
+    for(int index = 0; index < wide_count; ++index){
+        __int128 value;
+        io.readi128(value);
+        io.writei128(value);
+        io.write('\n');
+    }
 }

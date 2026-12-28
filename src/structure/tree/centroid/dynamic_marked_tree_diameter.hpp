@@ -22,7 +22,8 @@ struct DynamicMarkedTreeDiameter{
 private:
     struct State{
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> marked{};
-        std::vector<std::multiset<std::pair<Distance, int>>> branch_values;
+        // Equal distances are interchangeable. Keep one occurrence per marked vertex.
+        std::vector<std::multiset<Distance>> branch_values;
         std::vector<std::set<std::pair<Distance, int>>> centroid_maxima;
         std::set<std::pair<Distance, int>> centroid_candidates;
         explicit State(int n){
@@ -71,38 +72,40 @@ private:
         if(candidate) state->centroid_candidates.insert({*candidate, centroid});
     }
 
-    void insert_entry(int vertex, const typename Index::Entry& entry){
+    void insert_entry(const typename Index::Entry& entry){
         const std::size_t branch = static_cast<std::size_t>(entry.branch);
         const std::size_t centroid = static_cast<std::size_t>(entry.centroid);
         auto& values = state->branch_values[branch];
         auto& maxima = state->centroid_maxima[centroid];
+        // The centroid only depends on the maximum distance of each branch.
+        if(!values.empty() && entry.distance <= *values.rbegin()){
+            values.insert(entry.distance);
+            return;
+        }
         erase_candidate(entry.centroid);
-        if(!values.empty()) maxima.erase({values.rbegin()->first, entry.branch});
-        values.insert({entry.distance, vertex});
-        maxima.insert({values.rbegin()->first, entry.branch});
+        if(!values.empty()) maxima.erase({*values.rbegin(), entry.branch});
+        values.insert(entry.distance);
+        maxima.insert({*values.rbegin(), entry.branch});
         insert_candidate(entry.centroid);
     }
 
-    void erase_entry(int vertex, const typename Index::Entry& entry){
+    void erase_entry(const typename Index::Entry& entry){
         const std::size_t branch = static_cast<std::size_t>(entry.branch);
         const std::size_t centroid = static_cast<std::size_t>(entry.centroid);
         auto& values = state->branch_values[branch];
         auto& maxima = state->centroid_maxima[centroid];
-        erase_candidate(entry.centroid);
-        if(values.empty())[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: invalid diameter state."
-            );
-        }
-        maxima.erase({values.rbegin()->first, entry.branch});
-        const auto iterator = values.find({entry.distance, vertex});
+        const auto iterator = values.find(entry.distance);
         if(iterator == values.end())[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: invalid diameter state."
             );
         }
+        const Distance previous = *values.rbegin();
         values.erase(iterator);
-        if(!values.empty()) maxima.insert({values.rbegin()->first, entry.branch});
+        if(!values.empty() && *values.rbegin() == previous) return;
+        erase_candidate(entry.centroid);
+        maxima.erase({previous, entry.branch});
+        if(!values.empty()) maxima.insert({*values.rbegin(), entry.branch});
         insert_candidate(entry.centroid);
     }
 
@@ -143,9 +146,7 @@ public:
             for(int vertex = 0; vertex < size(); ++vertex){
                 state->marked[static_cast<std::size_t>(vertex)] = 1;
                 for(const auto& entry: distance_index.entries(vertex)){
-                    state->branch_values[static_cast<std::size_t>(entry.branch)].insert({
-                        entry.distance, vertex
-                    });
+                    state->branch_values[static_cast<std::size_t>(entry.branch)].insert(entry.distance);
                 }
             }
             active_count = size();
@@ -155,7 +156,7 @@ public:
                 if(values.empty()) continue;
                 const int centroid = distance_index.branch_centroid(branch);
                 state->centroid_maxima[static_cast<std::size_t>(centroid)].insert({
-                    values.rbegin()->first, branch
+                    *values.rbegin(), branch
                 });
             }
             for(int centroid = 0; centroid < size(); ++centroid){
@@ -186,7 +187,7 @@ public:
         check_vertex(vertex, "library assertion fault: range violation (mark).");
         if(state->marked[static_cast<std::size_t>(vertex)] != 0) return false;
         for(const auto& entry: distance_index.entries(vertex)){
-            insert_entry(vertex, entry);
+            insert_entry(entry);
         }
         state->marked[static_cast<std::size_t>(vertex)] = 1;
         ++active_count;
@@ -198,7 +199,7 @@ public:
         check_vertex(vertex, "library assertion fault: range violation (unmark).");
         if(state->marked[static_cast<std::size_t>(vertex)] == 0) return false;
         for(const auto& entry: distance_index.entries(vertex)){
-            erase_entry(vertex, entry);
+            erase_entry(entry);
         }
         state->marked[static_cast<std::size_t>(vertex)] = 0;
         --active_count;

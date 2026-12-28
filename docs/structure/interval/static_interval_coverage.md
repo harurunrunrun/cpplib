@@ -3,7 +3,7 @@ title: Static Interval Coverage (静的区間被覆数) [ADARAIN]
 documentation_of: ../../../src/structure/interval/static_interval_coverage.hpp
 ---
 
-整数座標上の閉区間の集合から、各座標を含む区間の個数を差分配列で前計算し、一点の被覆数を返す。
+整数座標上の閉区間の集合から、各座標を含む区間の個数を前計算する。結果を格納する配列に差分を書き込み、その場で累積和に変換する。
 
 ## StaticIntervalCoverage
 
@@ -44,7 +44,7 @@ using Dynamic = StaticIntervalCoverage<>;
 
 | API | 時間計算量 | 追加空間計算量 |
 | --- | --- | --- |
-| コンストラクタ | $O(N+M)$ | $O(N)$ |
+| コンストラクタ | $O(N+M)$ | $O(1)$（保存領域を除く） |
 | `size()` | $O(1)$ | $O(1)$ |
 | `coverage_at(position)` | $O(1)$ | $O(1)$ |
 

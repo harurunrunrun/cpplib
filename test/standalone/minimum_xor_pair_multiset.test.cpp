@@ -27,6 +27,15 @@ void self_test(){
         thrown = true;
     }
     assert(thrown);
+
+    for(unsigned x: {5u, 9u, 5u, 5u, 2u}) values.insert(x);
+    assert(values.erase(2));
+    assert(values.erase(5));
+    assert(values.minimum_pair_xor() == 0);
+    assert(values.erase(5));
+    assert(values.minimum_pair_xor() == (2u ^ 5u));
+    assert(values.erase(5));
+    assert(values.minimum_pair_xor() == (2u ^ 9u));
 }
 
 int main(){

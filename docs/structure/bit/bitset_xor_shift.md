@@ -62,7 +62,7 @@ bool none() const noexcept;
 bool all() const noexcept;
 ```
 
-立っているビット数、1 が存在するか、全て 0 か、全て 1 かを返す。有効ビット数が 0 のときは `none()` と `all()` がともに真である。
+立っているビット数、1 が存在するか、全て 0 か、全て 1 かを返す。`all()` は 0 を含むワードを見つけた時点で打ち切り、末尾の余分なビットを判定に含めない。有効ビット数が 0 のときは `none()` と `all()` がともに真である。
 
 ## `xor_left_shift`
 
@@ -95,14 +95,14 @@ friend bool operator!=(const BitsetXorShift& left, const BitsetXorShift& right);
 
 ## 時間計算量
 
-$W=\lceil\texttt{size}/64\rceil$ とする。
+$W=\lceil\texttt{size}/64\rceil$、$D=\lfloor\texttt{shift}/64\rfloor$ とする。
 
 | API | 時間計算量 | 空間計算量（追加領域） |
 | --- | --- | --- |
 | コンストラクタ | 固定長版 $O(\lceil\texttt{MAX_BITS}/64\rceil)$、可変長版 $O(W)$ | 本体の保存領域のみ |
 | `capacity`, `size`, `empty`, 引数付き `set`, `reset`, `flip`, `test`, `operator[]` | $O(1)$ | $O(1)$ |
 | 引数なし `set`, `reset`, `flip`, `count`, `any`, `none`, `all` | $O(W)$ | $O(1)$ |
-| `xor_left_shift`, `xor_right_shift` | $O(W)$、ただし `shift >= size()` は $O(1)$ | $O(1)$ |
+| `xor_left_shift`, `xor_right_shift` | $O(W-D)$、ただし `shift >= size()` は $O(1)$ | $O(1)$ |
 | XOR・比較 | $O(W)$ | `operator^` の戻り値を除き $O(1)$ |
 
 オブジェクト自体は、固定長版では $\lceil\texttt{MAX_BITS}/64\rceil$ ワード、可変長版では $W$ ワードを持つ。

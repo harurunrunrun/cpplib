@@ -105,25 +105,28 @@ private:
     }
 
     int add_line_impl(int source, long long l, long long r, Line line){
-        if(source == -1) return new_node(line);
+        const int new_root = node_count;
+        while(source != -1){
+            const int current = clone_node(source);
+            const long long m = midpoint(l, r);
+            const bool left_better = less_at(line, nodes[current].line, l);
+            const bool mid_better = less_at(line, nodes[current].line, m);
+            if(mid_better) std::swap(line, nodes[current].line);
+            if(l == r) return new_root;
 
-        int current = clone_node(source);
-        long long m = midpoint(l, r);
-
-        bool left_better = less_at(line, nodes[current].line, l);
-        bool mid_better = less_at(line, nodes[current].line, m);
-
-        if(mid_better) std::swap(line, nodes[current].line);
-        if(l == r) return current;
-
-        if(left_better != mid_better){
-            nodes[current].left =
-                add_line_impl(nodes[current].left, l, m, line);
-        }else{
-            nodes[current].right =
-                add_line_impl(nodes[current].right, m + 1, r, line);
+            // Each new path is contiguous. Only the copied parent is modified.
+            if(left_better != mid_better){
+                source = nodes[current].left;
+                nodes[current].left = node_count;
+                r = m;
+            }else{
+                source = nodes[current].right;
+                nodes[current].right = node_count;
+                l = m + 1;
+            }
         }
-        return current;
+        new_node(line);
+        return new_root;
     }
 
     int append_version(int new_root, const char* message){
@@ -199,12 +202,12 @@ public:
 
         int current = root[version];
         if(current == -1) return INF;
-        long long res = std::numeric_limits<long long>::max();
+        __int128 res = std::numeric_limits<long long>::max();
         long long l = X_MIN;
         long long r = X_MAX;
 
         while(current != -1){
-            res = std::min(res, nodes[current].line.eval(x));
+            res = std::min(res, nodes[current].line.eval128(x));
             if(l == r) break;
 
             long long m = midpoint(l, r);
@@ -217,7 +220,10 @@ public:
             }
         }
 
-        return res;
+        if(res < std::numeric_limits<long long>::min()){
+            return std::numeric_limits<long long>::min();
+        }
+        return static_cast<long long>(res);
     }
 };
 

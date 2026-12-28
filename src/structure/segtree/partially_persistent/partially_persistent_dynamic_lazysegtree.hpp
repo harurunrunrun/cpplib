@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_STRUCTURE_SEGTREE_PARTIALLY_PERSISTENT_PARTIALLY_PERSISTENT_DYNAMIC_LAZYSEGTREE_HPP_INCLUDED
 #include <limits>
 #include "../../array/static_or_vector.hpp"
+#include "../detail/dynamic_segtree_traversal.hpp"
 
 #include <array>
 #include <cstddef>
@@ -144,15 +145,6 @@ private:
 
     S eval(int node, int version, const T& carry, long long length) const{ return Monoid.mapping(carry, state_at(node, version).value, length); }
     T next_carry(int node, int version, const T& carry) const{ return Monoid.composition(carry, state_at(node, version).lazy); }
-    std::pair<S, long long> prod_impl(int node, int version, long long left, long long right, long long query_left, long long query_right, const T& carry) const{
-        if(right <= query_left || query_right <= left) return {Monoid.e(), 0};
-        if(query_left <= left && right <= query_right) return {eval(node, version, carry, right - left), right - left};
-        const long long middle = left + (right - left) / 2;
-        const T next = next_carry(node, version, carry);
-        auto a = prod_impl(left_of(node), version, left, middle, query_left, query_right, next);
-        auto b = prod_impl(right_of(node), version, middle, right, query_left, query_right, next);
-        return {Monoid.op(a.first, a.second, b.first, b.second), a.second + b.second};
-    }
     template<class F, class... Args>
     long long max_right_impl(int node, int version, long long left, long long right, long long query_left, const T& carry, S& sum, long long& length, F& predicate, Args&... args) const{
         if(right <= query_left) return -1;
@@ -250,7 +242,12 @@ public:
         check_version(version, "library assertion fault: range violation (prod).");
         if(left < 0 || right < left || _n < right)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (prod).");
         if(left == right) return Monoid.e();
-        return prod_impl(root, version, 0, _n, left, right, Monoid.id()).first;
+        using Query = cpplib_detail::DynamicLazySegtreeQuery<Monoid>;
+        auto read = [&](int node){
+            const auto& current = state.get(node, version);
+            return typename Query::Node{left_of(node), right_of(node), current.value, current.lazy};
+        };
+        return Query::prod(read, root, 0, _n, left, right, Monoid.id());
     }
     S prod(long long left, long long right) const{ return prod(latest_version(), left, right); }
     S all_prod(int version) const{ check_version(version, "library assertion fault: range violation (all_prod)."); return state_at(root, version).value; }
@@ -429,15 +426,6 @@ private:
 
     S eval(int node, int version, const T& carry, long long length) const{ return Monoid.mapping(carry, state_at(node, version).value, length); }
     T next_carry(int node, int version, const T& carry) const{ return Monoid.composition(carry, state_at(node, version).lazy); }
-    std::pair<S, long long> prod_impl(int node, int version, long long left, long long right, long long query_left, long long query_right, const T& carry) const{
-        if(right <= query_left || query_right <= left) return {Monoid.e(), 0};
-        if(query_left <= left && right <= query_right) return {eval(node, version, carry, right - left), right - left};
-        const long long middle = left + (right - left) / 2;
-        const T next = next_carry(node, version, carry);
-        auto a = prod_impl(left_of(node), version, left, middle, query_left, query_right, next);
-        auto b = prod_impl(right_of(node), version, middle, right, query_left, query_right, next);
-        return {Monoid.op(a.first, a.second, b.first, b.second), a.second + b.second};
-    }
     template<class F, class... Args>
     long long max_right_impl(int node, int version, long long left, long long right, long long query_left, const T& carry, S& sum, long long& length, F& predicate, Args&... args) const{
         if(right <= query_left) return -1;
@@ -536,7 +524,12 @@ public:
         check_version(version, "library assertion fault: range violation (prod).");
         if(left < 0 || right < left || _n < right)[[unlikely]] throw std::runtime_error("library assertion fault: range violation (prod).");
         if(left == right) return Monoid.e();
-        return prod_impl(root, version, 0, _n, left, right, Monoid.id()).first;
+        using Query = cpplib_detail::DynamicLazySegtreeQuery<Monoid>;
+        auto read = [&](int node){
+            const auto& current = state.get(node, version);
+            return typename Query::Node{left_of(node), right_of(node), current.value, current.lazy};
+        };
+        return Query::prod(read, root, 0, _n, left, right, Monoid.id());
     }
     S prod(long long left, long long right) const{ return prod(latest_version(), left, right); }
     S all_prod(int version) const{ check_version(version, "library assertion fault: range violation (all_prod)."); return state_at(root, version).value; }

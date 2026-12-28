@@ -13,6 +13,15 @@
 #include "../../src/structure/convex_hull_trick/li_chao/dynamic_li_chao_tree.hpp"
 
 int main(){
+    {
+        // A full tree can still accept lines when the path ends at a leaf.
+        DynamicLiChaoTree<0, 1, 2> full;
+        full.add_line(0, 4);
+        full.add_line(0, 3);
+        full.add_line(0, 2);
+        assert(full.nodes_used() == 2);
+        assert(full.query(0) == 2 && full.query(1) == 2);
+    }
     int q;
     if(std::cin >> q){
         DynamicLiChaoTree<-1000000, 1000000> tree;

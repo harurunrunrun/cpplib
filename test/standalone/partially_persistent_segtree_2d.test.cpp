@@ -132,6 +132,15 @@ void test_capacity_and_boundaries(){
 }
 
 void self_test(){
+    PartiallyPersistentSegtree2D<partial_sum_2d> matrix(
+        std::vector<std::vector<long long>>(5, std::vector<long long>(7, 1))
+    );
+    const int changed = matrix.apply(3, 5, 7);
+    assert(matrix.prod(0, 1, 1, 5, 6) == 20);
+    assert(matrix.prod(changed, 1, 1, 5, 6) == 27);
+    assert(matrix.prod(changed, 0, 1, 5, 1) == 0);
+    assert(matrix.prod(changed, 3, 1, 3, 6) == 0);
+
     test_versions();
     test_random();
     test_capacity_and_boundaries();

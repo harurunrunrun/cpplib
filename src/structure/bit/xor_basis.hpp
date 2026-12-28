@@ -31,7 +31,13 @@ private:
         }
     }
 
+    // When the pivots fill a low prefix, the reduced rows are unit vectors.
+    bool is_low_prefix() const{
+        return (pivots & (pivots + 1)) == 0;
+    }
+
     UInt reduce(UInt value) const{
+        if(is_low_prefix()) return value & ~pivots;
         // The reduced rows have no other pivot bits, so these indices stay valid.
         for(Mask pending = value & pivots; pending != 0; pending &= pending - 1){
             value ^= basis[std::countr_zero(pending)];
@@ -80,6 +86,7 @@ public:
 
     UInt maximize(UInt value = 0) const{
         check_value(value, "library assertion fault: range violation (XorBasis::maximize).");
+        if(is_low_prefix()) return value | pivots;
         for(Mask pending = pivots & ~static_cast<Mask>(value); pending != 0; pending &= pending - 1){
             value ^= basis[std::countr_zero(pending)];
         }
@@ -92,14 +99,24 @@ public:
     }
 
     UInt kth_smallest(unsigned long long k) const{
+        if(is_low_prefix() && k <= pivots) return static_cast<UInt>(k);
         const auto dimension = rank();
         if(dimension < std::numeric_limits<unsigned long long>::digits &&
             k >= (1ULL << dimension))[[unlikely]]{
             throw std::runtime_error("library assertion fault: range violation (XorBasis::kth_smallest).");
         }
-        UInt result = 0;
-        for(Mask remaining = pivots; k != 0; remaining &= remaining - 1, k >>= 1){
-            if(k & 1ULL) result ^= basis[std::countr_zero(remaining)];
+        if(k == 0) return 0;
+        Mask remaining = pivots;
+        // Skip the rows below the first selected pivot without loading them.
+        while((k & 1ULL) == 0){
+            k >>= 1;
+            remaining &= remaining - 1;
+        }
+        UInt result = basis[std::countr_zero(remaining)];
+        while((k >>= 1) != 0){
+            remaining &= remaining - 1;
+            const UInt row = basis[std::countr_zero(remaining)];
+            result = (k & 1ULL) ? result ^ row : result;
         }
         return result;
     }

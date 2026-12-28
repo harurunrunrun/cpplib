@@ -64,6 +64,21 @@ void check_all(WeightedDSU<long long, 64>& dsu, const NaiveWeighted& naive){
 
 void self_test(){
     {
+        WeightedDSU<long long> dsu(8);
+        for(int step = 1; step < 8; step *= 2){
+            for(int i = 0; i < 8; i += 2 * step){
+                assert(dsu.merge(i, i + step, step));
+            }
+        }
+        // Both endpoints lie below the root before compression.
+        assert(dsu.merge(7, 3, -4));
+        assert(!dsu.merge(7, 3, 4));
+        assert(dsu.weight(7) == 7);
+        assert(dsu.diff(3, 7) == 4);
+        assert(dsu.diff_if_connected(7, 3) == -4);
+    }
+
+    {
         WeightedDSU<long long, 8> dsu(4);
         assert(dsu.merge(0, 1, 3));
         assert(dsu.merge(1, 2, 4));

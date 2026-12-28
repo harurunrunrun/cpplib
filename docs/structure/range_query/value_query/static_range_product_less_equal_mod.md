@@ -39,7 +39,7 @@ public:
 | --- | --- | --- |
 | コンストラクタ | $O(N\log N)$ | $O(N\log N)$ |
 | `size()` | $O(1)$ | $O(1)$ |
-| `product_less_equal(l, r, x)` | $O(\log^2 N)$ | $O(\log N)$ |
+| `product_less_equal(l, r, x)` | $O(\log^2 N)$ | $O(1)$ |
 
 ## 注意点
 

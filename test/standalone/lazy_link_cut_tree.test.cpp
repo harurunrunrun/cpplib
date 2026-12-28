@@ -142,6 +142,8 @@ int main(){
         assert(tree.link(1, 2));
         assert(tree.path_prod(0, 2) == 6);
         tree.path_apply(2, 0, 5);
+        assert(tree.connected(1, 0));
+        assert(tree.root(1) == 2);
         assert(tree.path_prod(0, 2) == 21);
         assert(tree.get(1) == 7);
     }

@@ -4,10 +4,14 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 template<class T>
 class PersistentFenwickTree{
+    // 1 点しか更新されていない部分木は、left を single、right を点の位置とする。
+    static constexpr int single = -2;
     struct Node{
         T value{};
         int left = -1;
@@ -45,10 +49,38 @@ public:
                 "PersistentFenwickTree: invalid position"
             );
         }
-        const int root = add_rec(
-            roots_[static_cast<std::size_t>(base_version)],
-            0, n_, position, delta
-        );
+        int previous = roots_[static_cast<std::size_t>(base_version)];
+        const int root = static_cast<int>(nodes_.size());
+        int left = 0, right = n_;
+        while(true){
+            Node current = previous == -1 ? Node{} : nodes_[static_cast<std::size_t>(previous)];
+            current.value = current.value + delta;
+            if(previous == -1 || (current.left == single && current.right == position)){
+                current.left = single;
+                current.right = position;
+                nodes_.push_back(std::move(current));
+                break;
+            }
+            const int middle = left + (right - left) / 2;
+            if(current.left == single){
+                // 異なる点が初めて入ったときだけ分割し、元の 1 点をそのまま参照する。
+                const int old_position = current.right;
+                current.left = old_position < middle ? previous : -1;
+                current.right = old_position < middle ? -1 : previous;
+            }
+            // 今回の経路は根から順に連続して追加する。
+            const int child = static_cast<int>(nodes_.size()) + 1;
+            if(position < middle){
+                previous = current.left;
+                current.left = child;
+                right = middle;
+            }else{
+                previous = current.right;
+                current.right = child;
+                left = middle;
+            }
+            nodes_.push_back(std::move(current));
+        }
         roots_.push_back(root);
         return static_cast<int>(roots_.size()) - 1;
     }
@@ -64,28 +96,11 @@ public:
                 "PersistentFenwickTree: invalid range"
             );
         }
-        // 区間 [0, right) を永続セグメント木の 1 本の経路で集計する
         T result{};
+        if(right == 0) return result;
         int node = roots_[static_cast<std::size_t>(version)];
-        int left = 0, right_end = n_;
-        while(node != -1 && left < right){
-            const Node& current = nodes_[static_cast<std::size_t>(node)];
-            if(right_end <= right){
-                result += current.value;
-                break;
-            }
-            const int middle = left + (right_end - left) / 2;
-            if(right <= middle){
-                node = current.left;
-                right_end = middle;
-            }else{
-                if(current.left != -1){
-                    result += nodes_[static_cast<std::size_t>(current.left)].value;
-                }
-                node = current.right;
-                left = middle;
-            }
-        }
+        int begin = 0, end = n_;
+        while(node != -1) advance<false>(node, begin, end, right, result);
         return result;
     }
 
@@ -95,48 +110,90 @@ public:
                 "PersistentFenwickTree: invalid range"
             );
         }
+        if constexpr(std::is_integral_v<T> && !std::is_same_v<T, bool>){
+            check_version(version);
+            const int root = roots_[static_cast<std::size_t>(version)];
+            if(left == right || root == -1) return T{};
+            if(left == 0 && right == n_) return nodes_[static_cast<std::size_t>(root)].value;
+            return range_sum<std::make_unsigned_t<T>>(root, left, right);
+        }
         return prefix_sum(version, right) - prefix_sum(version, left);
     }
 
 private:
+    // 両端が同じ子に入る間は共通の接頭辞を読まない。
+    // 途中の部分和が符号付きの範囲を超え得るため、符号なしで集計する。
+    template<class U>
+    T range_sum(int node, int left, int right) const {
+        int begin = 0, end = n_;
+        while(node != -1){
+            const Node& current = nodes_[static_cast<std::size_t>(node)];
+            if(current.left == single){
+                return left <= current.right && current.right < right ? current.value : T{};
+            }
+            const int middle = begin + (end - begin) / 2;
+            if(right <= middle){
+                node = current.left;
+                end = middle;
+            }else if(left >= middle){
+                node = current.right;
+                begin = middle;
+            }else{
+                int left_node = current.left, right_node = current.right;
+                int left_end = middle, right_begin = middle;
+                U result{};
+                // 左右の経路を交互に進める。
+                while(left_node != -1 || right_node != -1){
+                    if(left_node != -1){
+                        advance<true>(left_node, begin, left_end, left, result);
+                    }
+                    if(right_node != -1){
+                        advance<false>(right_node, right_begin, end, right, result);
+                    }
+                }
+                return static_cast<T>(result);
+            }
+        }
+        return T{};
+    }
+
+    // [begin, end) のうち、Suffix なら [boundary, end)、
+    // そうでなければ [begin, boundary) の集計を 1 段進める。
+    template<bool Suffix, class U>
+    void advance(int& node, int& begin, int& end, int boundary, U& result) const {
+        const Node& current = nodes_[static_cast<std::size_t>(node)];
+        if(boundary == (Suffix ? begin : end)){
+            result += current.value;
+            node = -1;
+            return;
+        }
+        if(current.left == single){
+            if(Suffix ? boundary <= current.right : current.right < boundary) result += current.value;
+            node = -1;
+            return;
+        }
+        const int middle = begin + (end - begin) / 2;
+        if(Suffix ? boundary < middle : boundary <= middle){
+            if constexpr(Suffix){
+                if(current.right != -1) result += nodes_[static_cast<std::size_t>(current.right)].value;
+            }
+            node = current.left;
+            end = middle;
+        }else{
+            if constexpr(!Suffix){
+                if(current.left != -1) result += nodes_[static_cast<std::size_t>(current.left)].value;
+            }
+            node = current.right;
+            begin = middle;
+        }
+    }
+
     void check_version(int version) const {
         if(version < 0 || version >= version_count()){
             throw std::out_of_range(
                 "PersistentFenwickTree: invalid version"
             );
         }
-    }
-
-    // node を根とする区間 [left, right) の部分木を複製し、position に delta を加える
-    int add_rec(
-        int node,
-        int left,
-        int right,
-        int position,
-        const T& delta
-    ){
-        const int copied = static_cast<int>(nodes_.size());
-        nodes_.push_back(node == -1
-            ? Node{}
-            : nodes_[static_cast<std::size_t>(node)]);
-        nodes_[static_cast<std::size_t>(copied)].value =
-            nodes_[static_cast<std::size_t>(copied)].value + delta;
-        if(right - left == 1) return copied;
-        const int middle = left + (right - left) / 2;
-        if(position < middle){
-            const int child = add_rec(
-                nodes_[static_cast<std::size_t>(copied)].left,
-                left, middle, position, delta
-            );
-            nodes_[static_cast<std::size_t>(copied)].left = child;
-        }else{
-            const int child = add_rec(
-                nodes_[static_cast<std::size_t>(copied)].right,
-                middle, right, position, delta
-            );
-            nodes_[static_cast<std::size_t>(copied)].right = child;
-        }
-        return copied;
     }
 };
 

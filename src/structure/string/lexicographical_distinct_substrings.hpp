@@ -27,6 +27,13 @@ public:
         ))[[unlikely]]{
             throw std::length_error("lexicographical text is too long");
         }
+        // A repeated byte contributes exactly one substring of each length.
+        if(!text_.empty() && std::all_of(text_.begin() + 1, text_.end(),
+            [first = text_.front()](char c){ return c == first; })){
+            suffixes_.push_back(0);
+            cumulative_count_.push_back(static_cast<long long>(text_.size()));
+            return;
+        }
         suffixes_ = suffix_array(text_);
         lcp_ = lcp_array(text_, suffixes_);
         cumulative_count_.resize(text_.size());

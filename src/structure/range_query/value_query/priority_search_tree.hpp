@@ -20,147 +20,41 @@ public:
 private:
     struct Node{
         Point point;
-        Coordinate split;
         Coordinate minimum_x;
         Coordinate maximum_x;
-        int left = -1;
-        int right = -1;
-    };
-
-    class RangeMinimum{
-        const std::vector<Point>& points_;
-        std::size_t leaf_count_ = 1;
-        std::vector<int> tree_;
-
-        int minimum_index(int first, int second) const{
-            if(first == -1) return second;
-            if(second == -1) return first;
-            const Point& first_point =
-                points_[static_cast<std::size_t>(first)];
-            const Point& second_point =
-                points_[static_cast<std::size_t>(second)];
-            if(first_point.y < second_point.y) return first;
-            if(second_point.y < first_point.y) return second;
-            return std::min(first, second);
-        }
-
-    public:
-        explicit RangeMinimum(const std::vector<Point>& points)
-            : points_(points){
-            while(leaf_count_ < points.size()) leaf_count_ *= 2;
-            tree_.assign(2 * leaf_count_, -1);
-            for(std::size_t index = 0; index < points.size(); ++index){
-                tree_[leaf_count_ + index] = static_cast<int>(index);
-            }
-            for(std::size_t node = leaf_count_; node-- > 1;){
-                tree_[node] = minimum_index(
-                    tree_[2 * node], tree_[2 * node + 1]
-                );
-            }
-        }
-
-        int query(std::size_t left, std::size_t right) const{
-            int left_result = -1;
-            int right_result = -1;
-            left += leaf_count_;
-            right += leaf_count_;
-            while(left < right){
-                if((left & 1U) != 0){
-                    left_result =
-                        minimum_index(left_result, tree_[left]);
-                    ++left;
-                }
-                if((right & 1U) != 0){
-                    --right;
-                    right_result =
-                        minimum_index(tree_[right], right_result);
-                }
-                left /= 2;
-                right /= 2;
-            }
-            return minimum_index(left_result, right_result);
-        }
-
-        void erase(std::size_t index){
-            std::size_t node = leaf_count_ + index;
-            tree_[node] = -1;
-            while(node > 1){
-                node /= 2;
-                tree_[node] = minimum_index(
-                    tree_[2 * node], tree_[2 * node + 1]
-                );
-            }
-        }
+        int end;
     };
 
     std::vector<Node> nodes_;
 
-    int build(
+    void build(
         const std::vector<Point>& points,
-        RangeMinimum& range_minimum,
+        std::vector<unsigned char>& used,
         std::size_t left,
         std::size_t right
     ){
-        const int point_index = range_minimum.query(left, right);
-        if(point_index == -1) return -1;
+        // 同じ深さの区間は互いに素で、走査は各段で合計 O(N)。
+        // 同じ y なら x 順の配列で先に現れる点を選ぶ。
+        int point_index = -1;
+        for(std::size_t i = left; i < right; ++i){
+            if(used[i]) continue;
+            if(point_index == -1
+                || points[i].y < points[static_cast<std::size_t>(point_index)].y){
+                point_index = static_cast<int>(i);
+            }
+        }
+        if(point_index == -1) return;
 
         const std::size_t middle = left + (right - left) / 2;
-        const Point root = points[static_cast<std::size_t>(point_index)];
-        const Coordinate split = points[middle].x;
-        range_minimum.erase(static_cast<std::size_t>(point_index));
+        const Point& root = points[static_cast<std::size_t>(point_index)];
+        used[static_cast<std::size_t>(point_index)] = 1;
 
-        const int node = static_cast<int>(nodes_.size());
-        nodes_.push_back({
-            root, split, root.x, root.x, -1, -1
-        });
-        nodes_[static_cast<std::size_t>(node)].left =
-            build(points, range_minimum, left, middle);
-        nodes_[static_cast<std::size_t>(node)].right =
-            build(points, range_minimum, middle, right);
-        const int children[] = {
-            nodes_[static_cast<std::size_t>(node)].left,
-            nodes_[static_cast<std::size_t>(node)].right
-        };
-        for(const int child: children){
-            if(child == -1) continue;
-            const Node& child_node =
-                nodes_[static_cast<std::size_t>(child)];
-            Node& current = nodes_[static_cast<std::size_t>(node)];
-            if(child_node.minimum_x < current.minimum_x){
-                current.minimum_x = child_node.minimum_x;
-            }
-            if(current.maximum_x < child_node.maximum_x){
-                current.maximum_x = child_node.maximum_x;
-            }
-        }
-        return node;
-    }
-
-    void report(
-        int node,
-        const Coordinate& lower_x,
-        const Coordinate& upper_x,
-        const Coordinate& upper_y,
-        std::vector<Payload>& answer
-    ) const{
-        if(node == -1) return;
-        const Node& current = nodes_[static_cast<std::size_t>(node)];
-        if(!(current.point.y < upper_y)
-            || current.maximum_x < lower_x
-            || !(current.minimum_x < upper_x)) return;
-        if(!(current.point.x < lower_x) && current.point.x < upper_x){
-            answer.push_back(current.point.payload);
-        }
-        if(!(current.split < lower_x)){
-            report(
-                current.left, lower_x, upper_x, upper_y, answer
-            );
-        }
-        if(current.split < upper_x){
-            report(
-                current.right, lower_x, upper_x, upper_y, answer
-            );
-        }
+        // 祖先で選んだ点も含めた区間の両端で、部分木の x を囲む。
+        const auto node = nodes_.size();
+        nodes_.push_back({root, points[left].x, points[right - 1].x, 0});
+        build(points, used, left, middle);
+        build(points, used, middle, right);
+        nodes_[node].end = static_cast<int>(nodes_.size());
     }
 
 public:
@@ -180,8 +74,8 @@ public:
                 return first.x < second.x;
             }
         );
-        RangeMinimum range_minimum(points);
-        (void)build(points, range_minimum, 0, points.size());
+        std::vector<unsigned char> used(points.size());
+        build(points, used, 0, points.size());
     }
 
     int size() const noexcept{
@@ -198,14 +92,32 @@ public:
                 "PrioritySearchTree: invalid range"
             );
         }
+        if(!(lower_x < upper_x)) return {};
         std::vector<Payload> answer;
-        report(
-            nodes_.empty() ? -1 : 0,
-            lower_x,
-            upper_x,
-            upper_y,
-            answer
-        );
+        // 各部分木は先行順で連続している。範囲外なら末尾の次まで飛ばす。
+        for(int i = 0; i < size(); ){
+            const Node& node = nodes_[static_cast<std::size_t>(i)];
+            if(!(node.point.y < upper_y) || node.maximum_x < lower_x
+                || !(node.minimum_x < upper_x)){
+                i = node.end;
+                continue;
+            }
+            ++i;
+            if(!(node.point.x < lower_x) && node.point.x < upper_x){
+                answer.push_back(node.point.payload);
+                if(node.minimum_x < lower_x || !(node.maximum_x < upper_x)) continue;
+                // x の範囲に収まった部分木は y だけで判定できる。
+                while(i < node.end){
+                    const Node& child = nodes_[static_cast<std::size_t>(i)];
+                    if(child.point.y < upper_y){
+                        answer.push_back(child.point.payload);
+                        ++i;
+                    }else{
+                        i = child.end;
+                    }
+                }
+            }
+        }
         return answer;
     }
 };

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 template<class T, class W, int MAX_SIZE, int BIT_WIDTH>
@@ -72,6 +73,13 @@ private:
             bit[k] = word;
             prefix[k + 1] = prefix[k] + count_ones(word);
         }
+    }
+
+    // Unlike a rank endpoint, an access position always has a backing word.
+    std::pair<bool, int> bit_and_ones_before(int k) const{
+        const std::uint64_t word = bit[k >> 6];
+        const std::uint64_t mask = std::uint64_t{1} << (k & 63);
+        return {(word & mask) != 0, prefix[k >> 6] + count_ones(word & (mask - 1))};
     }
 
     int rank_unchecked(bool value, int r) const{

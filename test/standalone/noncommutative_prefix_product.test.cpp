@@ -116,6 +116,21 @@ int main(){
         tree.set(2, true); assert(tree.get(2) && tree.range_product(0, 3));
     }
 
+    // Check every alignment, including empty ranges and the whole tree.
+    {
+        std::vector<Matrix2> values;
+        for(int i = 0; i < 32; ++i) values.push_back({i + 1, 1, 2, i});
+        NoncommutativePrefixProduct<matrix_monoid, 32> fixed(values);
+        NoncommutativePrefixProduct<matrix_monoid> dynamic(values);
+        for(int l = 0; l <= 32; ++l){
+            for(int r = l; r <= 32; ++r){
+                const auto expected = naive_product(values, l, r);
+                assert(fixed.range_product(l, r) == expected);
+                assert(dynamic.range_product(l, r) == expected);
+                if(l == 0) assert(dynamic.prefix_product(r) == expected);
+            }
+        }
+    }
     // Dynamic storage: verify growth and retained values.
     {
         std::vector<Matrix2> values(129, Matrix2{1, 1, 0, 1});

@@ -108,6 +108,7 @@ void self_test(){
 #include "../../src/structure/segtree/detail/persistent_bit_range_tree.hpp"
 #include "../../src/structure/segtree/detail/rollback_bit_range_tree.hpp"
 #include "../../src/structure/segtree/detail/segtree_beats_node.hpp"
+#include "../../src/structure/segtree/detail/segtree_product.hpp"
 #include "../../src/structure/segtree/detail/wide_segtree_persistence_common.hpp"
 #include "../../src/structure/segtree/dynamic/dynamic_bitassign_rangesum.hpp"
 #include "../../src/structure/segtree/dynamic/dynamic_bitassign_rangesum_rangeflip.hpp"
@@ -318,7 +319,36 @@ void check(){
 }
 }
 
+void check_search_boundaries(){
+    const std::vector<long long> ones(64, 1);
+    const Segtree<range_sum> dynamic(ones);
+    const Segtree<range_sum, 64> fixed(ones);
+    for(int p = 0; p <= 64; ++p){
+        for(int limit = 0; limit <= 64; ++limit){
+            const int right = std::min(64, p + limit);
+            const int left = std::max(0, p - limit);
+            assert(dynamic.max_right(p, leq_limit, limit) == right);
+            assert(dynamic.min_left(p, leq_limit, limit) == left);
+            assert(fixed.max_right(p, leq_limit, limit) == right);
+            assert(fixed.min_left(p, leq_limit, limit) == left);
+        }
+    }
+}
+
 int main(){
+    {
+        const std::vector<long long> values{3, 1, 4, 1, 5, 9, 2, 6};
+        Segtree<range_sum, 8> fixed(values);
+        Segtree<range_sum> dynamic(values);
+        for(int l = 0; l <= 8; ++l){
+            for(int r = l; r <= 8; ++r){
+                const auto expected = naive_prod(values, l, r);
+                assert(fixed.prod(l, r) == expected);
+                assert(dynamic.prod(l, r) == expected);
+            }
+        }
+    }
+    check_search_boundaries();
     vector_segtree_checks::check();
     int n, q;
     if(!(std::cin >> n >> q)){

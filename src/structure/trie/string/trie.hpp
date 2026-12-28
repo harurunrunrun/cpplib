@@ -60,7 +60,8 @@ public:
     }
 
     void clear(){
-        for(int v = 0; v < used; v++) nodes[v] = Node();
+        // new_node() resets each slot before reuse.
+        nodes[0] = Node();
         used = 1;
         word_count = 0;
     }

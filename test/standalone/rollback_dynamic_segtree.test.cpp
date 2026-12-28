@@ -9,6 +9,28 @@ constexpr long long rollback_sum_e(){ return 0; }
 constexpr Monoid<rollback_sum_op, rollback_sum_e> rollback_sum_monoid;
 using Tree = RollbackDynamicSegtree<rollback_sum_monoid, 1000000000039LL, 10000, 12000>;
 
+long long checked_sum(long long a, long long b){
+    if(a + b > 10) throw std::runtime_error("sum limit");
+    return a + b;
+}
+
+void test_failed_update(){
+    RollbackDynamicSegtree<Monoid<checked_sum, rollback_sum_e>{}> seg(13);
+    seg.set(0, 7);
+    const int nodes = seg.nodes_used();
+    const int changes = seg.changes_used();
+    try{
+        seg.set(12, 5);
+        assert(false);
+    }catch(const std::runtime_error&){}
+    assert(seg.snapshot() == 1 && seg.nodes_used() == nodes && seg.changes_used() == changes);
+    assert(seg.get(12) == 0 && seg.all_prod() == 7);
+    seg.set(12, 3);
+    assert(seg.all_prod() == 10);
+    seg.undo();
+    assert(seg.get(12) == 0 && seg.all_prod() == 7);
+}
+
 int main(){
     int q;
     if(std::cin >> q){
@@ -33,6 +55,25 @@ int main(){
         }
         return 0;
     }
+    test_failed_update();
+    RollbackDynamicSegtree<rollback_sum_monoid> dynamic(13);
+    dynamic.set(12, 5);
+    const int original_nodes = dynamic.nodes_used();
+    const int original_changes = dynamic.changes_used();
+    dynamic.set(12, 7);
+    assert(dynamic.nodes_used() == original_nodes && dynamic.get(12) == 7);
+    dynamic.set(11, 2);
+    dynamic.set(0, 3);
+    assert(dynamic.prod(1, 13) == 9);
+    dynamic.rollback(1);
+    assert(dynamic.nodes_used() == original_nodes && dynamic.changes_used() == original_changes);
+    assert(dynamic.prod(0, 12) == 0 && dynamic.get(12) == 5);
+    dynamic.set(10, 4);
+    assert(dynamic.max_right(1, [](long long x){ return x <= 4; }) == 12);
+    assert(dynamic.min_left(13, [](long long x){ return x <= 5; }) == 11);
+    dynamic.rollback(0);
+    assert(!dynamic.nodes_used() && !dynamic.changes_used());
+
     Tree tree;
     assert(tree.history_size() == 0 && tree.snapshot() == 0);
     assert(!tree.can_undo() && tree.nodes_used() == 0 && tree.changes_used() == 0);

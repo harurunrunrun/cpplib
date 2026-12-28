@@ -85,6 +85,14 @@ void test_boundaries_and_errors(){
     no_coordinates.add_segment(-5, 8, 3, 4);
     assert(no_coordinates.empty());
 
+    for(const auto* target: {&no_coordinates, &tree}){
+        for(long long x: {-3, 1, 11}){
+            thrown = false;
+            try{ (void)target->query(x); }catch(const std::runtime_error&){ thrown = true; }
+            assert(thrown);
+        }
+    }
+
     const SegmentLiChaoTree::Line safe{2, 3};
     assert(safe.eval128(4) == 11);
     assert(safe.eval(4) == 11);

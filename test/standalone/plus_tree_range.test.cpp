@@ -297,6 +297,44 @@ int main(){
     }
     assert(fenwick_size_limit);
 
+    // 1 点のままの版から、隣の点と離れた点へそれぞれ分岐する。
+    const int n_max = std::numeric_limits<int>::max() - 1;
+    PersistentFenwickTree<long long> sparse_bit(n_max);
+    const int first = sparse_bit.add(n_max - 1, 10);
+    const int again = sparse_bit.add(first, n_max - 1, -3);
+    const int adjacent = sparse_bit.add(again, n_max - 2, 8);
+    const int distant = sparse_bit.add(again, 0, -4);
+    assert(sparse_bit.prefix_sum(first, n_max) == 10);
+    assert(sparse_bit.sum(again, 0, n_max - 1) == 0);
+    assert(sparse_bit.sum(adjacent, n_max - 2, n_max) == 15);
+    assert(sparse_bit.sum(adjacent, n_max - 2, n_max - 1) == 8);
+    assert(sparse_bit.sum(distant, 1, n_max) == 7);
+    assert(sparse_bit.sum(distant, 0, n_max) == 3);
+    assert(sparse_bit.sum(distant, 0, 0) == 0);
+    bool invalid_empty_version = false;
+    try{
+        (void)sparse_bit.sum(sparse_bit.version_count(), 0, 0);
+    }catch(const std::out_of_range&){
+        invalid_empty_version = true;
+    }
+    assert(invalid_empty_version);
+
+    // 左側の接尾辞だけでは int に収まらないが、区間和は表現できる。
+    PersistentFenwickTree<int> cancellation(8);
+    const int high = std::numeric_limits<int>::max();
+    cancellation.add(0, -high);
+    cancellation.add(1, high);
+    cancellation.add(2, high);
+    cancellation.add(4, -high);
+    assert(cancellation.sum(4, 1, 7) == high);
+
+    // 浮動小数点では接頭辞の差を取るときの丸めも維持する。
+    PersistentFenwickTree<double> real(8);
+    real.add(0, 1e20);
+    real.add(4, 1);
+    assert(real.sum(2, 6, 7) == 0);
+    assert(real.sum(2, 4, 5) == 0);
+
     PersistentFenwickTree<long long> branching(17);
     std::vector<std::vector<long long>> versions(
         1, std::vector<long long>(17)
@@ -334,6 +372,13 @@ int main(){
     FenwickOrderedSets<int> ordered(3, {{0, 4}, {1, 2}, {2, 7}});
     ordered.add(0, 4); ordered.add(1, 2); ordered.add(2, 7);
     assert(ordered.count_less(0, 3, 5) == 2);
+    assert(ordered.count_less(2, 3, 5) == 0);
+    assert(ordered.count(2, 3, 7, 8) == 1);
+    assert(ordered.count_less(3, 3, 8) == 0);
+    FenwickOrderedSets<int> shared(7, {{0, 1}, {4, 2}, {5, 3}, {6, 3}});
+    shared.add(0, 1); shared.add(4, 2); shared.add(5, 3); shared.add(6, 3);
+    assert(shared.count_less(5, 7, 4) == 2);
+    assert(shared.count_less(5, 7, 3) == 0);
     for(const int negative_size: {-1, -2}){
         bool negative_thrown = false;
         try{
@@ -347,6 +392,9 @@ int main(){
     SparseTable2D<int, std::function<int(int, int)>> sparse(
         {{5, 2, 7}, {3, 4, 1}}, [](int a, int b){ return std::min(a, b); });
     assert(sparse.prod(0, 1, 2, 3) == 1);
+    assert(sparse.prod(0, 0, 1, 3) == 2);
+    assert(sparse.prod(0, 0, 2, 1) == 3);
+    assert(sparse.prod(1, 1, 2, 2) == 4);
     PlusMinusOneRMQ pm({0, 1, 0, -1, 0});
     assert(pm.argmin(0, 5) == 3);
     std::vector<int> periodic(80);

@@ -14,6 +14,7 @@
 #include "../../src/structure/range_query/extrema/fischer_heun_rmq.hpp"
 #include "../../src/structure/range_query/extrema/plus_minus_one_rmq.hpp"
 #include "../../src/structure/range_query/value_query/fractional_cascading.hpp"
+#include "../../src/structure/range_query/value_query/orthogonal_range_reporting.hpp"
 #include "../../src/structure/range_query/value_query/priority_search_tree.hpp"
 #include "../../src/structure/range_query/value_query/range_tree.hpp"
 #include "../../src/structure/wavelet_matrix/static/wavelet_tree.hpp"
@@ -333,6 +334,86 @@ int main(){
         assert(duplicate_tree.report(6, 7, 0).empty());
         assert(duplicate_tree.report(8, 9, 0).empty());
     }
+
+    for(int repetition = 0; repetition < 100; ++repetition){
+        std::vector<std::vector<int>> catalogs(random() % 20);
+        for(auto& catalog: catalogs){
+            catalog.resize(random() % 25);
+            for(int& x: catalog) x = static_cast<int>(random() % 12);
+            std::sort(catalog.begin(), catalog.end());
+        }
+        const FractionalCascading<int> cascading(catalogs);
+        assert(cascading.catalog_count() == static_cast<int>(catalogs.size()));
+        for(int value = -1; value <= 12; ++value){
+            const auto answers = cascading.lower_bounds(value);
+            assert(answers.size() == catalogs.size());
+            for(std::size_t i = 0; i < catalogs.size(); ++i){
+                const auto& row = catalogs[i];
+                const auto it = std::lower_bound(row.begin(), row.end(), value);
+                assert(answers[i] == it - row.begin());
+            }
+        }
+    }
+    bool unsorted = false;
+    try{
+        FractionalCascading<int> invalid({{}, {0, 1, 0}, {}});
+    }catch(const std::invalid_argument&){
+        unsorted = true;
+    }
+    assert(unsorted);
+
+    // 同じ y が左右の子に分かれる場合と、同じ x に点が集中する場合。
+    using Range = RangeTree<int>;
+    for(int n: {0, 1, 2, 3, 7, 8, 9, 31, 32, 33}){
+        std::vector<Range::Point> points;
+        for(int i = 0; i < n; ++i) points.push_back({i % 5, i % 3, i});
+        const Range tree(points);
+        std::vector<std::pair<int, int>> coordinates;
+        std::vector<PrioritySearchTree<int>::Point> priority_points;
+        for(const auto& p: points){
+            coordinates.emplace_back(p.x, p.y);
+            priority_points.push_back({p.x, p.y, p.payload});
+        }
+        const OrthogonalRangeReporting<int> index(coordinates);
+        const PrioritySearchTree<int> priority(priority_points);
+        for(int a = -1; a <= 5; ++a) for(int b = a; b <= 5; ++b){
+            for(int c = -1; c <= 3; ++c) for(int d = c; d <= 3; ++d){
+                std::vector<int> expected;
+                for(const auto& p: points){
+                    if(a <= p.x && p.x < b && c <= p.y && p.y < d) expected.push_back(p.payload);
+                }
+                auto indices = index.report(a, b, c, d);
+                std::sort(indices.begin(), indices.end());
+                assert(indices == expected);
+                if(c == -1){
+                    auto three_sided = priority.report(a, b, d);
+                    std::sort(three_sided.begin(), three_sided.end());
+                    assert(three_sided == expected);
+                }
+                auto actual = tree.report(a, b, c, d);
+                std::sort(actual.begin(), actual.end());
+                assert(actual == expected);
+            }
+        }
+    }
+
+    // 同じ節点から返す点数が走査と一括出力の境目をまたぐ場合。
+    std::vector<std::pair<int, int>> diagonal;
+    for(int i = 0; i < 65; ++i) diagonal.emplace_back(i, i);
+    const OrthogonalRangeReporting<int> index(diagonal);
+    for(int k: {0, 1, 7, 8, 9, 10, 32, 64, 65}){
+        auto answer = index.report(0, 65, 0, k);
+        std::sort(answer.begin(), answer.end());
+        assert(static_cast<int>(answer.size()) == k);
+        for(int i = 0; i < k; ++i) assert(answer[i] == i);
+    }
+    bool invalid_y = false;
+    try{
+        (void)index.report(0, 0, 1, 0);
+    }catch(const std::invalid_argument&){
+        invalid_y = true;
+    }
+    assert(invalid_y);
 
     FractionalCascading<int> cascading({{1, 4, 9}, {2, 6}, {}, {0, 7, 8}});
     for(int value = -2; value <= 11; ++value){

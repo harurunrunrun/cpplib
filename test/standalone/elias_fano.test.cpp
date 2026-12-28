@@ -62,6 +62,31 @@ int main() {
         check_sequence(values);
     }
 
+    // Duplicates span words and samples. Test every low part, including
+    // missing values, with a partial final block.
+    std::vector<std::uint64_t> clustered(1025);
+    for (std::size_t i = 0; i < clustered.size(); ++i) {
+        clustered[i] = (i / 400) * 512 + i / 128;
+    }
+    clustered.back() = 8192;
+    EliasFano buckets(clustered);
+    for (std::uint64_t value = 0; value <= clustered.back() + 1; ++value) {
+        const auto [first, last] = std::equal_range(
+            clustered.begin(), clustered.end(), value
+        );
+        assert(buckets.lower_bound(value) ==
+            static_cast<std::size_t>(first - clustered.begin()));
+        assert(buckets.rank(value) ==
+            static_cast<std::size_t>(last - clustered.begin()));
+    }
+
+    // The gap lies inside a block, between blocks, or after a sample.
+    for (int split : {255, 256, 257}) {
+        std::vector<std::uint64_t> values(40000, UINT64_MAX);
+        std::fill_n(values.begin(), split, 0);
+        check_sequence(values);
+    }
+
     EliasFano reusable({1, 2, 3});
     reusable.build({});
     assert(reusable.empty());
