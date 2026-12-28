@@ -35,6 +35,7 @@ inline long long minimum_cost_two_resource_cover(
     constexpr __int128 infinity = static_cast<__int128>(1) << 126;
     std::vector<__int128> dp(height * width, infinity);
     dp[0] = 0;
+    std::size_t max_first = 0, max_second = 0;
     for(const auto& item: items){
         if(item.first_resource < 0 || item.second_resource < 0 ||
            item.cost < 0)[[unlikely]]{
@@ -43,30 +44,29 @@ inline long long minimum_cost_two_resource_cover(
                 "(minimum_cost_two_resource_cover)."
             );
         }
-        auto next = dp;
-        for(int first = 0; first <= required_first; first++){
-            for(int second = 0; second <= required_second; second++){
-                const std::size_t source =
-                    static_cast<std::size_t>(first) * width +
-                    static_cast<std::size_t>(second);
-                const __int128 current = dp[source];
+        if(item.cost >= dp.back()) continue;
+        const auto a = static_cast<std::size_t>(item.first_resource);
+        const auto b = static_cast<std::size_t>(item.second_resource);
+        if(a == 0 && b == 0) continue;
+        if(a >= height - 1 && b >= width - 1){
+            // Adding other items cannot improve on this item alone.
+            dp.back() = item.cost;
+            continue;
+        }
+        // Each destination is at or after its source. Visiting sources
+        // backwards prevents a second use of the same item, even at the caps.
+        for(std::size_t first = max_first + 1; first-- > 0;){
+            const auto source = first * width;
+            const auto dest = std::min(height - 1, first + a) * width;
+            for(std::size_t second = max_second + 1; second-- > 0;){
+                const auto current = dp[source + second];
                 if(current == infinity) continue;
-                const int next_first = static_cast<int>(std::min<long long>(
-                    required_first,
-                    static_cast<long long>(first) + item.first_resource
-                ));
-                const int next_second = static_cast<int>(std::min<long long>(
-                    required_second,
-                    static_cast<long long>(second) + item.second_resource
-                ));
-                auto& destination = next[
-                    static_cast<std::size_t>(next_first) * width +
-                    static_cast<std::size_t>(next_second)
-                ];
-                destination = std::min(destination, current + item.cost);
+                auto& result = dp[dest + std::min(width - 1, second + b)];
+                result = std::min(result, current + item.cost);
             }
         }
-        dp.swap(next);
+        max_first = std::min(height - 1, max_first + a);
+        max_second = std::min(width - 1, max_second + b);
     }
     const __int128 answer = dp.back();
     if(answer == infinity) return -1;

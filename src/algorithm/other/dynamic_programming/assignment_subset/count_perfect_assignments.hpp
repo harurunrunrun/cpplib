@@ -1,7 +1,8 @@
 #ifndef CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_ASSIGNMENT_SUBSET_COUNT_PERFECT_ASSIGNMENTS_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_ASSIGNMENT_SUBSET_COUNT_PERFECT_ASSIGNMENTS_HPP_INCLUDED
 
-#include <cstddef>
+#include <array>
+#include <bit>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -9,44 +10,52 @@
 inline long long count_perfect_assignments(
     const std::vector<std::vector<int>>& preferences
 ){
-    const int n = static_cast<int>(preferences.size());
-    if(n >= 31)[[unlikely]]{
+    if(preferences.size() >= 31)[[unlikely]]{
         throw std::runtime_error(
             "library assertion fault: too many students (count_perfect_assignments)."
         );
     }
-    for(const auto& row: preferences){
-        if(static_cast<int>(row.size()) != n)[[unlikely]]{
+    const int n = static_cast<int>(preferences.size());
+    std::array<unsigned int, 30> allowed;
+    for(int student = 0; student < n; ++student){
+        const auto& row = preferences[student];
+        if(row.size() != preferences.size())[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: non-square preferences "
                 "(count_perfect_assignments)."
             );
         }
-        for(int value: row){
+        unsigned int topics = 0;
+        for(int topic = 0; topic < n; ++topic){
+            const int value = row[topic];
             if(value != 0 && value != 1)[[unlikely]]{
                 throw std::runtime_error(
                     "library assertion fault: nonbinary preference "
                     "(count_perfect_assignments)."
                 );
             }
+            topics |= static_cast<unsigned int>(value) << topic;
         }
+        allowed[student] = topics;
     }
-    const int mask_count = 1 << n;
-    std::vector<long long> dp(static_cast<std::size_t>(mask_count));
+    if(n == 1) return allowed[0];
+    const unsigned int full = (1U << n) - 1;
+    std::vector<long long> dp(full + 1);
     dp[0] = 1;
-    for(int mask = 0; mask < mask_count; mask++){
-        const int student = __builtin_popcount(static_cast<unsigned int>(mask));
-        if(student == n) continue;
-        for(int topic = 0; topic < n; topic++){
-            if((mask & (1 << topic)) ||
-               !preferences[static_cast<std::size_t>(student)][static_cast<std::size_t>(topic)]) continue;
-            auto& destination = dp[static_cast<std::size_t>(mask | (1 << topic))];
-            if(destination > std::numeric_limits<long long>::max() - dp[static_cast<std::size_t>(mask)])[[unlikely]]{
+    for(unsigned int mask = 0; mask < full; ++mask){
+        const long long ways = dp[mask];
+        if(ways == 0) continue;
+        unsigned int available = allowed[std::popcount(mask)] & ~mask;
+        while(available != 0){
+            const unsigned int bit = available & -available;
+            available &= available - 1;
+            auto& destination = dp[mask | bit];
+            if(destination > std::numeric_limits<long long>::max() - ways)[[unlikely]]{
                 throw std::overflow_error(
                     "library assertion fault: result overflow (count_perfect_assignments)."
                 );
             }
-            destination += dp[static_cast<std::size_t>(mask)];
+            destination += ways;
         }
     }
     return dp.back();

@@ -7,6 +7,11 @@ documentation_of: ../../../../src/algorithm/string/palindrome/minimum_insertions
 挿入位置は先頭・末尾・途中のいずれでもよく、元の列の要素の順序は変えない。
 答えは「列の長さ − 列とその反転の最長共通部分列（LCS）の長さ」である。
 
+バイト版では一致する両端を先に取り除く。残りが 64 バイト以下なら、入力を後ろから読んで 1 語で LCS を計算する。
+それより長い場合は回文の中心を右から左へ移動し、中心の左側と右側の反転との LCS をビット並列に更新する。
+長さ $k$ の共通部分列を左右に置くと、文字を中心にする場合は $2k+1$、文字の間で分割する場合は $2k$ の回文部分列が得られる。
+どの回文部分列もこのいずれかに分解できるので、左右が重なる範囲の計算は不要である。
+
 ## API
 
 ```cpp
@@ -33,14 +38,14 @@ $N$ を `sequence.size()` とし、機械語長を 64 ビットとする。
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
-| `minimum_insertions_to_palindrome_bytes(sequence)` | $O(N\lceil N/64\rceil+N)$ | $O(256\lceil N/64\rceil+N)$ |
-| `minimum_insertions_to_palindrome(std::string_view)` | $O(N\lceil N/64\rceil+N)$ | $O(256\lceil N/64\rceil+N)$ |
-| `minimum_insertions_to_palindrome(const std::string&)` | $O(N\lceil N/64\rceil+N)$ | $O(256\lceil N/64\rceil+N)$ |
+| `minimum_insertions_to_palindrome_bytes(sequence)` | $O(N\lceil N/64\rceil+N)$ | $O(256\lceil N/64\rceil)$ |
+| `minimum_insertions_to_palindrome(std::string_view)` | $O(N\lceil N/64\rceil+N)$ | $O(256\lceil N/64\rceil)$ |
+| `minimum_insertions_to_palindrome(const std::string&)` | $O(N\lceil N/64\rceil+N)$ | $O(256\lceil N/64\rceil)$ |
 | 汎用 `minimum_insertions_to_palindrome(sequence)` | $O(N^2)$ | $O(N)$ |
 
 ## 注意点
 
 - 挿入する要素や完成した回文そのものは復元しない。
-- バイト版は入力を変更せず、反転したコピーを内部で 1 つ作る。
+- バイト版は入力を変更せず、反転したコピーも作らない。
 - `int` を返す 2 つのオーバーロードは、列長が `int` に収まらない場合に `std::length_error` を送出する。
 - 汎用テンプレートの `Sequence` はコピー、`size()`、ランダムアクセス、可変イテレータによる反転に対応し、列長は `int` に収まる必要がある。

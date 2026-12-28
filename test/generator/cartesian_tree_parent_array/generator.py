@@ -42,6 +42,7 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     fixed = [[0], [3, 1, 2], [5, 5, 5, 5], [4, 3, 2, 1], [1, 2, 3, 4]]
+    fixed.extend([[2, 2, 1, 3, 1], [*range(1, 100), 0]])
     for index, values in enumerate(fixed):
         write_case(out_dir, index, values)
 

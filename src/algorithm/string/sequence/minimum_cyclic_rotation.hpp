@@ -25,15 +25,20 @@ std::size_t minimum_cyclic_rotation_index(
     const std::size_t size = static_cast<std::size_t>(difference);
     if(size == 0) return 0;
 
+    // Both offsets are below size, so a comparison wraps at most once.
+    const auto wrapped = [size](std::size_t start, std::size_t offset){
+        const std::size_t remaining = size - start;
+        return offset < remaining ? start + offset : offset - remaining;
+    };
     std::size_t left = 0;
     std::size_t right = 1;
     std::size_t matched = 0;
     while(left < size && right < size && matched < size){
         const auto& left_value = first[static_cast<decltype(difference)>(
-            (left + matched) % size
+            wrapped(left, matched)
         )];
         const auto& right_value = first[static_cast<decltype(difference)>(
-            (right + matched) % size
+            wrapped(right, matched)
         )];
 
         if(compare(left_value, right_value)){

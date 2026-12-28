@@ -14,6 +14,7 @@ bool can_order_strings_by_matching_endpoints(
 ```
 
 各文字列を先頭文字から末尾文字への有向辺とみなし、すべての辺を 1 回ずつ通るオイラー路またはオイラー閉路が存在するかを判定する。
+各バイトの出次数と入次数の差を数え、辺の向きを無視した連結性は Union-Find で管理する。各辺を保存する必要はない。
 
 ## 計算量
 
@@ -21,7 +22,9 @@ bool can_order_strings_by_matching_endpoints(
 
 | API | 時間計算量 | 空間計算量 |
 | --- | --- | --- |
-| `can_order_strings_by_matching_endpoints` | $O(N + \Sigma)$ | $O(N + \Sigma)$ |
+| `can_order_strings_by_matching_endpoints` | $O(N\alpha(\Sigma) + \Sigma)$ | $O(\Sigma)$ |
+
+$\alpha$ は逆アッカーマン関数である。バイト値の種類数は固定なので時間計算量は $O(N)$、補助空間は $O(1)$ である。
 
 ## 注意点
 

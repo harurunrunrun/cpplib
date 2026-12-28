@@ -3,7 +3,9 @@ title: Undirected Component Count (無向グラフの連結成分数) [CAM5]
 documentation_of: ../../../../../src/algorithm/graph/connectivity/components/undirected_component_count.hpp
 ---
 
-無向グラフの連結成分数を、Union-Find（経路圧縮と union by size）で求める。
+無向グラフの連結成分数を、Union-Find（経路半減と union by size）で求める。
+根では成分サイズの符号を反転した値を、根以外では親の番号を同じ配列に格納する。
+辺が空のときは配列を確保せずに頂点数を返す。
 
 ## undirected_component_count
 

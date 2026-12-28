@@ -31,6 +31,10 @@ def main():
     out_dir = Path(parser.parse_args().out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cases = [([1], [(0, 1)]), ([1, -1, 1, -1], [(0, 4), (1, 3), (0, 1)])]
+    for values in ([0] * 17, [1] * 17, [100000, -100000, 1, -1] * 5, [1, -1] * 33):
+        n = len(values)
+        queries = [(0, n), (2, n - 1), (0, 1), (n - 1, n), (1, n), (0, n)]
+        cases.append((values, queries))
     rng = random.Random(730023)
     for n in range(2, 28):
         values = [rng.choice([-1, 1]) for _ in range(n)]

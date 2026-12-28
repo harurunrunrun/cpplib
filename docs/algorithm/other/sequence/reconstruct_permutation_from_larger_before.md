@@ -18,7 +18,9 @@ vector<int> reconstruct_permutation_from_larger_before(
 
 有効な入力に対し、条件を満たす順列を返す。末尾から順に、残っている値のうち `larger_before[i]` 番目（0-indexed）に大きい値を位置 `i` に割り当てる。
 
-`MAX_SIZE` を省略すると、残りの値の管理に `unsigned int` の範囲を扱う可変長の `Int_Set`（分岐数 16 の trie）を使う。指定すると全域が $[0, \texttt{MAX_SIZE}]$ の固定長版になる。
+残りの値を Fenwick 木で管理する。初期状態では全ての値が残っているため、各節点に担当区間の長さを直接格納する。
+位置 $i$ では小さい方から $i-\mathtt{larger\_before}[i]$ 番目を探す。探索で飛ばさなかった区間は選択する値を含むため、その場で個数を 1 減らせる。
+`MAX_SIZE` を指定すると入力長の上限を設定できる。作業領域はどちらも実際の入力長に応じて確保する。
 
 ```cpp
 auto result = reconstruct_permutation_from_larger_before(larger_before);
@@ -27,13 +29,13 @@ auto fixed = reconstruct_permutation_from_larger_before<100000>(larger_before);
 
 ## 時間計算量
 
-trie の深さを $W$（固定長版は $O(\log\texttt{MAX_SIZE})$、可変長版は `unsigned int` の範囲に対する定数）として $O(NW)$。
+初期化は $O(N)$、各値の選択と削除は $O(\log(N+1))$、全体で $O(N\log(N+1))$。
 
 ## 空間計算量
 
-$O(NW)$ 以下。
+$O(N)$。
 
 ## 注意点
 
-- 固定長版では $N\le\texttt{MAX_SIZE}$ でなければならない。違反時は `runtime_error` を送出する。
+- `MAX_SIZE` を非負に指定した場合は $N\le\texttt{MAX_SIZE}$ でなければならない。違反時は `runtime_error` を送出する。
 - 条件を満たす順列が存在しない入力では `runtime_error` を送出する。

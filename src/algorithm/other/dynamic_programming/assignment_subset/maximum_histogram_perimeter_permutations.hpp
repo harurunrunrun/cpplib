@@ -2,9 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_ASSIGNMENT_SUBSET_MAXIMUM_HISTOGRAM_PERIMETER_PERMUTATIONS_HPP_INCLUDED
 
 #include <algorithm>
-#include <cstddef>
-#include <cstdlib>
-#include <limits>
+#include <array>
 #include <stdexcept>
 #include <vector>
 
@@ -16,77 +14,50 @@ struct HistogramPerimeterPermutations {
 inline HistogramPerimeterPermutations maximum_histogram_perimeter_permutations(
     const std::vector<int>& heights
 ){
-    const int n = static_cast<int>(heights.size());
-    if(n == 0) return {0, 1};
-    if(n >= 31)[[unlikely]]{
+    if(heights.empty()) return {0, 1};
+    if(heights.size() >= 31)[[unlikely]]{
         throw std::runtime_error(
             "library assertion fault: too many bars "
             "(maximum_histogram_perimeter_permutations)."
         );
     }
-    for(int i = 0; i < n; i++){
-        if(heights[static_cast<std::size_t>(i)] <= 0)[[unlikely]]{
-            throw std::runtime_error(
-                "library assertion fault: nonpositive height "
-                "(maximum_histogram_perimeter_permutations)."
-            );
-        }
-        for(int j = 0; j < i; j++){
-            if(heights[static_cast<std::size_t>(i)] == heights[static_cast<std::size_t>(j)])[[unlikely]]{
-                throw std::runtime_error(
-                    "library assertion fault: duplicate height "
-                    "(maximum_histogram_perimeter_permutations)."
-                );
-            }
-        }
+    const int n = static_cast<int>(heights.size());
+    // Check duplicates only before the first invalid height, as in input order.
+    std::array<int, 30> sorted;
+    auto end = sorted.begin();
+    for(int height: heights){
+        if(height <= 0) break;
+        *end++ = height;
     }
-    struct State {
-        long long value = std::numeric_limits<long long>::min();
-        unsigned long long count = 0;
-    };
-    const int mask_count = 1 << n;
-    const std::size_t width = static_cast<std::size_t>(n);
-    std::vector<State> dp(static_cast<std::size_t>(mask_count) * width);
-    auto state = [&](int mask, int last) -> State& {
-        return dp[static_cast<std::size_t>(mask) * width +
-                  static_cast<std::size_t>(last)];
-    };
-    for(int first = 0; first < n; first++){
-        state(1 << first, first) = {heights[static_cast<std::size_t>(first)], 1};
+    std::sort(sorted.begin(), end);
+    if(std::adjacent_find(sorted.begin(), end) != end)[[unlikely]]{
+        throw std::runtime_error(
+            "library assertion fault: duplicate height "
+            "(maximum_histogram_perimeter_permutations)."
+        );
     }
-    for(int mask = 1; mask < mask_count; mask++){
-        for(int last = 0; last < n; last++){
-            const State current = state(mask, last);
-            if(current.count == 0) continue;
-            for(int next = 0; next < n; next++){
-                if(mask & (1 << next)) continue;
-                const long long candidate = current.value +
-                    std::llabs(static_cast<long long>(heights[static_cast<std::size_t>(last)]) -
-                               heights[static_cast<std::size_t>(next)]);
-                State& destination = state(mask | (1 << next), next);
-                if(candidate > destination.value){
-                    destination = {candidate, current.count};
-                }else if(candidate == destination.value){
-                    destination.count += current.count;
-                }
-            }
-        }
+    if(end - sorted.begin() != n)[[unlikely]]{
+        throw std::runtime_error(
+            "library assertion fault: nonpositive height "
+            "(maximum_histogram_perimeter_permutations)."
+        );
     }
-    const int full = mask_count - 1;
-    long long maximum = std::numeric_limits<long long>::min();
-    unsigned long long count = 0;
-    for(int last = 0; last < n; last++){
-        const State current = state(full, last);
-        const long long perimeter = current.value +
-            heights[static_cast<std::size_t>(last)] + 2LL * n;
-        if(perimeter > maximum){
-            maximum = perimeter;
-            count = current.count;
-        }else if(perimeter == maximum){
-            count += current.count;
-        }
+
+    // Alternate the k tallest bars with the k-1 shortest, starting and
+    // ending on a peak. For even n, the remaining bar fits in any gap.
+    const int k = (n + 1) / 2;
+    long long vertical_half = 0;
+    unsigned long long count = 1;
+    for(int i = 0; i < k; ++i){
+        vertical_half += sorted[n - 1 - i];
+        count *= i + 1;
     }
-    return {maximum, count};
+    for(int i = 0; i < k - 1; ++i){
+        vertical_half -= sorted[i];
+        count *= i + 1;
+    }
+    if(n % 2 == 0) count *= n;
+    return {2 * (vertical_half + n), count};
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_ASSIGNMENT_SUBSET_MAXIMUM_HISTOGRAM_PERIMETER_PERMUTATIONS_HPP_INCLUDED

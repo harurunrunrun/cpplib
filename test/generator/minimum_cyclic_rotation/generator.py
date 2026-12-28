@@ -58,6 +58,7 @@ def main() -> None:
             for characters in itertools.product("ab", repeat=length)
         )
 
+    small_texts.extend(["bbaabba", "zzazzzaz", "aaaaabaaaa", "cabcabcab"])
     rng = random.Random(20260714093)
     for _ in range(500):
         length = rng.randrange(1, 121)

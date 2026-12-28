@@ -22,7 +22,6 @@ inline long long minimum_cost_capacity_level_schedule(
         );
     }
 
-    int maximum_level = 0;
     for(const int required_level: minimum_required_levels){
         if(required_level < 0)[[unlikely]]{
             throw std::runtime_error(
@@ -30,63 +29,47 @@ inline long long minimum_cost_capacity_level_schedule(
                 "(minimum_cost_capacity_level_schedule)."
             );
         }
-        maximum_level = std::max(maximum_level, required_level);
     }
-    if(minimum_required_levels.empty()) return 0;
 
+    // Treat each unit of capacity independently. A drop leaves a band of
+    // idle units; a later rise needs the lowest (most recently idle) ones first.
+    struct IdleBand{
+        int upper;
+        std::size_t since;
+    };
+    std::vector<IdleBand> idle;
     using Wide = __int128_t;
-    const Wide infinity = Wide(1) << 126;
-    const std::size_t state_count =
-        static_cast<std::size_t>(maximum_level) + 1;
-    std::vector<Wide> previous(state_count, infinity);
-    std::vector<Wide> current(state_count, infinity);
-    std::vector<Wide> prefix(state_count, infinity);
-    std::vector<Wide> suffix(state_count, infinity);
-    previous[0] = 0;
-
-    for(const int required_level: minimum_required_levels){
-        Wide best = infinity;
-        for(std::size_t index = 0; index < state_count; index++){
-            const Wide level = static_cast<Wide>(index);
-            if(previous[index] != infinity){
-                best = std::min(
-                    best,
-                    previous[index] -
-                        increase_cost_per_unit * level
-                );
-            }
-            prefix[index] = best;
+    const Wide restart = static_cast<Wide>(decrease_cost_per_unit) + increase_cost_per_unit;
+    const Wide upkeep = level_cost_per_period;
+    Wide answer = 0;
+    int level = 0;
+    for(std::size_t period = 0; period < minimum_required_levels.size(); ++period){
+        const int required = minimum_required_levels[period];
+        answer += upkeep * required;
+        if(required < level) idle.push_back({level, period});
+        while(level < required && !idle.empty()){
+            const auto [upper, since] = idle.back();
+            const int top = std::min(required, upper);
+            answer += (top - level) * std::min(restart, upkeep * (period - since));
+            level = top;
+            if(top == upper) idle.pop_back();
         }
-
-        best = infinity;
-        for(std::size_t index = state_count; index-- > 0;){
-            const Wide level = static_cast<Wide>(index);
-            if(previous[index] != infinity){
-                best = std::min(
-                    best,
-                    previous[index] +
-                        decrease_cost_per_unit * level
-                );
-            }
-            suffix[index] = best;
+        if(level < required){
+            // These units have never been needed before.
+            answer += static_cast<Wide>(required - level) * increase_cost_per_unit;
         }
-
-        std::fill(current.begin(), current.end(), infinity);
-        for(std::size_t index = static_cast<std::size_t>(required_level);
-            index < state_count;
-            index++){
-            const Wide level = static_cast<Wide>(index);
-            const Wide transition_cost = std::min(
-                prefix[index] + increase_cost_per_unit * level,
-                suffix[index] - decrease_cost_per_unit * level
-            );
-            current[index] =
-                transition_cost + level_cost_per_period * level;
-        }
-        previous.swap(current);
+        level = required;
+        if(answer > std::numeric_limits<long long>::max()) break;
     }
 
-    const Wide answer = *std::min_element(previous.begin(), previous.end());
+    // After the last use there is no need to pay for another increase.
+    while(!idle.empty() && answer <= std::numeric_limits<long long>::max()){
+        const auto [upper, since] = idle.back();
+        idle.pop_back();
+        const Wide holding = upkeep * (minimum_required_levels.size() - since);
+        answer += (upper - level) * std::min<Wide>(decrease_cost_per_unit, holding);
+        level = upper;
+    }
     if(answer > std::numeric_limits<long long>::max())[[unlikely]]{
         throw std::overflow_error(
             "library assertion fault: result overflow "

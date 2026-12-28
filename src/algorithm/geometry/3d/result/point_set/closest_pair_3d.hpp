@@ -41,6 +41,15 @@ struct ScaledDistance{
 
 inline ScaledDistance axis_distance(long double left, long double right){
     if(left == right) return {};
+    // For binary coordinates, scaling by a power of two before subtraction
+    // is unnecessary when the difference cannot overflow.
+    constexpr long double half_max = std::numeric_limits<long double>::max() / 2;
+    if(std::numeric_limits<long double>::radix == 2 &&
+       std::abs(left) <= half_max && std::abs(right) <= half_max){
+        int exponent = 0;
+        const long double fraction = std::frexp(std::abs(left - right), &exponent);
+        return {fraction, exponent};
+    }
     int left_exponent = 0;
     int right_exponent = 0;
     std::frexp(left, &left_exponent);
@@ -267,6 +276,7 @@ public:
 };
 
 class DivideAndConquerSolver{
+    static constexpr std::size_t brute_force_limit = 32;
     static constexpr std::size_t no_band =
         std::numeric_limits<std::size_t>::max();
 
@@ -344,6 +354,16 @@ class DivideAndConquerSolver{
         }
     }
 
+    Candidate brute_force(const std::vector<std::size_t>& indices) const{
+        Candidate best = make_candidate(indices[0], indices[1], points);
+        for(std::size_t second = 2; second < indices.size(); ++second){
+            for(std::size_t first = 0; first < second; ++first){
+                improve(best, indices[first], indices[second]);
+            }
+        }
+        return best;
+    }
+
     Candidate solve_range(
         std::size_t begin,
         std::size_t end,
@@ -351,15 +371,7 @@ class DivideAndConquerSolver{
         const std::vector<std::size_t>& z_order
     ){
         const std::size_t size = end - begin;
-        if(size <= 32){
-            Candidate best = make_candidate(y_order[0], y_order[1], points);
-            for(std::size_t first = 0; first < size; ++first){
-                for(std::size_t second = first + 1; second < size; ++second){
-                    improve(best, y_order[first], y_order[second]);
-                }
-            }
-            return best;
-        }
+        if(size <= brute_force_limit) return brute_force(y_order);
 
         const std::size_t middle = begin + size / 2;
         std::vector<std::size_t> left_y;
@@ -436,6 +448,7 @@ public:
     }
 
     Candidate solve(){
+        if(points.size() <= brute_force_limit) return brute_force(x_order);
         std::vector<std::size_t> y_order = x_order;
         std::vector<std::size_t> z_order = x_order;
         std::sort(y_order.begin(), y_order.end(), [&](std::size_t left, std::size_t right){

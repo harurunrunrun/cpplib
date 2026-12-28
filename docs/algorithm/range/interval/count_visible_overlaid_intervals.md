@@ -18,7 +18,9 @@ int count_visible_overlaid_intervals(
 
 端点が逆順の区間は内部で入れ替えて扱う。空入力では $0$ を返す。
 
-`MAX_ATOMS` を省略すると、内部の双対セグメント木に実行時サイズの `std::vector` を使う可変長版になる。指定すると固定長版になる。
+圧縮後の端点と端点間の開区間を原子セルとして、最後の区間から逆順に処理する。未被覆のセルを 1 つでも含む区間だけが見える。新しく覆った各セルから区間の右側にある最初の未被覆セル（なければ末尾の番兵）へリンクを張る。探索時に経路を圧縮し、すでに覆われた部分を飛ばす。
+
+`MAX_ATOMS` を省略すると、リンクの格納に実行時サイズの `std::vector` を使う。指定すると固定長配列を使う。
 
 ```cpp
 auto count = count_visible_overlaid_intervals(intervals);
@@ -27,7 +29,7 @@ auto fixed = count_visible_overlaid_intervals<Coordinate, 400000>(intervals);
 
 ## 時間計算量
 
-区間数を $N$ として $O(N\log N)$。
+区間数を $N$ として $O(N\log N)$。各セルを新たに覆うのは高々 1 回で、経路圧縮付きの探索は合計 $O(N\log N)$ 回の操作で済む。固定長版では別途、配列の初期化に $O(\texttt{MAX_ATOMS})$ 時間かかる。
 
 ## 空間計算量
 

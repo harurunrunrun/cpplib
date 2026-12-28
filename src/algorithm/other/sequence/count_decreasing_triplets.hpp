@@ -5,40 +5,49 @@
 
 #include <algorithm>
 #include <memory>
+#include <numeric>
 #include <vector>
 
 #include "../../../structure/fenwick_tree/fenwick_tree.hpp"
 
 template<class T, int MAX_SIZE = -1>
 long long count_decreasing_triplets(const std::vector<T>& values){
-    std::vector<T> coordinates = values;
-    std::sort(coordinates.begin(), coordinates.end());
-    coordinates.erase(
-        std::unique(coordinates.begin(), coordinates.end()),
-        coordinates.end()
-    );
-    const int rank_count = cpplib_detail::checked_int_size(coordinates.size());
-    auto left = std::make_unique<FenwickTree<int, MAX_SIZE>>(rank_count);
-    auto right = std::make_unique<FenwickTree<int, MAX_SIZE>>(rank_count);
-    std::vector<int> rank;
-    rank.reserve(values.size());
-    for(const T& value: values){
-        const int index = static_cast<int>(
-            std::lower_bound(coordinates.begin(), coordinates.end(), value)
-            - coordinates.begin()
-        );
-        rank.push_back(index);
-        right->add(index, 1);
+    const int size = cpplib_detail::checked_int_size(values.size());
+    struct Group{
+        int smaller;
+        int seen;
+    };
+    std::vector<Group> groups;
+    groups.reserve(values.size());
+    std::vector<int> rank(values.size());
+    {
+        std::vector<int> order(values.size());
+        std::iota(order.begin(), order.end(), 0);
+        if(!std::is_sorted(values.begin(), values.end())){
+            std::sort(order.begin(), order.end(), [&](int i, int j){
+                return values[i] < values[j];
+            });
+        }
+        for(int i = 0; i < size; ++i){
+            if(i == 0 || !(values[order[i - 1]] == values[order[i]])){
+                groups.push_back({i, 0});
+            }
+            rank[order[i]] = static_cast<int>(groups.size()) - 1;
+        }
     }
-
+    auto left = std::make_unique<FenwickTree<int, MAX_SIZE>>(static_cast<int>(groups.size()));
+    if(groups.size() < 3) return 0;
     long long answer = 0;
-    for(int position = 0; position < cpplib_detail::checked_int_size(rank.size()); ++position){
-        const int value_rank = rank[static_cast<std::size_t>(position)];
-        right->add(value_rank, -1);
-        const int greater_on_left = position - left->prefix_sum(value_rank + 1);
-        const int smaller_on_right = right->prefix_sum(value_rank);
+    for(int position = 0; position < size; ++position){
+        const int r = rank[position];
+        auto& group = groups[r];
+        const int smaller_on_left = left->prefix_sum(r);
+        const int greater_on_left = position - smaller_on_left - group.seen;
+        // The first sorted position counts all strictly smaller elements.
+        const int smaller_on_right = group.smaller - smaller_on_left;
         answer += static_cast<long long>(greater_on_left) * smaller_on_right;
-        left->add(value_rank, 1);
+        ++group.seen;
+        left->add(r, 1);
     }
     return answer;
 }

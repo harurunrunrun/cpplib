@@ -28,6 +28,10 @@ documentation_of: ../../../../../src/algorithm/integer_geometry/type/definition/
 - 比較 `operator<=>`: 時間 $O(M(L))$、追加領域 $O(L)$。`operator==` は分子・分母の比較で時間 $O(L)$。
 - `to_string` と出力: `ExactInteger` の十進変換の時間と、出力長 $O(L)$ の領域。
 
+分母が等しい場合、比較は分子だけで行うため時間 $O(L)$、追加領域 $O(1)$ である。
+加減算では通分を省き、分母が $1$ の場合は結果の約分も不要になる。
+乗算では両方の分子が共通の分母と互いに素なので、分子の積と分母の二乗はそのまま既約である。
+
 ## 注意点
 
 分母が $0$ の構築は `std::invalid_argument` を、$0$ の逆数や $0$ による除算は `std::domain_error` を送出する。分母は常に正であり、$0$ は `0/1` として保持する。

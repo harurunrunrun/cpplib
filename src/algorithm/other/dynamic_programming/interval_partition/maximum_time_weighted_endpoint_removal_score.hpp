@@ -18,6 +18,7 @@ inline long long maximum_time_weighted_endpoint_removal_score(
     }
     const int n = static_cast<int>(values.size());
     if(n == 0) return 0;
+    if(n == 1) return values.front();
     auto checked_score = [](long long multiplier, long long value, long long suffix){
         const __int128 result =
             static_cast<__int128>(multiplier) * value + suffix;
@@ -31,28 +32,33 @@ inline long long maximum_time_weighted_endpoint_removal_score(
         return static_cast<long long>(result);
     };
     std::vector<long long> dp(static_cast<std::size_t>(n));
-    for(int left = 0; left < n; left++){
-        dp[static_cast<std::size_t>(left)] = checked_score(
-            n, values[static_cast<std::size_t>(left)], 0
-        );
+    // Every intermediate score is bounded in absolute value by n * sum(|x|).
+    // Widen before negation so even LLONG_MIN can be handled.
+    __int128 bound = 0;
+    for(int left = 0; left < n; ++left){
+        dp[left] = checked_score(n, values[left], 0);
+        const __int128 weighted = dp[left];
+        bound += weighted < 0 ? -weighted : weighted;
     }
-    for(int length = 2; length <= n; length++){
-        const int day = n - length + 1;
-        for(int left = 0; left + length <= n; left++){
-            const int right = left + length - 1;
-            dp[static_cast<std::size_t>(left)] = std::max(
-                checked_score(
-                    day, values[static_cast<std::size_t>(left)],
-                    dp[static_cast<std::size_t>(left + 1)]
-                ),
-                checked_score(
-                    day, values[static_cast<std::size_t>(right)],
-                    dp[static_cast<std::size_t>(left)]
-                )
-            );
+
+    const auto solve = [&](auto score){
+        for(int day = n - 1; day > 0; --day){
+            const int offset = n - day;
+            for(int left = 0; left < day; ++left){
+                dp[left] = std::max(
+                    score(day, values[left], dp[left + 1]),
+                    score(day, values[left + offset], dp[left])
+                );
+            }
         }
+        return dp.front();
+    };
+    if(bound <= std::numeric_limits<long long>::max()){
+        return solve([](long long day, long long value, long long suffix){
+            return day * value + suffix;
+        });
     }
-    return dp.front();
+    return solve(checked_score);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_INTERVAL_PARTITION_MAXIMUM_TIME_WEIGHTED_ENDPOINT_REMOVAL_SCORE_HPP_INCLUDED

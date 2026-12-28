@@ -57,6 +57,9 @@ def main() -> None:
         ([(1, 2), (2, 3)], True),
         ([(1, 7), (2, 4), (6, 9), (3, 8), (5, 10)], False),
     ]
+    for closed in (False, True):
+        cases.append(([(0, 0), (1, 1), (2, 5), (2, 3), (3, 4), (5, 5)], closed))
+        cases.append(([(0, 1), (0, 1), (0, 1), (4, 5), (5, 6), (5, 7)], closed))
     rng = random.Random(100000114)
     for _ in range(160):
         intervals: list[Interval] = []

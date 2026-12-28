@@ -16,6 +16,24 @@ void self_test(){
     assert(tree_distance_sums(4, {{0, 1}, {0, 2}, {0, 3}}) ==
         std::vector<long long>({3, 5, 5, 5}));
 
+    assert(tree_distance_sums(5, {{3, 1}, {2, 4}, {0, 3}, {2, 3}}) ==
+        std::vector<long long>({8, 8, 6, 5, 9}));
+
+    // A separate tree can queue both endpoints of its last edge.
+    for(const auto& edges: std::vector<std::vector<std::pair<int, int>>>{
+            {{0, 1}, {1, 2}, {2, 0}, {3, 4}},
+            {{0, 1}, {2, 3}, {3, 4}, {4, 2}},
+            {{0, 0}, {1, 2}, {2, 3}, {3, 4}}
+        }){
+        bool rejected = false;
+        try{
+            static_cast<void>(tree_distance_sums(5, edges));
+        }catch(const std::runtime_error&){
+            rejected = true;
+        }
+        assert(rejected);
+    }
+
     bool thrown = false;
     try{
         static_cast<void>(tree_distance_sums(-1, {}));

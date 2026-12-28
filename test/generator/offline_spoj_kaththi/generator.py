@@ -82,6 +82,14 @@ def main() -> None:
         ],
     )
 
+    write_suite(out_dir, "layers", [
+        (["ab", "aa"], None),
+        (["ab", "cc"], None),
+        (["aaa", "bba", "aaa", "abb", "aaa"], None),
+        (["abababa", "abababa"], None),
+        (["abc", "bca", "cab", "abc"], None),
+    ])
+
     rng = random.Random(100000112)
     random_cases: list[Case] = []
     for _ in range(200):

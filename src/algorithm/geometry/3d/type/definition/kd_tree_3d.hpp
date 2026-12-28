@@ -98,44 +98,55 @@ class KdTree3D{
             || (distance == best_distance && index < best_index);
     }
 
+    struct Child{
+        int index;
+        long double distance;
+    };
+
+    std::pair<Child, Child> ordered_children(const Node& node, const Point3& query) const{
+        const auto child = [&](int index){
+            return Child{index, index < 0
+                ? std::numeric_limits<long double>::infinity()
+                : nodes_[static_cast<std::size_t>(index)].box.distance(query)};
+        };
+        Child first = child(node.left);
+        Child second = child(node.right);
+        if(second.distance < first.distance) std::swap(first, second);
+        return {first, second};
+    }
+
     void nearest_search(
         int node_index,
+        long double lower_bound,
         const Point3& query,
         long double& best_distance,
         std::size_t& best_index
     ) const{
         if(node_index < 0) return;
         const Node& node = nodes_[static_cast<std::size_t>(node_index)];
-        if(node.box.distance(query) > best_distance) return;
+        if(lower_bound > best_distance) return;
         const long double current = point_distance(query, points_[node.point_index]);
         if(better(current, node.point_index, best_distance, best_index)){
             best_distance = current;
             best_index = node.point_index;
         }
-        int first = node.left;
-        int second = node.right;
-        const long double left_distance = first < 0
-            ? std::numeric_limits<long double>::infinity()
-            : nodes_[static_cast<std::size_t>(first)].box.distance(query);
-        const long double right_distance = second < 0
-            ? std::numeric_limits<long double>::infinity()
-            : nodes_[static_cast<std::size_t>(second)].box.distance(query);
-        if(right_distance < left_distance) std::swap(first, second);
-        nearest_search(first, query, best_distance, best_index);
-        nearest_search(second, query, best_distance, best_index);
+        const auto [first, second] = ordered_children(node, query);
+        nearest_search(first.index, first.distance, query, best_distance, best_index);
+        nearest_search(second.index, second.distance, query, best_distance, best_index);
     }
 
     using HeapEntry = std::pair<long double, std::size_t>;
 
     void k_nearest_search(
         int node_index,
+        long double lower_bound,
         const Point3& query,
         std::size_t count,
         std::priority_queue<HeapEntry>& heap
     ) const{
         if(node_index < 0) return;
         const Node& node = nodes_[static_cast<std::size_t>(node_index)];
-        if(heap.size() == count && node.box.distance(query) > heap.top().first) return;
+        if(heap.size() == count && lower_bound > heap.top().first) return;
         const HeapEntry current{
             point_distance(query, points_[node.point_index]), node.point_index,
         };
@@ -144,17 +155,9 @@ class KdTree3D{
             heap.pop();
             heap.push(current);
         }
-        int first = node.left;
-        int second = node.right;
-        const long double left_distance = first < 0
-            ? std::numeric_limits<long double>::infinity()
-            : nodes_[static_cast<std::size_t>(first)].box.distance(query);
-        const long double right_distance = second < 0
-            ? std::numeric_limits<long double>::infinity()
-            : nodes_[static_cast<std::size_t>(second)].box.distance(query);
-        if(right_distance < left_distance) std::swap(first, second);
-        k_nearest_search(first, query, count, heap);
-        k_nearest_search(second, query, count, heap);
+        const auto [first, second] = ordered_children(node, query);
+        k_nearest_search(first.index, first.distance, query, count, heap);
+        k_nearest_search(second.index, second.distance, query, count, heap);
     }
 
     void radius_search(
@@ -217,7 +220,7 @@ public:
         if(empty()) return std::nullopt;
         long double best_distance = std::numeric_limits<long double>::infinity();
         std::size_t best_index = points_.size();
-        nearest_search(root_, query, best_distance, best_index);
+        nearest_search(root_, 0.0L, query, best_distance, best_index);
         return std::pair{best_index, best_distance};
     }
 
@@ -228,15 +231,33 @@ public:
         require_query(query);
         if(count == 0 || empty()) return {};
         count = std::min(count, size());
-        std::priority_queue<HeapEntry> heap;
-        k_nearest_search(root_, query, count, heap);
         std::vector<std::pair<std::size_t, long double>> result;
-        result.reserve(heap.size());
+        result.reserve(count);
+        if(count == size()){
+            // No pruning is possible when every point is requested.
+            for(std::size_t i = 0; i < size(); ++i){
+                const long double distance = point_distance(query, points_[i]);
+                if(std::isnan(distance)) break;
+                result.emplace_back(i, distance);
+            }
+            if(result.size() == count){
+                sort_neighbors(result);
+                return result;
+            }
+            // Preserve the original traversal if an extreme difference produced NaN.
+            result.clear();
+        }
+        std::priority_queue<HeapEntry> heap;
+        k_nearest_search(root_, 0.0L, query, count, heap);
+        bool has_nan = false;
         while(!heap.empty()){
+            has_nan |= std::isnan(heap.top().first);
             result.push_back({heap.top().second, heap.top().first});
             heap.pop();
         }
-        sort_neighbors(result);
+        // The max-heap extracts in descending (distance, index) order.
+        if(has_nan) sort_neighbors(result);
+        else std::reverse(result.begin(), result.end());
         return result;
     }
 

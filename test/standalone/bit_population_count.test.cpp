@@ -45,6 +45,16 @@ static void test_boundaries(){
     assert(math::total_set_bits_inclusive(maximum) == each * 64);
     assert(math::total_set_bits_half_open(maximum) == each * 64 - 64);
     assert(math::count_bit_ones_half_open(0, 0) == 0);
+    static_assert(math::total_set_bits_half_open(0) == 0);
+    static_assert(math::total_set_bits_inclusive(UINT64_MAX) == each * 64);
+    for(unsigned bit = 0; bit < 64; ++bit){
+        const std::uint64_t high = std::uint64_t{1} << bit;
+        const math::WideBitCount below = math::WideBitCount{bit} * (high >> 1);
+        assert(math::total_set_bits_half_open(high) == below);
+        assert(math::total_set_bits_inclusive(high) == below + 1);
+        assert(math::bit_one_counts_half_open(high)[bit] == 0);
+        assert(math::bit_one_counts_inclusive(high)[bit] == 1);
+    }
     bool thrown = false;
     try{ (void)math::count_bit_ones_inclusive(0, 64); }
     catch(const std::runtime_error&){ thrown = true; }

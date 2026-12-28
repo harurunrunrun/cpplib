@@ -1,7 +1,7 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_UNDIRECTED_COMPONENT_COUNT_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_UNDIRECTED_COMPONENT_COUNT_HPP_INCLUDED
 
-#include <numeric>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -15,20 +15,17 @@ inline int undirected_component_count(
             "library assertion fault: range violation (undirected_component_count)."
         );
     }
-    std::vector<int> parent(static_cast<std::size_t>(vertex_count));
-    std::vector<int> size(static_cast<std::size_t>(vertex_count), 1);
-    std::iota(parent.begin(), parent.end(), 0);
-    auto leader = [&](int vertex){
-        int root = vertex;
-        while(parent[static_cast<std::size_t>(root)] != root){
-            root = parent[static_cast<std::size_t>(root)];
+    if(edges.empty()) return vertex_count;
+    // Roots store the negative component size. Other entries are parents.
+    std::vector<int> parent(static_cast<std::size_t>(vertex_count), -1);
+    const auto leader = [&](int vertex){
+        while(parent[vertex] >= 0){
+            const int next = parent[vertex];
+            if(parent[next] < 0) return next;
+            parent[vertex] = parent[next];
+            vertex = parent[vertex];
         }
-        while(parent[static_cast<std::size_t>(vertex)] != vertex){
-            const int next = parent[static_cast<std::size_t>(vertex)];
-            parent[static_cast<std::size_t>(vertex)] = root;
-            vertex = next;
-        }
-        return root;
+        return vertex;
     };
     int component_count = vertex_count;
     for(const auto& [left_value, right_value]: edges){
@@ -42,11 +39,9 @@ inline int undirected_component_count(
         int left = leader(left_value);
         int right = leader(right_value);
         if(left == right) continue;
-        if(size[static_cast<std::size_t>(left)] < size[static_cast<std::size_t>(right)]){
-            std::swap(left, right);
-        }
-        parent[static_cast<std::size_t>(right)] = left;
-        size[static_cast<std::size_t>(left)] += size[static_cast<std::size_t>(right)];
+        if(parent[left] > parent[right]) std::swap(left, right);
+        parent[left] += parent[right];
+        parent[right] = left;
         component_count--;
     }
     return component_count;

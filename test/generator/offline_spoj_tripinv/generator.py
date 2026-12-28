@@ -22,6 +22,7 @@ def main():
     out_dir = Path(parser.parse_args().out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cases = [[1], list(range(1, 11)), list(range(10, 0, -1))]
+    cases.extend([[3, 3, 2, 2, 1, 1], [2, 1, 3, 2, 1, 2, 1], [4] * 16, [2, 1] * 8])
     rng = random.Random(730019)
     for n in range(2, 32):
         values = list(range(1, n + 1))

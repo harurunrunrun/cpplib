@@ -182,7 +182,13 @@ public:
         return Rational(NormalizedTag{}, -numerator_, denominator_);
     }
 
+    // A positive denominator has bit length one exactly when it is 1.
     Rational& operator+=(const Rational& other){
+        if(denominator_ == other.denominator_){
+            numerator_ += other.numerator_;
+            if(denominator_.bit_length() != 1) normalize();
+            return *this;
+        }
         const Integer common = detail::gcd(denominator_, other.denominator_);
         const Integer left_factor =
             detail::divide_exact(other.denominator_, common);
@@ -196,10 +202,21 @@ public:
     }
 
     Rational& operator-=(const Rational& other){
+        if(denominator_ == other.denominator_){
+            numerator_ -= other.numerator_;
+            if(denominator_.bit_length() != 1) normalize();
+            return *this;
+        }
         return *this += -other;
     }
 
     Rational& operator*=(const Rational& other){
+        if(denominator_ == other.denominator_){
+            // Both numerators are coprime to the common positive denominator.
+            numerator_ *= other.numerator_;
+            if(denominator_.bit_length() != 1) denominator_ *= other.denominator_;
+            return *this;
+        }
         const Integer first_divisor =
             detail::gcd(abs(numerator_), other.denominator_);
         const Integer second_divisor =
@@ -245,6 +262,9 @@ public:
         const Rational& left,
         const Rational& right
     ){
+        if(left.denominator_ == right.denominator_){
+            return left.numerator_ <=> right.numerator_;
+        }
         return left.numerator_ * right.denominator_
             <=> right.numerator_ * left.denominator_;
     }

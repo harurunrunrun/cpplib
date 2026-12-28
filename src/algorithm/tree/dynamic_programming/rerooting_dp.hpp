@@ -103,27 +103,29 @@ public:
         }
 
         std::vector<S> answer(_n, Monoid.e());
-        std::vector<S> parent_contribution(_n, Monoid.e());
+        // Until v is processed, answer[v] holds the contribution from its parent.
+        std::vector<S> prefix, suffix;
 
         for(int v: order){
             const int degree = (int)graph[v].size();
-            std::vector<S> contribution(degree, Monoid.e());
+            prefix.assign(degree + 1, Monoid.e());
+            suffix.assign(degree + 1, Monoid.e());
+            // Store individual contributions in suffix until the prefix scan is done.
             for(int i = 0; i < degree; i++){
                 const Edge& edge = graph[v][i];
                 int to = edge.to;
                 if(to == parent[v]){
-                    contribution[i] = parent_contribution[v];
+                    suffix[i] = answer[v];
                 }else{
-                    contribution[i] = add_edge_func(down[to], to, v, edge.id);
+                    suffix[i] = add_edge_func(down[to], to, v, edge.id);
                 }
             }
 
-            std::vector<S> prefix(degree + 1, Monoid.e()), suffix(degree + 1, Monoid.e());
             for(int i = 0; i < degree; i++){
-                prefix[i + 1] = Monoid.op(prefix[i], contribution[i]);
+                prefix[i + 1] = Monoid.op(prefix[i], suffix[i]);
             }
             for(int i = degree - 1; i >= 0; i--){
-                suffix[i] = Monoid.op(contribution[i], suffix[i + 1]);
+                suffix[i] = Monoid.op(suffix[i], suffix[i + 1]);
             }
 
             answer[v] = add_vertex(prefix[degree], v);
@@ -136,7 +138,7 @@ public:
                 }
                 S without_child = Monoid.op(prefix[i], suffix[i + 1]);
                 S value_at_v = add_vertex(without_child, v);
-                parent_contribution[to] = add_edge_func(value_at_v, v, to, edge.id);
+                answer[to] = add_edge_func(value_at_v, v, to, edge.id);
             }
         }
 

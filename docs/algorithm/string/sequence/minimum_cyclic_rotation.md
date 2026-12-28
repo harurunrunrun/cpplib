@@ -25,6 +25,10 @@ std::size_t index = minimum_cyclic_rotation_index(std::string_view(text));
 
 文字の通常の昇順を使う文字列用のオーバーロードである。返り値は 0-indexed である。
 
+## 実装の要点
+
+比較位置は候補の開始位置から一致した要素数だけ進めて求める。進む距離は列の長さ未満なので、末尾を越える場合も先頭に戻るのは 1 回で済む。
+
 ## 時間計算量・空間計算量
 
 $N$ を `last - first` または `text.size()` とする。

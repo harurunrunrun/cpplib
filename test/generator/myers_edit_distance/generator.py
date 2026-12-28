@@ -84,6 +84,11 @@ def boundary_cases() -> list[Case]:
                 (pattern, erased),
             ]
         )
+    for length in (63, 64, 65, 127, 128, 129, 193):
+        prefix, suffix = b"\x00\xff" * 19, b"\x80" * 37
+        first = b"a" * length
+        second = b"b" + b"a" * (length - 2) + b"bb"
+        cases.append((prefix + first + suffix, prefix + second + suffix))
     return cases
 
 

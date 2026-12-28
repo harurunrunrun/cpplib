@@ -63,10 +63,10 @@ bit_one_counts_half_open(std::uint64_t right)
 math::WideBitCount total_set_bits_inclusive(std::uint64_t maximum)
 ```
 
-区間 $[0, m]$ の全整数の `popcount` の和を返す。
+区間 $[0, m]$ の全整数の `popcount` の和を返す。$m > 0$ のとき、$m$ 以下で最大の 2 の冪を $h = 2^b$ とする。$0$ 以上 $h$ 未満では下位 $b$ ビットがそれぞれ半数の整数で 1 になる。$h$ 以上では第 $b$ ビットの寄与 $m-h+1$ を加え、残りの下位ビットを $m-h$ を上限として同様に数える。
 
 - 時間計算量: $O(64)$
-- 追加空間計算量: $O(64)$
+- 追加空間計算量: $O(1)$
 
 ## `total_set_bits_half_open`
 
@@ -74,10 +74,10 @@ math::WideBitCount total_set_bits_inclusive(std::uint64_t maximum)
 math::WideBitCount total_set_bits_half_open(std::uint64_t right)
 ```
 
-区間 $[0, r)$ の全整数の `popcount` の和を返す。
+区間 $[0, r)$ の全整数の `popcount` の和を返す。上限が 0 なら 0 を返し、それ以外では `total_set_bits_inclusive(r - 1)` を使う。
 
 - 時間計算量: $O(64)$
-- 追加空間計算量: $O(64)$
+- 追加空間計算量: $O(1)$
 
 ## 注意点
 

@@ -6,7 +6,6 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 inline int grid_forest_diameter(
@@ -55,96 +54,55 @@ inline int grid_forest_diameter(
     }
 
     const int vertex_count = row_count * column_count;
-    std::vector<unsigned char> component_seen(
-        static_cast<std::size_t>(vertex_count), 0
-    );
-    std::vector<int> distance(static_cast<std::size_t>(vertex_count), -1);
+    // Each sweep advances the state of every cell in its component once.
+    enum Cell : unsigned char { blocked, unseen, reached, finished };
+    std::vector<Cell> cells;
+    cells.reserve(static_cast<std::size_t>(vertex_count));
+    for(const auto& row: grid){
+        for(char cell: row) cells.push_back(cell == blocked_cell ? blocked : unseen);
+    }
     std::vector<int> queue;
-    constexpr int DELTA_ROW[4] = {-1, 1, 0, 0};
-    constexpr int DELTA_COLUMN[4] = {0, 0, -1, 1};
-
-    struct SweepResult{
-        int farthest;
-        int farthest_distance;
-        int reached_count;
-        long long directed_edge_count;
-    };
-    const auto sweep = [&](int start, bool mark_component){
-        distance[static_cast<std::size_t>(start)] = 0;
-        if(mark_component){
-            component_seen[static_cast<std::size_t>(start)] = 1;
-        }
+    const auto sweep = [&](int start, Cell from, Cell to){
         queue.clear();
         queue.push_back(start);
-        int farthest = start;
-        long long directed_edge_count = 0;
-
-        for(std::size_t current = 0; current < queue.size(); ++current){
-            const int vertex = queue[static_cast<std::size_t>(current)];
-            if(distance[static_cast<std::size_t>(vertex)] >
-               distance[static_cast<std::size_t>(farthest)]){
-                farthest = vertex;
-            }
-            const int row = vertex / column_count;
-            const int column = vertex % column_count;
-            for(int direction = 0; direction < 4; ++direction){
-                const int next_row =
-                    row + DELTA_ROW[static_cast<std::size_t>(direction)];
-                const int next_column =
-                    column + DELTA_COLUMN[static_cast<std::size_t>(direction)];
-                if(next_row < 0 || row_count <= next_row ||
-                   next_column < 0 || column_count <= next_column){
-                    continue;
-                }
-                if(grid[static_cast<std::size_t>(next_row)]
-                       [static_cast<std::size_t>(next_column)] ==
-                   blocked_cell){
-                    continue;
-                }
-                ++directed_edge_count;
-                const int next = next_row * column_count + next_column;
-                if(distance[static_cast<std::size_t>(next)] != -1) continue;
-                distance[static_cast<std::size_t>(next)] =
-                    distance[static_cast<std::size_t>(vertex)] + 1;
-                if(mark_component){
-                    component_seen[static_cast<std::size_t>(next)] = 1;
-                }
-                queue.push_back(next);
+        cells[start] = to;
+        long long directed_edges = 0;
+        int depth = -1;
+        std::size_t head = 0;
+        while(head < queue.size()){
+            ++depth;
+            const std::size_t end = queue.size();
+            while(head < end){
+                const int v = queue[head++];
+                const auto visit = [&](int next){
+                    if(cells[next] == blocked) return;
+                    ++directed_edges;
+                    if(cells[next] != from) return;
+                    cells[next] = to;
+                    queue.push_back(next);
+                };
+                if(v >= column_count) visit(v - column_count);
+                if(v < vertex_count - column_count) visit(v + column_count);
+                const int column = v % column_count;
+                if(column != 0) visit(v - 1);
+                if(column + 1 < column_count) visit(v + 1);
             }
         }
-
-        const SweepResult result{
-            farthest,
-            distance[static_cast<std::size_t>(farthest)],
-            static_cast<int>(queue.size()),
-            directed_edge_count,
-        };
-        for(const int vertex: queue){
-            distance[static_cast<std::size_t>(vertex)] = -1;
-        }
-        return result;
-    };
-
-    int answer = 0;
-    for(int vertex = 0; vertex < vertex_count; ++vertex){
-        const int row = vertex / column_count;
-        const int column = vertex % column_count;
-        if(grid[static_cast<std::size_t>(row)]
-               [static_cast<std::size_t>(column)] == blocked_cell ||
-           component_seen[static_cast<std::size_t>(vertex)]){
-            continue;
-        }
-        const SweepResult first = sweep(vertex, true);
-        if(first.directed_edge_count !=
-           2LL * (static_cast<long long>(first.reached_count) - 1))
-            [[unlikely]]{
+        if(from == unseen && directed_edges != 2LL * (static_cast<long long>(queue.size()) - 1)){
             throw std::invalid_argument(
                 "grid_forest_diameter traversable cells must form a forest"
             );
         }
-        answer = std::max(
-            answer, sweep(first.farthest, false).farthest_distance
-        );
+        return depth;
+    };
+
+    int answer = 0;
+    for(int vertex = 0; vertex < vertex_count; ++vertex){
+        if(cells[vertex] != unseen) continue;
+        sweep(vertex, unseen, reached);
+        if(queue.size() == 1) continue;
+        // The last vertex in BFS order is a farthest vertex.
+        answer = std::max(answer, sweep(queue.back(), reached, finished));
     }
     return answer;
 }

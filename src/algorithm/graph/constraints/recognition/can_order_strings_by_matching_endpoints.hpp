@@ -3,8 +3,10 @@
 
 #include <array>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 inline bool can_order_strings_by_matching_endpoints(
@@ -12,10 +14,18 @@ inline bool can_order_strings_by_matching_endpoints(
 ){
     if(strings.empty()) return false;
     constexpr int alphabet_size = 256;
-    std::array<int, alphabet_size> in_degree{};
-    std::array<int, alphabet_size> out_degree{};
-    std::array<std::vector<unsigned char>, alphabet_size> adjacent;
-    std::array<unsigned char, alphabet_size> used{};
+    std::array<std::ptrdiff_t, alphabet_size> balance{};
+    std::array<bool, alphabet_size> used{};
+    std::array<int, alphabet_size> parent, size;
+    std::iota(parent.begin(), parent.end(), 0);
+    size.fill(1);
+    const auto root = [&](int v){
+        while(v != parent[v]){
+            parent[v] = parent[parent[v]];
+            v = parent[v];
+        }
+        return v;
+    };
     for(const auto& string: strings){
         if(string.empty())[[unlikely]]{
             throw std::runtime_error(
@@ -27,58 +37,29 @@ inline bool can_order_strings_by_matching_endpoints(
             static_cast<unsigned char>(string.front());
         const auto last =
             static_cast<unsigned char>(string.back());
-        ++out_degree[static_cast<std::size_t>(first)];
-        ++in_degree[static_cast<std::size_t>(last)];
-        used[static_cast<std::size_t>(first)] = 1;
-        used[static_cast<std::size_t>(last)] = 1;
-        adjacent[static_cast<std::size_t>(first)].push_back(last);
-        adjacent[static_cast<std::size_t>(last)].push_back(first);
+        ++balance[first];
+        --balance[last];
+        used[first] = used[last] = true;
+        if(parent[first] == parent[last]) continue;
+        int a = root(first);
+        int b = root(last);
+        if(a == b) continue;
+        if(size[a] < size[b]) std::swap(a, b);
+        size[a] += size[b];
+        parent[b] = a;
     }
 
-    int start_count = 0;
-    int end_count = 0;
+    int components = 0;
+    int starts = 0;
+    int ends = 0;
     for(int symbol = 0; symbol < alphabet_size; ++symbol){
-        const int difference =
-            out_degree[static_cast<std::size_t>(symbol)] -
-            in_degree[static_cast<std::size_t>(symbol)];
-        if(difference == 1){
-            ++start_count;
-        }else if(difference == -1){
-            ++end_count;
-        }else if(difference != 0){
-            return false;
-        }
+        if(used[symbol] && parent[symbol] == symbol && ++components > 1) return false;
+        const auto difference = balance[symbol];
+        if(difference == 1) ++starts;
+        else if(difference == -1) ++ends;
+        else if(difference != 0) return false;
     }
-    if(!((start_count == 0 && end_count == 0) ||
-         (start_count == 1 && end_count == 1))){
-        return false;
-    }
-
-    int start = 0;
-    while(start < alphabet_size &&
-          used[static_cast<std::size_t>(start)] == 0){
-        ++start;
-    }
-    std::array<unsigned char, alphabet_size> seen{};
-    std::vector<int> stack = {start};
-    seen[static_cast<std::size_t>(start)] = 1;
-    while(!stack.empty()){
-        const int symbol = stack.back();
-        stack.pop_back();
-        for(const unsigned char next:
-            adjacent[static_cast<std::size_t>(symbol)]){
-            if(seen[static_cast<std::size_t>(next)] != 0) continue;
-            seen[static_cast<std::size_t>(next)] = 1;
-            stack.push_back(next);
-        }
-    }
-    for(int symbol = 0; symbol < alphabet_size; ++symbol){
-        if(used[static_cast<std::size_t>(symbol)] != 0 &&
-           seen[static_cast<std::size_t>(symbol)] == 0){
-            return false;
-        }
-    }
-    return true;
+    return (starts == 0 && ends == 0) || (starts == 1 && ends == 1);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_CONSTRAINTS_RECOGNITION_CAN_ORDER_STRINGS_BY_MATCHING_ENDPOINTS_HPP_INCLUDED

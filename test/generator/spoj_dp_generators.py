@@ -151,6 +151,7 @@ def mixtures(out: Path) -> None:
 
     source = random.Random(155)
     cases = [[18, 19], [40, 60, 20]] + [[source.randrange(100) for _ in range(source.randint(1, 9))] for _ in range(30)] + [[0] * 100]
+    cases.extend([[1, 0, 2, 0, 96], [0, 40, 0, 60, 20, 0], [99] * 12, [50, 50] * 10])
     write(out, "all", "".join(f"{len(case)}\n{' '.join(map(str, case))}\n" for case in cases), "".join(f"{solve(case)}\n" for case in cases))
 
 
@@ -164,6 +165,13 @@ def trt(out: Path) -> None:
         return dp(0, len(values) - 1)
     source = random.Random(156)
     cases = [[1, 3, 1, 5, 2]] + [[source.randint(1, 30) for _ in range(source.randint(1, 11))] for _ in range(20)]
+    cases.extend([
+        [-(1 << 63)],
+        [-8, 0, 6, -5, 3],
+        [-(1 << 62), 1],
+        [(1 << 60), -(1 << 60), (1 << 60)],
+        [((1 << 63) - 1) // 6] * 3,
+    ])
     for index, values in enumerate(cases):
         write(out, "official" if index == 0 else f"random_{index:02d}", str(len(values)) + "\n" + "\n".join(map(str, values)) + "\n", f"{solve(values)}\n")
     n = 2000
@@ -202,6 +210,8 @@ def aba12c(out: Path) -> None:
         return -1 if answer == 10**9 else answer
     source = random.Random(158)
     cases = [(3, [-1, -1, 4, 5, -1]), (5, [1, 2, 3, 4, 5])]
+    cases.extend([(1, [-1, 3, -1]), (7, [1] + [30] * 14),
+                  (6, [1, 4, -1, 9] + [-1] * 13), (4, [-1, 5] * 5)])
     for _ in range(40):
         k = source.randint(1, 12); cases.append((source.randint(1, 12), [(-1 if source.random() < .3 else source.randint(1, 30)) for _ in range(k)]))
     data = [str(len(cases))]; answers = []
@@ -222,6 +232,14 @@ def bytesm2(out: Path) -> None:
         width = source.randint(1, 8)
         cases.append([[source.randint(0, 100) for _ in range(width)] for _ in range(height)])
     cases.append([[100] * 100 for _ in range(100)])
+    cases.extend([
+        [[-8, -3, -7]],
+        [[-1], [-2], [-3]],
+        [[-9, 1], [3, -2], [-4, 8]],
+        [[7, 1, 0], [0, 2, 9], [1, 2, 8]],
+        [[9, 0, 0, 1], [0, 7, 0, 2], [1, 1, 8, 0]],
+        [[1, 0, 0, 0, 7], [0, 2, 0, 8, 0], [1, 0, 9, 0, 0]],
+    ])
     data = [str(len(cases))]; answers = []
     for grid in cases:
         data.append(f"{len(grid)} {len(grid[0])}"); data.extend(" ".join(map(str, row)) for row in grid); answers.append(str(solve(grid)))
@@ -266,12 +284,12 @@ def tilings(height: int, width: int) -> int:
 
 
 def m3tile(out: Path) -> None:
-    values = [0, 1, 2, 3, 8, 12, 30]
+    values = list(range(68))  # All widths before the first overflowing column.
     write(out, "all", "\n".join(map(str, values + [-1])) + "\n", "\n".join(str(tilings(3, n)) for n in values) + "\n")
 
 
 def m4tile(out: Path) -> None:
-    values = [0, 1, 2, 3, 7, 10]
+    values = list(range(44))
     write(out, "all", str(len(values)) + "\n" + "\n".join(map(str, values)) + "\n", "".join(f"{i} {tilings(4, n)}\n" for i, n in enumerate(values, 1)))
 
 
@@ -327,6 +345,11 @@ def scubadiv(out: Path) -> None:
     cases = [(5,60,[(3,36,120),(10,25,129),(5,50,250),(1,45,130),(4,20,119)])]
     for _ in range(25):
         ro,rn=source.randint(1,8),source.randint(1,10); cylinders=[(source.randint(1,8),source.randint(1,10),source.randint(1,30)) for _ in range(source.randint(1,10))]; cylinders.append((ro,rn,source.randint(1,30))); cases.append((ro,rn,cylinders))
+    cases.extend([
+        (5, 5, [(3, 3, 1), (5, 5, 20)]),
+        (4, 6, [(4, 6, 15), (4, 1, 2), (1, 5, 3)]),
+        (6, 5, [(6, 1, 5), (6, 2, 2), (1, 3, 2), (6, 5, 7)]),
+    ])
     cases.append((21,79,[(21,79,800)]+[(1,1,800)]*999))
     data=[str(len(cases))]; answers=[]
     for ro,rn,cylinders in cases:
@@ -385,6 +408,13 @@ def hist2(out: Path) -> None:
     cases += [source.sample(range(1,60),source.randint(2,10)) for _ in range(18)]; cases.append(list(range(1,16)))
     data=[]; answers=[]
     for values in cases: data += [str(len(values))," ".join(map(str,values))]; answers.append("%d %d"%solve(values))
+    # Beyond the subset DP's memory limit, check both parities and a 64-bit perimeter.
+    for values, perimeter, count in [
+        (list(range(24, 0, -1)), 360, 458_885_065_605_120_000),
+        (list(range(2_000_000_001, 2_000_000_026)), 4_000_000_388, 2_982_752_926_433_280_000),
+    ]:
+        data.extend([str(len(values)), " ".join(map(str, values))])
+        answers.append(f"{perimeter} {count}")
     data.append("0"); write(out,"all","\n".join(data)+"\n","\n".join(answers)+"\n")
 
 
@@ -410,6 +440,7 @@ def dsubseq(out: Path) -> None:
         for ch in text: before=total; total=(2*total-last.get(ch,0))%1_000_000_007; last[ch]=before
         return total
     source=random.Random(171); cases=["AAA","ABCDEFG","CODECRAFT"]+["".join(source.choice("ABCDE") for _ in range(source.randint(1,100))) for _ in range(40)]+["A"*100_000]
+    cases.extend(["AB" * 50_000, "ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 3_000])
     write(out,"all",str(len(cases))+"\n"+"\n".join(cases)+"\n","\n".join(str(solve(x)) for x in cases)+"\n")
 
 
@@ -496,7 +527,7 @@ def lsort(out: Path) -> None:
                 rank_right=right_position+1-smaller_before
                 dp[left][right]=min(dp[left+1][right]+rank_left*length,dp[left][right-1]+rank_right*length)
         return dp[1][n]
-    source=random.Random(175); cases=[]
+    source=random.Random(175); cases=[[1], [4, 1, 6, 2, 5, 3], [2, 5, 3, 1, 4]]
     for _ in range(40):
         p=list(range(1,source.randint(1,10)+1)); source.shuffle(p); cases.append(p)
     cases += [list(range(1,1001)),list(range(1000,0,-1))]

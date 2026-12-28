@@ -58,6 +58,10 @@ def main() -> None:
         ([(0, 0), (0, 0)], [(0, 0), (0, 0)], 0),
         ([(-5, 7), (4, -2)], [(1, 3), (20, 20)], 8),
         ([(low, 0)], [(high, 0)], high),
+        ([(low, low)], [(high, low + 1)], high),
+        ([(high, high)], [(low, low)], high),
+        ([(low, 0)], [(-1, 0)], high),
+        ([(0, high)], [(1, 0)], high),
     ]
 
     source = random.Random(41001)

@@ -1,6 +1,8 @@
 // competitive-verifier: STANDALONE
 
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 #include "../../src/algorithm/graph/shortest_path/specialized/weighted_grid_shortest_path.hpp"
@@ -8,6 +10,14 @@
 int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
+
+    try{
+        (void)weighted_grid_shortest_path(
+            {{std::numeric_limits<long long>::max(), 1}}, 0, 0, 0, 1
+        );
+        return 1;
+    }catch(const std::overflow_error&){
+    }
 
     int query_count;
     std::cin >> query_count;
