@@ -121,7 +121,15 @@ void iI(J bd,J n){assert(empty());if(lb&&lb!=bd){lI=BQ{};sc=SQ{};if(!Em(ho.a)){h
 th=max(1,8*((p+r-1)/r)/t);hv.resize(n);}
 B empty()const{return!sc.ct&&Em(lI)&&Em(ho);}
 void pu(J ky,J u){assert(0<=ky&&ky<lb);if(us){if(Em(sc.hd))sc.iI(lb);sc.pu(ky,u);return;}if(hv[u]){if(Em(ho.a))ho.iI(lb,J(Sz(hv)));ho.pu(ky,u);}else{if(Em(lI.hd))lI.iI(lb);lI.pu(ky,u);}}
-II pp(){if(us)return sc.pp();J ca=Em(lI)?INT_MAX:lI.ks.mn;if(ho.ry(ca))return ho.pp();return lI.pp();}}bq;int n;Gr G,re;V<II>X;Vd w,d,p;Vi O,le,hp,tM;Vi parent;V<char>iN,iq,mk;std::mt19937_64 rn;
+II pp(){if(us)return sc.pp();J ca=Em(lI)?INT_MAX:lI.ks.mn;if(ho.ry(ca))return ho.pp();return lI.pp();}}bq;int n;Gr G,re;V<II>X;Vd w,d,p;Vi O,le,hp,tM;Vi parent;V<char>iN,iq,mk;
+// Count random draws (including rejected samples) and graph searches across all scales.
+struct WorkLimit{};
+struct Random:std::mt19937_64{
+    using std::mt19937_64::mt19937_64;
+    ll left=LLONG_MAX;
+    void charge(ll amount){if((left-=amount)<0)throw WorkLimit{};}
+    result_type operator()(){charge(1);return std::mt19937_64::operator()();}
+}rn;
 Vd ta(){return std::move(d);}bool used_scaling=0;
 static J cc(J n){if(n<1||n>INT_MAX/4)throw std::out_of_range("vertex count");return n;}B sa=0;
 void sT(J s){if(sa)throw std::logic_error("Use a fresh Solver for each run");if(unsigned(s)>=unsigned(n))throw std::out_of_range("source");sa=1;}
@@ -136,7 +144,10 @@ bU-=1LL+G[u].size();if(bU<0){for(;i<r;++i)iq[O[i]]=0;for(J v:q)iq[v]=0;return 0;
 B sw(J s,J rN=-1){const J N=J(Sz(O));for(J u:O)mk[u]=(d[u]!=ii);if(rN<0)rN=l2(N);for(J rD=0;rD<rN+2;++rD){B cg=0;for(J pS=0;pS<2;++pS){for(J i=0;i<N;++i){J u=O[pS?N-1-i:i];if(!mk[u])continue;
 mk[u]=0;for(auto[v,e]:G[u])if(d[u]+w[e]<d[v]){if(v==s||u==v)Q();im(u,v,d[u]+w[e],N-1);parent[v]=u;mk[v]=1;cg=1;}}}if(!cg)return 1;}for(J v:O)mk[v]=0;mk[s]=2;for(J v:O)if(!mk[v]&&d[v]!=ii){J x=v;while(!mk[x]){mk[x]=1;x=parent[x];}if(mk[x]==1)Q();for(x=v;mk[x]==1;x=parent[x])mk[x]=2;
 }for(J v:O)mk[v]=0;return 0;}
-Vi bA(const Gr&g,J x,J R){auto&q=bq;Vi sn;tM[x]=0;q.pu(0,x);while(!Em(q)){auto[a,u]=q.pp();if(tM[u]!=a)continue;Pb(sn,u);for(auto[v,e]:g[u])if(iN[v]&&le[e]<=R-a){if(a+le[e]<tM[v]){tM[v]=a+le[e];q.pu(tM[v],v);}
+Vi bA(const Gr&g,J x,J R){auto&q=bq;
+const ll price=q.us?1:1+l2(n);
+if(q.us)rn.charge(1+R/4096);
+Vi sn;tM[x]=0;q.pu(0,x);while(!Em(q)){auto[a,u]=q.pp();if(tM[u]!=a)continue;Pb(sn,u);rn.charge(price*(1LL+g[u].size()));for(auto[v,e]:g[u])if(iN[v]&&le[e]<=R-a){if(a+le[e]<tM[v]){tM[v]=a+le[e];q.pu(tM[v],v);}
 }}for(J u:sn)tM[u]=INT_MAX;return sn;}
 static J l2(J x){return x<=1?0:32-lz((ui)(x-1));}Vi pi,ni;V<char>mp;J pk=0;
 J pP(J l,J r,J s0){if(Em(pi)){pi.resize(n);ni.resize(n);mp.resize(n);}Vi tD;tD.reserve(r-l);for(J i=l;i<r;i++){J u=O[i];ni[u]=pi[u]=mp[u]=0;}for(J i=l;i<r;i++)for(auto[v,e]:G[O[i]])if(w[e]<0)++ni[v];for(J i=l;i<r;i++)if(!ni[O[i]])Pb(tD,O[i]);
@@ -152,9 +163,9 @@ J st=a;for(J u:C)if(!mk[u])O[a++]=u;if(a>st)Pb(pR,{st,a,h});st=a;for(J u:C)if(mk
 struct Wa{J gn,hp,ng;};V<Wa>pd;
 void mr(J l,J r,J h,J lb=-1){J ct=r-l;if(Em(pd))pd.resize(n);Vi sd,fi,hd;V<II>lk;sd.reserve(ct);fi.reserve(ct);for(J i=l;i<r;i++){J u=O[i];d[u]=0;pd[u]={0,0,0};Pb(sd,u);}auto ee=[&](J u,J v,J e){auto&c=pd[v];Y df=d[v]-d[u]-w[e];if(c.gn<0||df<=c.gn)return 0;
 J lN=hp[u]+1,ns=nh[u]+J(w[e]<0);if(lN>h||ns>nl||u==v)Q();assert(df<=2*ct);c={J(df),lN,ns};return 1;};B P=1;J pK=0;while(!Em(sd)){if(lb>=0&&!P&&!lb--)Q();
-const J sz=P?2*ct:pK;B dl=P||sz<=64+4LL*J(Sz(sd));if(dl){hd.assign(sz+1,-1);lk.clear();}J cr=0;auto ky=[&](J v){return(P?-J(p[v]):pK)-pd[v].gn;};auto pu=[&](J v){J a=ky(v);assert(a>=0&&a<=sz);if(dl){J z=J(Sz(lk));lk.emplace_back(v,hd[a]);hd[a]=z;
+const J sz=P?2*ct:pK;B dl=P||sz<=64+4LL*J(Sz(sd));if(dl){hd.assign(sz+1,-1);lk.clear();}else rn.charge(1+sz/4096);J cr=0;auto ky=[&](J v){return(P?-J(p[v]):pK)-pd[v].gn;};auto pu=[&](J v){J a=ky(v);assert(a>=0&&a<=sz);if(dl){J z=J(Sz(lk));lk.emplace_back(v,hd[a]);hd[a]=z;
 }else bq.pu(a,v);};for(J v:sd)pu(v);fi.clear();while(1){J a,u;if(dl){while(cr<=sz&&hd[cr]<0)++cr;if(cr>sz)break;a=cr;auto x=lk[hd[a]];u=x.first;hd[a]=x.second;}else{if(Em(bq))break;
-std::tie(a,u)=bq.pp();}auto&f=pd[u];if(f.gn<0||a!=ky(u))continue;d[u]-=f.gn;hp[u]=f.hp;nh[u]=f.ng;f.gn=-1;Pb(fi,u);for(auto[v,e]:G[u])if(iN[v]&&pd[v].gn>=0&&w[e]+p[u]>=p[v]&&ee(u,v,e))pu(v);}for(J u:fi)pd[u].gn=0;
+std::tie(a,u)=bq.pp();}auto&f=pd[u];if(f.gn<0||a!=ky(u))continue;d[u]-=f.gn;hp[u]=f.hp;nh[u]=f.ng;f.gn=-1;Pb(fi,u);rn.charge(1LL+G[u].size());for(auto[v,e]:G[u])if(iN[v]&&pd[v].gn>=0&&w[e]+p[u]>=p[v]&&ee(u,v,e))pu(v);}for(J u:fi)pd[u].gn=0;
 sd.clear();pK=0;for(J u:fi)for(auto[v,e]:G[u])if(iN[v]&&w[e]+p[u]<p[v]){B fe=pd[v].gn==0;if(ee(u,v,e)){if(fe)Pb(sd,v);pK=max(pK,pd[v].gn);}}P=0;}}
 void sv(J l,J r,J hc,J bs=0,J sg=0,J H=0){if(!bs){if(Em(nG)){nG.resize(n);nh.resize(n);}for(J i=l;i<r;i++)nG[O[i]]=0;for(J i=l;i<r;i++){J u=O[i];if(!nG[u])for(auto[v,e]:G[u])if(w[e]<0&&!nG[v]){nG[u]=nG[v]=1;break;}
 }}J h=min(hc,r-l-1),s0=0;ll vl=r-l;for(J i=l;i<r;i++){J u=O[i];iN[u]=1;vl+=G[u].size();s0+=nG[u];}if(!bs){if(3LL*(r-l)>=n){J z=l;for(J u=n-1;u>=0;--u)if(iN[u])O[z++]=u;assert(z==r);}
@@ -254,6 +265,58 @@ Z(d,ii);return 0;}}parent[s]=s;for(auto[a,b]:pt)parent[b]=a;return 1;}
 B vp(J s){for(J i=0;i<(J)Sz(X);++i){auto[x,y]=X[i];if(d[x]!=ii&&d[x]+w[i]<d[y]){if(y==s)Q();for(J j=0;x!=s;++j,x=parent[x])if(x==y||j>=n)Q();Z(hp,0);Z(d,ii);Z(parent,-1);parent[s]=s;return 0;}}
 return 1;}
 struct Ne{J v=-1;ll c=0;};
+// A zero-cost edge from s to every vertex gives initial distances of zero.
+B try_dag(J s){
+    const J m=J(Sz(w));
+    V<char> seen(n);
+    seen[s]=1;
+    Y loss=0;
+    for(J e=0;e<m;++e){
+        auto [u,v]=X[e];
+        if(u==s){
+            if(w[e]<0)return 0;
+            if(!w[e])seen[v]=1;
+        }else if(w[e]<0)loss-=w[e];
+    }
+    if(std::find(seen.begin(),seen.end(),0)!=seen.end())return 0;
+
+    // A simple path or cycle containing an edge of weight >= loss cannot be negative.
+    struct Row{ll value=0;J pred=-1,head=-1,in=0;};
+    struct Arc{ll cost;J to,next;};
+    V<Row> row(n);
+    V<Arc> edges;
+    edges.reserve(m-n+1);
+    for(J e=0;e<m;++e){
+        auto [u,v]=X[e];
+        if(u==s||w[e]>=loss)continue;
+        if(u==v){if(w[e]<0)Q();continue;}
+        edges.push_back({ll(w[e]),v,row[u].head});
+        row[u].head=J(edges.size())-1;
+        ++row[v].in;
+    }
+    Vi q;
+    q.reserve(n);
+    for(J u=0;u<n;++u)if(!row[u].in)Pb(q,u);
+    for(J i=0;i<J(q.size());++i){
+        J u=q[i];
+        for(J j=row[u].head;j!=-1;j=edges[j].next){
+            J v=edges[j].to;
+            ll z=row[u].value+edges[j].cost;
+            if(z<row[v].value){
+                if(v==s)Q();
+                row[v].value=z;
+                row[v].pred=u;
+            }
+            if(!--row[v].in)Pb(q,v);
+        }
+    }
+    if(J(q.size())<n)return 0;
+    for(J u=0;u<n;++u){
+        d[u]=row[u].value;
+        parent[u]=row[u].pred<0?s:row[u].pred;
+    }
+    return 1;
+}
 B sy(J s){
 struct Rw{J v=-1,dE=0;ll wt=0;};const J m=J(Sz(w));J ct=1;d[s]=0;auto reset=[&](){Z(d,ii);Z(parent,-1);parent[s]=s;return 0;};for(J j=0;j<m;j++)if(X[j].first==s){J v=X[j].second;if(w[j]>=d[v])continue;if(v==s)Q();if(d[v]==ii)++ct;
 d[v]=w[j];parent[v]=s;}if(ct<n)return reset();V<Rw>a(n);for(J j=0;j<m;j++){auto[u,v]=X[j];if(u==s||v==s)continue;Y z=w[j]-d[v];if(z>-d[u])continue;if(u==v){if(w[j]<0)Q();continue;}auto&r=a[u];if(r.v<0||z<r.wt-d[r.v]){r.v=v;r.wt=(ll)w[j];}
@@ -268,7 +331,7 @@ struct Ar{J v=-1;ll wt=0;};V<Ar>nx(n);for(J j=0;j<m;j++){auto[u,v]=X[j];if(tm[u]
 }if(!--dE[b])Pb(qu,b);}}if((J)Sz(qu)!=bl)return 0;for(J u=0;u<n;u++){Y x=di[tm[u]];if(x==ii){d[u]=ii;parent[u]=-1;}else d[u]+=x;}for(J e:en)if(e>=0)parent[X[e].second]=X[e].first;parent[s]=s;
 return 1;}
 B ph(J s){if(n<64||Sz(w)<std::size_t(n-1))return 0;if(32LL*((ll)Sz(w)-n+1)<n){V<Ne>nx(n);for(auto[u,v]:X)++hp[v];for(J i=0;i<(J)Sz(X);++i){auto[u,v]=X[i];if(hp[v]==1||nx[u].v<0)nx[u]={v,(ll)w[i]};
-}d[s]=0;J u=s;while(1){auto[v,c]=nx[u];if(v<0)break;if(parent[v]!=-1){if(d[u]+c<d[v])Q();break;}parent[v]=u;d[v]=d[u]+c;u=v;}}else{J ct=0;for(auto[u,v]:X)ct+=u==s;if(ct<n/2)return 0;if(ct>=n-1&&Sz(w)>=std::size_t(2*n)&&ri(s,J(Sz(w))))return 1;if(ct>=n-1&&(ll)Sz(w)>=3LL*n-8&&sy(s))return 1;
+}d[s]=0;J u=s;while(1){auto[v,c]=nx[u];if(v<0)break;if(parent[v]!=-1){if(d[u]+c<d[v])Q();break;}parent[v]=u;d[v]=d[u]+c;u=v;}}else{J ct=0;for(auto[u,v]:X)ct+=u==s;if(ct<n/2)return 0;if(ct>=n-1&&try_dag(s))return 1;if(ct>=n-1&&Sz(w)>=std::size_t(2*n)&&ri(s,J(Sz(w))))return 1;if(ct>=n-1&&(ll)Sz(w)>=3LL*n-8&&sy(s))return 1;
 V<Ne>nx(n);d[s]=0;for(J i=0;i<(J)Sz(X);++i){auto[u,v]=X[i];ll c=(ll)w[i];if(u==s){if(c<d[v]){if(v==s)Q();d[v]=c;parent[v]=s;}}else if(nx[u].v<0||c<nx[u].c)nx[u]={v,c};}for(J i=0;i<2*n;++i){J u=i<n?i:2*n-1-i;auto[v,c]=nx[u];if(v<0||d[u]==ii)continue;
 Y nd=d[u]+c;if(nd<d[v]){if(v==s||u==v)Q();d[v]=nd;parent[v]=u;}}}return vp(s);}
 B tr(J s){Z(d,ii);Z(parent,-1);struct State{J dg,ls;};V<State>a(n);Vi od;od.reserve(n);for(J flip=0;flip<2;flip++){for(J v=0;v<n;v++)a[v]={hp[v],0};J u=s;od.clear();d[s]=0;parent[s]=s;B dirty=0;while(u>=0){Pb(od,u);a[u].ls=-1;
@@ -311,7 +374,7 @@ sh[v]=J(va);M=min(M,sh[v]);}}if(!go){cl=1;break;}hd.assign(1-M,-1);lk.clear();au
 g.so[u]=ps;}};ft(G);ft(re);J ct=J(Sz(O));sv(0,ct,ct-1);ol.swap(O);}for(J u:O){p[u]+=sh[u];assert(p[u]>=-2LL*(q-1)&&p[u]<=0);}}
 Vd br(J s){try{parent[s]=s;G.bu(n,X,0,&hp);if((ef&&tr(s))||dr(s))return ta();Y M=of(s);cm();J N=(J)Sz(O);if(ef&&gt(s))return ta();if(M==0)return dj(s);const ll vo=N+(ll)Sz(w);if(ti(s,N,vo,M))return ta();
 p.resize(n);if(qi(0,N,N-1,-1,4*vo))return rw(s);if(!ef&&gt(s))return ta();Vd rm;dv=nm(s,M,rm);if(!dv)return ta();auto uo=[&](Vd an){if(dv>1)for(J v:O)an[v]=an[v]*dv+rm[v]-rm[s];return an;};if(M==0)return uo(dj(s));
-used_scaling=1;ll ns=0;J nt=0;B ru=0;Y F=1;const J m=J(w.size());Gr al=std::move(G);Vi rc=std::move(O);O.clear();O.reserve(N);Vd po(n),bs;bs.swap(w);w.resize(m);le.resize(m);const Vd wt=bs;Vd df(n);Vi si(n),so(n),mi(n),mo(n);
+used_scaling=1;rn.left=N*vo;ll ns=0;J nt=0;B ru=0;Y F=1;const J m=J(w.size());Gr al=std::move(G);Vi rc=std::move(O);O.clear();O.reserve(N);Vd po(n),bs;bs.swap(w);w.resize(m);le.resize(m);const Vd wt=bs;Vd df(n);Vi si(n),so(n),mi(n),mo(n);
 Vi heads;Y mass=ii;Vi li(m),se;std::iota(li.begin(),li.end(),0);se.reserve(m);Vi l0(n,0);for(J u:rc)iN[u]=0;for(Gr*g:{&G,&re}){g->o.assign(n+1,0);g->so.resize(n);g->S.resize(m);}const J bN=1+l2(N);const J K=bN*(1+l2(bN));
 J root=1;while(root*root*root<bN)++root;const J factor=J(min(1LL+l2(bN),1+1LL*root*N/(N+1LL*m)));const J credit=K*factor;fb=(4LL+bN)*(N+1LL*m);for(J u:rc)p[u]=0;Y nE=-M;while(nE>0&&(nE>1||F<=N)){const J bu=ns?J(min(1LL*INT_MAX/4,ns*credit)):bN;
 J lim=bu+1,avoid=0;if(nE==1){const J slots=J(F),stamp=1+nt;Vi in(slots),from(slots),bd(slots);J todo=slots;for(J e:li){auto[u,v]=X[e];if(mi[v]==stamp&&mo[u]==stamp)continue;if(bs[e]+po[u]-po[v]!=-1)continue;
@@ -324,7 +387,17 @@ break;}B finer=(nE==1);if(finer){++nt;F*=3;for(J v:rc)po[v]*=3;if(mass<ii)mass=m
 J bd=0;++ns;J remain=0;for(J e:li){auto[u,v]=X[e];if(finer)bs[e]*=3;Y x=bs[e]+po[u]-po[v];if(mass<ii&&x>=mass){continue;}li[remain++]=e;if(ut==1)w[e]=1+x;else{Y y=x+bias;Y z=y>0?y+ut-1:y;if(z>=LLONG_MIN&&z<=LLONG_MAX&&ut<=LLONG_MAX)w[e]=(ll)z/(ll)ut;
 else w[e]=z/ut;}if(w[e]<0){J b=J(-w[e]);assert(b<=2);if(b>l0[v]){bd+=b-l0[v];l0[v]=b;}}}li.resize(remain);assert(bd>0);se.clear();O.clear();auto include=[&](J u){if(!iN[u]){iN[u]=1;Pb(O,u);G.o[u]=re.o[u]=0;
 }};for(J e:li)if(w[e]<bd){auto[u,v]=X[e];include(u);include(v);++G.o[u];++re.o[v];le[e]=J(max<Y>(0,w[e]));Pb(se,e);}J no=0,nr=0;for(J u:O){iN[u]=0;no+=G.o[u];nr+=re.o[u];G.so[u]=G.o[u]=no;re.so[u]=re.o[u]=nr;
-}for(J j=(J)se.size()-1;j>=0;--j){J e=se[j];auto[u,v]=X[e];G.S[--G.o[u]]={v,e};re.S[--re.o[v]]={u,e};}sH();if(ns==1){V<unsigned char>tight(m);Vi seq;seq.reserve(N);for(J u:rc){hp[u]=0;d[u]=0;parent[u]=u;
+}for(J j=(J)se.size()-1;j>=0;--j){J e=se[j];auto[u,v]=X[e];G.S[--G.o[u]]={v,e};re.S[--re.o[v]]={u,e};}
+try{sH();}
+catch(const WorkLimit&){
+    // Restore the graph before rounding and finish with FIFO relaxation.
+    G=std::move(al);O=std::move(rc);w=wt;
+    Z(d,ii);Z(parent,-1);parent[s]=s;
+    for(J u:O)iN[u]=1;
+    qi(0,N,N-1,s,LLONG_MAX);
+    return uo(ta());
+}
+if(ns==1){V<unsigned char>tight(m);Vi seq;seq.reserve(N);for(J u:rc){hp[u]=0;d[u]=0;parent[u]=u;
 }for(J e:li){auto[u,v]=X[e];if(bs[e]+bias<=ut*(p[v]-p[u])){tight[e]=1;++hp[v];}}for(J u:rc)if(hp[u]==0)Pb(seq,u);for(J i=0;i<J(seq.size());++i){J u=seq[i];hp[u]=-1;for(auto[v,e]:al[u]){if(hp[v]<0)continue;
 Y t=d[u]+wt[e];if(t<d[v]){d[v]=t;parent[v]=parent[u];}if(tight[e]&&!--hp[v])Pb(seq,v);}}if(J(seq.size())<N){Q();}Y gap=0;J target=-1,root=-1;for(J e:li){auto[u,v]=X[e];Y y=d[v]-wt[e]-d[u];if(y<=0)continue;
 if(parent[u]==v||u==v){Q();}if(target==-1)target=v;else if(target!=v)target=-2;if(y>gap){gap=y;root=parent[u];}}if(target>=0){Y fixed=d[target]-gap;B clean=1;for(auto[v,e]:al[target]){Y t=fixed+wt[e];if(t>=(v==target?fixed:d[v]))continue;

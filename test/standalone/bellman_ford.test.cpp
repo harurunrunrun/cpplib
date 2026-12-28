@@ -207,6 +207,36 @@ int main(){
         assert(expected.dist.back() > std::numeric_limits<int>::max());
         check_negative_sssp(n, edges, 0, expected);
     }
+    {
+        // The positive edges between successive pairs belong to the shortest path.
+        constexpr int n = 65;
+        std::vector<BellmanFordEdge<long long>> edges;
+        for(int v = 1; v < n; v++){
+            edges.push_back({0, v, 0});
+            edges.push_back({v, 0, n});
+        }
+        for(int v = 2; v < n; v += 2){
+            edges.push_back({v - 1, v, -2});
+            if(v + 2 < n){
+                edges.push_back({v, v + 1, 1});
+                edges.push_back({v, v + 2, 0});
+            }
+        }
+        edges.push_back({n - 1, 1, 64});
+        edges.push_back({n - 1, 0, 33});
+        const auto expected = bellman_ford(n, edges, 0);
+        assert(!expected.has_negative_cycle && expected.dist.back() == -33);
+        check_negative_sssp(n, edges, 0, expected);
+        edges.back().cost--;
+        const auto negative = bellman_ford(n, edges, 0);
+        assert(negative.has_negative_cycle);
+        check_negative_sssp(n, edges, 0, negative);
+
+        // Keep a nonnegative cycle after pruning.
+        edges.pop_back();
+        edges.back().cost--;
+        check_negative_sssp(n, edges, 0, expected);
+    }
     int test_count;
     if(std::cin >> test_count){
         constexpr long long INF = 1LL << 60;
