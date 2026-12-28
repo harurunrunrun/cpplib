@@ -145,7 +145,7 @@ B sw(J s,J rN=-1){const J N=J(Sz(O));for(J u:O)mk[u]=(d[u]!=ii);if(rN<0)rN=l2(N)
 mk[u]=0;for(auto[v,e]:G[u])if(d[u]+w[e]<d[v]){if(v==s||u==v)Q();im(u,v,d[u]+w[e],N-1);parent[v]=u;mk[v]=1;cg=1;}}}if(!cg)return 1;}for(J v:O)mk[v]=0;mk[s]=2;for(J v:O)if(!mk[v]&&d[v]!=ii){J x=v;while(!mk[x]){mk[x]=1;x=parent[x];}if(mk[x]==1)Q();for(x=v;mk[x]==1;x=parent[x])mk[x]=2;
 }for(J v:O)mk[v]=0;return 0;}
 Vi bA(const Gr&g,J x,J R){auto&q=bq;
-const ll price=q.us?1:1+l2(n);
+const ll price=q.us?1:1+l2(1+l2(n));
 if(q.us)rn.charge(1+R/4096);
 Vi sn;tM[x]=0;q.pu(0,x);while(!Em(q)){auto[a,u]=q.pp();if(tM[u]!=a)continue;Pb(sn,u);rn.charge(price*(1LL+g[u].size()));for(auto[v,e]:g[u])if(iN[v]&&le[e]<=R-a){if(a+le[e]<tM[v]){tM[v]=a+le[e];q.pu(tM[v],v);}
 }}for(J u:sn)tM[u]=INT_MAX;return sn;}
@@ -163,17 +163,23 @@ J st=a;for(J u:C)if(!mk[u])O[a++]=u;if(a>st)Pb(pR,{st,a,h});st=a;for(J u:C)if(mk
 struct Wa{J gn,hp,ng;};V<Wa>pd;
 void mr(J l,J r,J h,J lb=-1){J ct=r-l;if(Em(pd))pd.resize(n);Vi sd,fi,hd;V<II>lk;sd.reserve(ct);fi.reserve(ct);for(J i=l;i<r;i++){J u=O[i];d[u]=0;pd[u]={0,0,0};Pb(sd,u);}auto ee=[&](J u,J v,J e){auto&c=pd[v];Y df=d[v]-d[u]-w[e];if(c.gn<0||df<=c.gn)return 0;
 J lN=hp[u]+1,ns=nh[u]+J(w[e]<0);if(lN>h||ns>nl||u==v)Q();assert(df<=2*ct);c={J(df),lN,ns};return 1;};B P=1;J pK=0;while(!Em(sd)){if(lb>=0&&!P&&!lb--)Q();
-const J sz=P?2*ct:pK;B dl=P||sz<=64+4LL*J(Sz(sd));if(dl){hd.assign(sz+1,-1);lk.clear();}else rn.charge(1+sz/4096);J cr=0;auto ky=[&](J v){return(P?-J(p[v]):pK)-pd[v].gn;};auto pu=[&](J v){J a=ky(v);assert(a>=0&&a<=sz);if(dl){J z=J(Sz(lk));lk.emplace_back(v,hd[a]);hd[a]=z;
+const J sz=P?2*ct:pK;
+B dl=P||sz<=64+4LL*J(Sz(sd));
+if(dl){hd.assign(sz+1,-1);lk.clear();}
+// A summary word covers 4096 keys. Switch queues when the scan would exceed the seed count.
+bq.us=dl||sz/4096<=J(Sz(sd));
+const ll price=bq.us?1:1+l2(1+l2(n));
+J cr=0;auto ky=[&](J v){return(P?-J(p[v]):pK)-pd[v].gn;};auto pu=[&](J v){J a=ky(v);assert(a>=0&&a<=sz);if(dl){J z=J(Sz(lk));lk.emplace_back(v,hd[a]);hd[a]=z;
 }else bq.pu(a,v);};for(J v:sd)pu(v);fi.clear();while(1){J a,u;if(dl){while(cr<=sz&&hd[cr]<0)++cr;if(cr>sz)break;a=cr;auto x=lk[hd[a]];u=x.first;hd[a]=x.second;}else{if(Em(bq))break;
-std::tie(a,u)=bq.pp();}auto&f=pd[u];if(f.gn<0||a!=ky(u))continue;d[u]-=f.gn;hp[u]=f.hp;nh[u]=f.ng;f.gn=-1;Pb(fi,u);rn.charge(1LL+G[u].size());for(auto[v,e]:G[u])if(iN[v]&&pd[v].gn>=0&&w[e]+p[u]>=p[v]&&ee(u,v,e))pu(v);}for(J u:fi)pd[u].gn=0;
+std::tie(a,u)=bq.pp();}auto&f=pd[u];if(f.gn<0||a!=ky(u))continue;d[u]-=f.gn;hp[u]=f.hp;nh[u]=f.ng;f.gn=-1;Pb(fi,u);rn.charge(price*(1LL+G[u].size()));for(auto[v,e]:G[u])if(iN[v]&&pd[v].gn>=0&&w[e]+p[u]>=p[v]&&ee(u,v,e))pu(v);}for(J u:fi)pd[u].gn=0;
 sd.clear();pK=0;for(J u:fi)for(auto[v,e]:G[u])if(iN[v]&&w[e]+p[u]<p[v]){B fe=pd[v].gn==0;if(ee(u,v,e)){if(fe)Pb(sd,v);pK=max(pK,pd[v].gn);}}P=0;}}
 void sv(J l,J r,J hc,J bs=0,J sg=0,J H=0){if(!bs){if(Em(nG)){nG.resize(n);nh.resize(n);}for(J i=l;i<r;i++)nG[O[i]]=0;for(J i=l;i<r;i++){J u=O[i];if(!nG[u])for(auto[v,e]:G[u])if(w[e]<0&&!nG[v]){nG[u]=nG[v]=1;break;}
 }}J h=min(hc,r-l-1),s0=0;ll vl=r-l;for(J i=l;i<r;i++){J u=O[i];iN[u]=1;vl+=G[u].size();s0+=nG[u];}if(!bs){if(3LL*(r-l)>=n){J z=l;for(J u=n-1;u>=0;--u)if(iN[u])O[z++]=u;assert(z==r);}
 bq.ws=2LL*s0*s0<=4096LL*vl*(1+l2(s0));pk=pP(l,r,s0);bq.iI(J(min(4LL*(r-l),6LL*max(1,s0)+1)),n);for(J i=l;i<r;i++){J u=O[i];bq.hv[u]=1LL+G[u].size()+re[u].size()>=bq.th;}J lg=1+l2(s0);if(s0&&pk<=lg*(1+l2(lg))){nl=2*s0;J h0=0;for(J i=l;i<r;i++)h0=max(h0,pi[O[i]]);for(J i=l;i<r;i++){J u=O[i];p[u]=pi[u]-h0;}
-bq.us=1;mr(l,r,h,2*pk);for(J i=l;i<r;i++){J u=O[i];p[u]=d[u];iN[u]=0;}return;}}if(sg==0){bs=s0;H=min(h,2*s0);}if(!s0){for(J i=l;i<r;i++){J u=O[i];p[u]=0;iN[u]=0;}return;}
+mr(l,r,h,2*pk);for(J i=l;i<r;i++){J u=O[i];p[u]=d[u];iN[u]=0;}return;}}if(sg==0){bs=s0;H=min(h,2*s0);}if(!s0){for(J i=l;i<r;i++){J u=O[i];p[u]=0;iN[u]=0;}return;}
 J ss=1+l2(l2(bs));J sM=max(32,8*ss*mf);ll wl=4*vl;if(!qi(l,r,h,-1,h<=sM?LLONG_MAX:wl)){B lr=bq.ws||1LL*s0*H<=4096LL*vl;if(2*s0<=sM){for(J i=l;i<r;i++)p[O[i]]=0;}else{if(Em(tM))tM.assign(n,INT_MAX);
 bq.us=lr;auto pR=sp(l,r,H,bs,ss,sg,h,s0);for(auto[a,b,g]:pR){if(g<0)sv(a,b,h,bs,sg+1,H);else sv(a,b,g,-1);for(J i=a;i<b;i++)p[O[i]]-=2*(a-l);}for(J i=l;i<r;i++)iN[O[i]]=1;}
-bq.us=1;nl=2*s0;mr(l,r,h);}for(J i=l;i<r;i++){J u=O[i];p[u]=d[u];iN[u]=0;}}bool rounded=0;
+nl=2*s0;mr(l,r,h);}for(J i=l;i<r;i++){J u=O[i];p[u]=d[u];iN[u]=0;}}bool rounded=0;
 Vd dd(J s){BH<Y>h;h.bt=l2(J(Sz(O)));h.a.resize(n);h.a[s].ky=d[s]=0;parent[s]=s;h.fe(s);while(h.r0>=0){J u=h.r0;h.er();for(auto[v,e]:G[u]){Y z=d[u]+w[e];if(z>=d[v])continue;
 B P=d[v]==ii;h.a[v].ky=d[v]=z;parent[v]=u;if(P)h.fe(v);else h.ds(v);}}return ta();}
 Vd dj(J s){Z(d,ii);Z(parent,-1);if(Sz(w)>8*Sz(O))return dd(s);Vi ps(n,-1),he;auto ud=[&](J v){J i=ps[v];if(i<0){i=(J)Sz(he);Pb(he,v);}while(i>0&&d[v]<d[he[(i-1)/2]]){J a=he[(i-1)/2];he[i]=a;ps[a]=i;i=(i-1)/2;}
