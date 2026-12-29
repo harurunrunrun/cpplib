@@ -162,35 +162,56 @@ template<class Time>
 bool first_fit_decreasing_with_capacity(
     const std::vector<Time>& processing_time,
     std::size_t machine_count,
+    const std::vector<std::size_t>& order,
     long double capacity,
     ParallelMachineSchedule<Time>& schedule
 ) {
-    std::vector<std::size_t> order(processing_time.size());
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    std::stable_sort(
-        order.begin(), order.end(),
-        [&](std::size_t first, std::size_t second){
-            return processing_time[second] < processing_time[first];
-        }
-    );
-    std::vector<long double> normalized_load;
-    std::vector<std::size_t> assignment(processing_time.size());
+    std::size_t base = 1;
+    while(base < std::min(machine_count, order.size())) base *= 2;
+    // For a few machines a direct scan is cheaper than maintaining the tree.
+    const bool indexed = base > 32;
+    std::vector<long double> minimum(2 * base, 0.0L);
+    std::size_t used = 0;
+    std::vector<std::size_t> assignment(order.size());
     for(const std::size_t job : order){
         const long double duration = scheduling_internal::as_long_double(processing_time[job]);
-        std::size_t selected = normalized_load.size();
-        for(std::size_t machine = 0; machine < normalized_load.size();
-            ++machine){
-            if(normalized_load[machine] + duration <= capacity){
-                selected = machine;
-                break;
+        std::size_t selected = used;
+        if(!indexed){
+            for(std::size_t machine = 0; machine < used; ++machine){
+                if(minimum[base + machine] + duration <= capacity){
+                    selected = machine;
+                    break;
+                }
             }
+        }else if(minimum[base] + duration <= capacity){
+            selected = 0;
+        }else if(minimum[1] + duration <= capacity){
+            // The left subtree fits iff its minimum load fits. Keep the
+            // addition here: subtracting from capacity can round differently.
+            std::size_t node = 1;
+            while(node < base){
+                node *= 2;
+                if(!(minimum[node] + duration <= capacity)) ++node;
+            }
+            selected = node - base;
         }
-        if(selected == normalized_load.size()){
-            if(normalized_load.size() == machine_count) return false;
-            normalized_load.push_back(0.0L);
+        // Unused leaves (including padding) have zero load. The first such
+        // leaf is exactly the next machine the linear scan would open.
+        if(selected == used){
+            if(used == machine_count) return false;
+            ++used;
         }
-        normalized_load[selected] += duration;
         assignment[job] = selected;
+
+        std::size_t node = base + selected;
+        minimum[node] += duration;
+        if(!indexed || duration == 0.0L) continue;
+        while(node > 1){
+            node /= 2;
+            const long double next = std::min(minimum[2 * node], minimum[2 * node + 1]);
+            if(next == minimum[node]) break;
+            minimum[node] = next;
+        }
     }
     schedule.machine_of_job = std::move(assignment);
     schedule.jobs_on_machine.assign(machine_count, {});
@@ -403,8 +424,10 @@ template<class Time>
         total += normalized;
         maximum = std::max(maximum, normalized);
     }
+    // LPT and every FFD probe use the same stable decreasing order.
+    const auto order = internal::lpt_order(processing_time);
     MultiFitScheduleResult<Time> result;
-    result.schedule = lpt_schedule(processing_time, machine_count);
+    result.schedule = list_schedule(processing_time, machine_count, order);
     long double upper = scheduling_internal::as_long_double(result.schedule.makespan);
     long double lower = std::max(
         maximum, total / static_cast<long double>(machine_count)
@@ -417,7 +440,7 @@ template<class Time>
         const long double middle = (lower + upper) * 0.5L;
         ParallelMachineSchedule<Time> candidate;
         if(first_fit_decreasing_with_capacity(
-            processing_time, machine_count, middle, candidate
+            processing_time, machine_count, order, middle, candidate
         )){
             upper = middle;
             result.schedule = std::move(candidate);

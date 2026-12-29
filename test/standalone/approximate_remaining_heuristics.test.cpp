@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <vector>
@@ -139,6 +140,26 @@ void fixed_tests(){
         approximate::scheduling::multifit_schedule(durations, 3, 12);
     const auto lpt = approximate::scheduling::lpt_schedule(durations, 3);
     assert(multifit.schedule.makespan <= lpt.makespan);
+
+    // FFD pairs consecutive jobs, unlike LPT. The last tiny job fits by
+    // rounded addition even though subtracting it from capacity gives < 1.
+    std::vector<long double> tied(130, 0.5L);
+    tied.push_back(std::numeric_limits<long double>::epsilon() / 2);
+    tied.push_back(0.0L);
+    const auto fit = approximate::scheduling::multifit_schedule(tied, 65, 3);
+    assert(fit.fitted_capacity == 1.0L && fit.iterations == 3);
+    for(std::size_t job = 0; job < 130; ++job){
+        assert(fit.schedule.machine_of_job[job] == job / 2);
+    }
+    assert((fit.schedule.jobs_on_machine[0] == std::vector<std::size_t>{0, 1, 130, 131}));
+    assert(fit.schedule.machine_load == std::vector<long double>(65, 1.0L));
+
+    // Each probe needs 66 machines. Padding leaves must not accept a job.
+    const auto fallback = approximate::scheduling::multifit_schedule(
+        std::vector<int>(66, 2), 65, 4
+    );
+    assert(fallback.fitted_capacity == 4.0L && fallback.iterations == 4);
+    assert((fallback.schedule.jobs_on_machine[0] == std::vector<std::size_t>{0, 65}));
 
     const std::vector<int> items{51, 49, 40, 34, 33, 20, 18, 10, 5};
     constexpr int capacity = 100;
