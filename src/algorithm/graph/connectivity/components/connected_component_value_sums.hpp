@@ -18,48 +18,69 @@ inline std::vector<long long> connected_component_value_sums(
         throw std::length_error("connected component graph is too large");
     }
     const int size = static_cast<int>(values.size());
-    std::vector<int> parent(static_cast<std::size_t>(size), -1);
-    const auto leader = [&](auto&& self, int vertex) -> int {
-        if(parent[static_cast<std::size_t>(vertex)] < 0) return vertex;
-        return parent[static_cast<std::size_t>(vertex)] =
-            self(self, parent[static_cast<std::size_t>(vertex)]);
+    const auto sorted_values = [&]{
+        auto result = values;
+        if(!std::is_sorted(result.begin(), result.end())) std::sort(result.begin(), result.end());
+        return result;
     };
-    for(const auto [left_vertex, right_vertex]: edges){
-        if(left_vertex < 0 || size <= left_vertex || right_vertex < 0 ||
-           size <= right_vertex)[[unlikely]]{
+    if(edges.empty()) return sorted_values();
+
+    std::vector<int> parent(size, -1);
+    // Halve the path while walking to a negative root entry.
+    const auto leader = [&](int v){
+        while(parent[v] >= 0){
+            const int next = parent[v];
+            if(parent[next] < 0) return next;
+            parent[v] = parent[next];
+            v = parent[v];
+        }
+        return v;
+    };
+    int components = size;
+    for(const auto& [u, v]: edges){
+        if(u < 0 || size <= u || v < 0 || size <= v)[[unlikely]]{
             throw std::out_of_range(
                 "connected_component_value_sums edge out of range"
             );
         }
-        int left = leader(leader, left_vertex);
-        int right = leader(leader, right_vertex);
+        if(components == 1 || u == v) continue;
+        int left = leader(u), right = leader(v);
         if(left == right) continue;
-        if(parent[static_cast<std::size_t>(right)] <
-           parent[static_cast<std::size_t>(left)]){
-            std::swap(left, right);
-        }
-        parent[static_cast<std::size_t>(left)] +=
-            parent[static_cast<std::size_t>(right)];
-        parent[static_cast<std::size_t>(right)] = left;
+        if(parent[right] < parent[left]) std::swap(left, right);
+        parent[left] += parent[right];
+        parent[right] = left;
+        --components;
     }
-    std::vector<long long> sums(static_cast<std::size_t>(size));
-    for(int vertex = 0; vertex < size; ++vertex){
-        const int root = leader(leader, vertex);
-        const long long value = values[static_cast<std::size_t>(vertex)];
-        long long& sum = sums[static_cast<std::size_t>(root)];
+    if(components == size) return sorted_values();
+
+    const auto add = [](long long& sum, long long value){
+#if defined(__GNUC__) || defined(__clang__)
+        if(__builtin_add_overflow(sum, value, &sum))[[unlikely]]{
+            throw std::overflow_error("connected component sum overflow");
+        }
+#else
         if((value > 0 && sum > std::numeric_limits<long long>::max() - value) ||
            (value < 0 && sum < std::numeric_limits<long long>::min() - value)){
             throw std::overflow_error("connected component sum overflow");
         }
         sum += value;
+#endif
+    };
+    if(components == 1){
+        long long sum = 0;
+        for(long long value: values) add(sum, value);
+        return {sum};
     }
-    std::vector<long long> answer;
-    for(int vertex = 0; vertex < size; ++vertex){
-        if(parent[static_cast<std::size_t>(vertex)] < 0){
-            answer.push_back(sums[static_cast<std::size_t>(vertex)]);
-        }
+    // Root sizes are no longer needed. Encode output index k as -(k + 1).
+    // Accumulate in vertex order to preserve intermediate overflow checks.
+    int index = 0;
+    for(int& entry: parent) if(entry < 0) entry = --index;
+    std::vector<long long> answer(components);
+    for(int v = 0; v < size; ++v){
+        const int root = parent[v] < 0 ? v : leader(parent[v]);
+        add(answer[-parent[root] - 1], values[v]);
     }
-    std::sort(answer.begin(), answer.end());
+    if(!std::is_sorted(answer.begin(), answer.end())) std::sort(answer.begin(), answer.end());
     return answer;
 }
 

@@ -476,7 +476,13 @@ def generate_iapcr2f(out_dir: Path) -> None:
         return "\n".join(lines) + "\n", "\n".join(answers) + "\n"
 
     source = random.Random(12511)
-    cases: list[Case] = [([10], []), ([1, 2, 3, 4], [(0, 1), (2, 3)])]
+    cases: list[Case] = [
+        ([10], []),
+        ([1, 2, 3, 4], [(0, 1), (2, 3)]),
+        ([4, 1, 3, 2], [(1, 1), (2, 2)]),
+        ([9, 5, 7, 2], [(0, 2), (1, 3), (3, 0), (1, 2)]),
+        ([7, 3, 4, 1, 2, 5, 6], [(4, 0), (3, 2), (4, 3), (0, 4), (6, 1)]),
+    ]
     for _ in range(35):
         size = source.randint(1, 10)
         values = [source.randint(1, 10**6) for _ in range(size)]
