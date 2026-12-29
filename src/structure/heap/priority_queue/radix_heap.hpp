@@ -25,13 +25,17 @@ class RadixHeap {
     static int bucket_index(Key key, Key last) {
         return std::bit_width(static_cast<Key>(key ^ last));
     }
-    void pull() {
+    std::vector<Entry>& first_bucket() {
         int index = 1;
         while (buckets_[index].empty()) ++index;
-        auto& source = buckets_[index];
+        return buckets_[index];
+    }
+    void pull(std::vector<Entry>& source) {
         const Key first = source.front().first;
-        const auto different = std::find_if(source.begin() + 1, source.end(),
-            [first](const Entry& entry) { return entry.first != first; });
+        // In bucket 1, every key differs from last_ only in the lowest bit.
+        const auto different = &source == &buckets_[1] ? source.end() :
+            std::find_if(source.begin() + 1, source.end(),
+                [first](const Entry& entry) { return entry.first != first; });
         if (different == source.end()) {
             last_ = first;
             buckets_[0].swap(source);
@@ -43,17 +47,20 @@ class RadixHeap {
         Key next = first;
         for (auto it = different; it != source.end(); ++it) next = std::min(next, it->first);
         last_ = next;
-        auto entries = std::move(source);
-        source.clear();
-        for (auto& entry : entries) {
-            buckets_[bucket_index(entry.first, last_)].push_back(
-                std::move(entry)
-            );
+        // Every key shares the highest differing bit with next, so all
+        // destinations have smaller indices and cannot invalidate source.
+        for (auto& entry : source) {
+            buckets_[bucket_index(entry.first, next)].push_back(std::move(entry));
         }
-        if (entries.capacity() <= retained_capacity) {
-            entries.clear();
-            source.swap(entries);
-        }
+        if (source.capacity() > retained_capacity) std::vector<Entry>().swap(source);
+        else source.clear();
+    }
+
+    Entry take_back(std::vector<Entry>& bucket) {
+        auto result = std::move(bucket.back());
+        bucket.pop_back();
+        --size_;
+        return result;
     }
 
 public:
@@ -73,16 +80,21 @@ public:
     }
     const std::pair<Key, Value>& top() {
         if (empty()) throw std::out_of_range("RadixHeap::top on empty heap");
-        if (buckets_[0].empty()) pull();
+        if (buckets_[0].empty()) pull(first_bucket());
         return buckets_[0].back();
     }
     std::pair<Key, Value> pop() {
         if (empty()) throw std::out_of_range("RadixHeap::pop on empty heap");
-        if (buckets_[0].empty()) pull();
-        auto result = std::move(buckets_[0].back());
-        buckets_[0].pop_back();
-        --size_;
-        return result;
+        if (buckets_[0].empty()) {
+            auto& source = first_bucket();
+            if (retained_capacity != 0 && std::is_nothrow_move_constructible_v<Entry> &&
+                source.size() == 1) {
+                last_ = source.back().first;
+                return take_back(source);
+            }
+            pull(source);
+        }
+        return take_back(buckets_[0]);
     }
 };
 
