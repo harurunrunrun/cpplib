@@ -17,6 +17,33 @@ void check_all(const RollbackArray<long long, 64, 512>& array, const std::vector
     }
 }
 
+struct CountedValue{
+    static inline int copies = 0;
+    int value;
+
+    explicit CountedValue(int x): value(x){}
+    CountedValue(CountedValue&&) noexcept = default;
+    CountedValue(const CountedValue& other): value(other.value){ ++copies; }
+};
+
+void test_dynamic_set(){
+    RollbackArray<CountedValue> array(2, CountedValue(3));
+    array.set(0, CountedValue(7));
+    CountedValue::copies = 0;
+    for(int i = 0; i < 256; ++i){
+        array.set(1, array.get(0));
+        assert(array.get(1).value == 7);
+    }
+    assert(CountedValue::copies == 256);
+    array.rollback(1);
+    assert(array.get(1).value == 3);
+    array.set(0, array.get(0));
+    array.undo();
+    assert(array.get(0).value == 7);
+    array.undo();
+    assert(array.get(0).value == 3);
+}
+
 void self_test(){
     RollbackArray<long long, 64, 512> array(std::vector<long long>{1, 2, 3, 4});
     std::vector<std::vector<long long>> states = {{1, 2, 3, 4}};
@@ -74,6 +101,7 @@ void self_test(){
 }
 
 int main(){
+    test_dynamic_set();
     {
         RollbackArray<bool> values(std::vector<bool>{true, false});
         for(int i = 0; i < 100; ++i) values.set(1, values.get(0));
