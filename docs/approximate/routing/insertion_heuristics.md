@@ -58,8 +58,10 @@ vector<int> farthest_insertion_tour(
 
 nearest / farthest の頂点選択には `distance[tour_vertex][candidate]` を使う。同値の場合は頂点番号、次に挿入位置が小さいものを優先する。
 
+`cheapest_insertion_tour` は各未訪問頂点について最良の挿入位置を記録する。1 回の挿入で分割される辺は 1 本なので、最良の辺が残っていれば新しい 2 辺との比較だけで更新できる。最良の辺が分割され、同じ位置の増分が変わった場合はその頂点について全位置を調べ直す。
+
 - `nearest_insertion_tour`, `farthest_insertion_tour`: 時間計算量 $O(N^2)$、追加空間計算量 $O(N)$
-- `cheapest_insertion_tour`: 時間計算量 $O(N^3)$、追加空間計算量 $O(N)$
+- `cheapest_insertion_tour`: 最悪時間計算量 $O(N^3)$、追加空間計算量 $O(N)$
 
 ## arbitrary insertion
 
@@ -92,7 +94,10 @@ vector<int> regret_insertion_tour(
 
 各未訪問頂点について、最良の挿入と第 `min(regret_k, current_tour_size)` 候補の挿入との増分の差（regret）を求め、regret が最大の頂点を最良の位置へ挿入する。`regret_k = 2`, `3` がそれぞれ Regret-2, Regret-3 に対応する。
 
-- 時間計算量: $O(N^3\log N)$
+regret が等しい場合は最良の増分が小さい頂点、さらに同じなら番号が小さい頂点を選ぶ。同じ増分の挿入位置では番号の小さい位置を優先する。
+
+- `regret_k` が 3 以下の場合、各未訪問頂点の上位 `regret_k` 個の挿入位置を記録する。記録した辺が分割されて同じ位置の増分が変わると、全位置を再評価する。最悪時間計算量は $O(N^3)$。
+- `regret_k` が 4 以上の場合、`std::nth_element` で指定順位の候補を求め、それより前の候補から最小値を探す。平均時間計算量は $O(N^3)$。
 - 追加空間計算量: $O(N)$
 
 ## 注意点
