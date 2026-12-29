@@ -76,42 +76,35 @@ inline long long narrow_answer(WideInteger answer){
 }
 
 inline bool feasible(
-    const std::vector<WideInteger>& prefix,
+    const std::vector<std::size_t>& ranks,
     const std::vector<WideInteger>& coordinates,
     std::size_t partition_count,
     WideInteger limit,
-    SuffixRangeTree& range_tree
+    SuffixRangeTree& range_tree,
+    std::vector<std::size_t>& first
 ){
-    range_tree.clear();
-    const auto coordinate_of = [&](WideInteger value){
-        return static_cast<std::size_t>(
-            std::lower_bound(coordinates.begin(), coordinates.end(), value)
-                - coordinates.begin()
-        );
-    };
+    // The lower bounds for sorted prefix sums minus a common limit
+    // are nondecreasing, so one scan supplies all suffix queries.
+    std::size_t left = 0;
+    for(std::size_t i = 0; i < coordinates.size(); ++i){
+        const WideInteger threshold = coordinates[i] - limit;
+        while(left < coordinates.size() && coordinates[left] < threshold) ++left;
+        first[i] = left;
+    }
 
-    range_tree.add(coordinate_of(prefix.front()), {0, 0});
+    range_tree.clear();
+    range_tree.add(ranks.front(), {0, 0});
     SegmentCountRange last;
-    for(std::size_t position = 1; position < prefix.size(); ++position){
-        const WideInteger minimum_predecessor = prefix[position] - limit;
-        const std::size_t first_coordinate = static_cast<std::size_t>(
-            std::lower_bound(
-                coordinates.begin(),
-                coordinates.end(),
-                minimum_predecessor
-            ) - coordinates.begin()
-        );
-        const SegmentCountRange predecessor = range_tree.suffix(first_coordinate);
-        if(!predecessor.reachable()){
-            if(position + 1 == prefix.size()) last = {};
-            continue;
-        }
+    for(std::size_t position = 1; position < ranks.size(); ++position){
+        const std::size_t rank = ranks[position];
+        const SegmentCountRange predecessor = range_tree.suffix(first[rank]);
+        if(!predecessor.reachable()) continue;
         const SegmentCountRange current{
             predecessor.minimum + 1,
             predecessor.maximum + 1
         };
-        range_tree.add(coordinate_of(prefix[position]), current);
-        if(position + 1 == prefix.size()) last = current;
+        range_tree.add(rank, current);
+        if(position + 1 == ranks.size()) last = current;
     }
     return last.reachable()
         && last.minimum <= partition_count
@@ -142,47 +135,94 @@ inline long long minimize_maximum_partition_sum(
         return *std::max_element(values.begin(), values.end());
     }
 
-    std::vector<WideInteger> prefix(values.size() + 1, 0);
-    WideInteger lower = 0;
+    using minimize_maximum_partition_sum_internal::narrow_answer;
+    WideInteger negative = 0;
     WideInteger upper = 0;
-    for(std::size_t index = 0; index < values.size(); ++index){
-        const WideInteger value = static_cast<WideInteger>(values[index]);
-        prefix[index + 1] = prefix[index] + value;
-        if(value < 0){
-            lower += value;
-        }else{
-            upper += value;
-        }
+    for(long long value: values){
+        if(value < 0) negative += value;
+        else upper += value;
     }
-    if(partition_count == 1){
-        return minimize_maximum_partition_sum_internal::narrow_answer(prefix.back());
+    const WideInteger total = negative + upper;
+    if(partition_count == 1) return narrow_answer(total);
+
+    // At least one part reaches the average. Truncation towards zero
+    // gives a valid integer lower bound for both signs.
+    WideInteger lower = total / static_cast<WideInteger>(partition_count);
+    const auto search = [&](const auto& can_partition){
+        while(lower < upper){
+            const WideInteger middle = lower + (upper - lower) / 2;
+            if(can_partition(middle)) upper = middle;
+            else lower = middle + 1;
+        }
+        return narrow_answer(lower);
+    };
+    if(negative == 0){
+        lower = std::max<WideInteger>(lower, *std::max_element(values.begin(), values.end()));
+        // Take the longest possible parts. Any part can be split further.
+        return search([&](WideInteger limit){
+            WideInteger sum = 0;
+            std::size_t count = 1;
+            for(long long value: values){
+                if(sum + value > limit){
+                    if(++count > partition_count) return false;
+                    sum = 0;
+                }
+                sum += value;
+            }
+            return true;
+        });
+    }
+    if(upper == 0){
+        // End each part as early as possible. Any leftover suffix can
+        // be appended to the last part without increasing its sum.
+        return search([&](WideInteger limit){
+            WideInteger sum = 0;
+            std::size_t count = 0;
+            for(long long value: values){
+                sum += value;
+                if(sum <= limit){
+                    sum = 0;
+                    if(++count == partition_count) return true;
+                }
+            }
+            return false;
+        });
     }
 
-    std::vector<WideInteger> coordinates = prefix;
+    // No part can exceed the maximum subarray sum.
+    upper = 0;
+    WideInteger smallest_prefix = 0;
+    std::vector<WideInteger> coordinates(values.size() + 1, 0);
+    for(std::size_t i = 0; i < values.size(); ++i){
+        coordinates[i + 1] = coordinates[i] + values[i];
+        upper = std::max(upper, coordinates[i + 1] - smallest_prefix);
+        smallest_prefix = std::min(smallest_prefix, coordinates[i + 1]);
+    }
     std::sort(coordinates.begin(), coordinates.end());
     coordinates.erase(
         std::unique(coordinates.begin(), coordinates.end()),
         coordinates.end()
     );
+    std::vector<std::size_t> ranks;
+    ranks.reserve(values.size() + 1);
+    WideInteger prefix = 0;
+    for(std::size_t i = 0; i <= values.size(); ++i){
+        if(i != 0) prefix += values[i - 1];
+        ranks.push_back(static_cast<std::size_t>(
+            std::lower_bound(coordinates.begin(), coordinates.end(), prefix)
+                - coordinates.begin()
+        ));
+    }
+    std::vector<std::size_t> first(coordinates.size());
     minimize_maximum_partition_sum_internal::SuffixRangeTree range_tree(
         coordinates.size()
     );
 
-    while(lower < upper){
-        const WideInteger middle = lower + (upper - lower) / 2;
-        if(minimize_maximum_partition_sum_internal::feasible(
-            prefix,
-            coordinates,
-            partition_count,
-            middle,
-            range_tree
-        )){
-            upper = middle;
-        }else{
-            lower = middle + 1;
-        }
-    }
-    return minimize_maximum_partition_sum_internal::narrow_answer(lower);
+    return search([&](WideInteger limit){
+        return minimize_maximum_partition_sum_internal::feasible(
+            ranks, coordinates, partition_count, limit, range_tree, first
+        );
+    });
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_INTERVAL_PARTITION_MINIMIZE_MAXIMUM_PARTITION_SUM_HPP_INCLUDED
