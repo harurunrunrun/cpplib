@@ -46,6 +46,10 @@ def main() -> None:
         ([1, 1, 1, 1], [(0, 4), (1, 3), (2, 4)]),
         ([-10**12, 7, -10**12, 7, 7], [(0, 5), (1, 4)]),
     ]
+    for distinct in (63, 64, 65):
+        ranges = [(0, 2 * distinct), (1, distinct + 1), (0, 2 * distinct - 1), (distinct, distinct)]
+        cases.append((list(range(distinct)) * 2, ranges))
+        cases.append(([-(2**63), 2**63 - 1, *range(distinct - 2)] * 2, ranges))
     rng = random.Random(242_242_07)
     for _ in range(96):
         n = rng.randrange(0, 45)
