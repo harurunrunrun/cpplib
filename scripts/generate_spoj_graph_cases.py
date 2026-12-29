@@ -238,6 +238,10 @@ def generate_tjalg(out_dir: Path) -> None:
         return "\n".join(lines) + "\n", f"{scc_count_brute(size, edges)}\n"
 
     write_case(out_dir, "single", *render(1, []))
+    write_case(out_dir, "loops", *render(4, [(0, 0), (1, 1), (2, 3), (2, 3)]))
+    write_case(out_dir, "cross_edges", *render(7, [
+        (0, 1), (1, 0), (0, 2), (2, 1), (3, 1), (3, 4), (4, 3), (4, 5), (5, 5),
+    ]))
     source = random.Random(11905)
     for case_index in range(24):
         size = source.randint(1, 9)
