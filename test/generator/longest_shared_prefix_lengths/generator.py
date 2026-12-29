@@ -51,6 +51,9 @@ def main():
         if n % 5 == 0:
             strings[-1] = strings[0]
         cases.append(strings)
+    for size in (128, 129):
+        cases.append(["a" * 33 + str(i) for i in range(size)])
+    cases.append(["b" * 64] * 130 + ["b" * 63, "c", "ca", "d"])
     for index, strings in enumerate(cases):
         write_case(out_dir, index, strings)
 
