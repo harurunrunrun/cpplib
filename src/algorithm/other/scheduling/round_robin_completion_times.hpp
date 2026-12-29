@@ -28,35 +28,23 @@ std::vector<long long> round_robin_completion_times(
         }
         tasks.emplace_back(time, index);
     }
-    std::sort(tasks.begin(), tasks.end());
+    if(!std::is_sorted(tasks.begin(), tasks.end())){
+        std::sort(tasks.begin(), tasks.end());
+    }
 
-    auto active = std::make_unique<FenwickTree<int, MAX_TASKS>>(task_count);
-    for(int index = 0; index < task_count; ++index) active->add(index, 1);
-
+    auto finished = std::make_unique<FenwickTree<int, MAX_TASKS>>(task_count);
     std::vector<long long> answer(processing_times.size());
     long long completed_work = 0;
-    int active_count = task_count;
-    for(int begin = 0; begin < task_count;){
-        int end = begin + 1;
-        const long long time = tasks[static_cast<std::size_t>(begin)].first;
-        while(end < task_count
-            && tasks[static_cast<std::size_t>(end)].first == time){
-            ++end;
-        }
-        const long long before_last_round = completed_work
-            + static_cast<long long>(active_count) * (time - 1);
-        for(int position = begin; position < end; ++position){
-            const int index = tasks[static_cast<std::size_t>(position)].second;
-            answer[static_cast<std::size_t>(index)] =
-                before_last_round + active->prefix_sum(index + 1);
-        }
-        for(int position = begin; position < end; ++position){
-            active->add(tasks[static_cast<std::size_t>(position)].second, -1);
-        }
-        const int completed = end - begin;
-        completed_work += time * static_cast<long long>(completed);
-        active_count -= completed;
-        begin = end;
+    int remaining = task_count;
+    // Equal processing times finish in index order. Every earlier task
+    // has done all its work; the rest have run for time - 1 full rounds.
+    for(const auto& [time, index]: tasks){
+        const int rank = index + 1 - finished->prefix_sum(index);
+        answer[static_cast<std::size_t>(index)] =
+            completed_work + (time - 1) * remaining + rank;
+        completed_work += time;
+        --remaining;
+        finished->add(index, 1);
     }
     return answer;
 }
