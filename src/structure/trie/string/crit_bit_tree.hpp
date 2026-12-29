@@ -1,6 +1,8 @@
 #ifndef CPPLIB_SRC_STRUCTURE_TRIE_STRING_CRIT_BIT_TREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_TRIE_STRING_CRIT_BIT_TREE_HPP_INCLUDED
 
+#include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -59,27 +61,37 @@ public:
             ++size_;
             return true;
         }
-        Node* leaf = root_.get();
-        while (!leaf->leaf) {
-            leaf = leaf->child[
-                direction(key, leaf->byte, leaf->mask)
-            ].get();
-        }
-        if (leaf->key == key) return false;
-        std::size_t byte = 0;
-        while (byte_at(key, byte) == byte_at(leaf->key, byte)) ++byte;
-        unsigned char difference =
-            byte_at(key, byte) ^ byte_at(leaf->key, byte);
-        std::uint8_t mask = 0x80U;
-        while ((difference & mask) == 0) mask >>= 1;
-
         std::unique_ptr<Node>* link = &root_;
-        while (!(*link)->leaf
-               && ((*link)->byte < byte
-                   || ((*link)->byte == byte && (*link)->mask > mask))) {
-            link = &(*link)->child[
-                direction(key, (*link)->byte, (*link)->mask)
-            ];
+        Node* parent = nullptr;
+        while (!(*link)->leaf) {
+            parent = link->get();
+            link = &parent->child[direction(key, parent->byte, parent->mask)];
+        }
+        const Node* leaf = link->get();
+        if (leaf->key == key) return false;
+        const std::size_t limit = std::min(key.size(), leaf->key.size());
+        std::size_t byte = 0;
+        // Skip matching blocks, then locate the first differing byte.
+        while (limit - byte >= 32 && std::char_traits<char>::compare(
+                   key.data() + byte, leaf->key.data() + byte, 32) == 0) {
+            byte += 32;
+        }
+        while (byte < limit && key[byte] == leaf->key[byte]) ++byte;
+        const unsigned char difference =
+            byte_at(key, byte) ^ byte_at(leaf->key, byte);
+        const std::uint8_t mask = std::bit_floor(difference);
+
+        const auto precedes_split = [byte, mask](const Node& node) {
+            return node.byte < byte || (node.byte == byte && node.mask > mask);
+        };
+        // Reuse the leaf link if the new split follows the last branch.
+        if (parent && !precedes_split(*parent)) {
+            link = &root_;
+            while (!(*link)->leaf && precedes_split(**link)) {
+                link = &(*link)->child[
+                    direction(key, (*link)->byte, (*link)->mask)
+                ];
+            }
         }
         auto branch = std::make_unique<Node>(byte, mask);
         const int new_direction = direction(key, byte, mask);
