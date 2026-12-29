@@ -325,6 +325,11 @@ def mpilot(out: Path) -> None:
     source = random.Random(165)
     cases = [[(5000,3000),(6000,2000),(8000,1000),(9000,6000)]]
     cases += [[(source.randint(1, 100), source.randint(1, 100)) for _ in range(2 * source.randint(1, 7))] for _ in range(20)]
+    cases.extend([
+        [(80, 10), (70, 20)],
+        [(90, 10), (90, 20), (90, 30), (90, 40), (90, 50), (90, 60)],
+        [(90, 10), (90, 20), (90, 30), (90, 40), (90, 15), (90, 50), (90, 60), (90, 70)],
+    ])
     for index, pilots in enumerate(cases):
         write(out, "official" if index == 0 else f"random_{index:02d}", str(len(pilots)) + "\n" + "".join(f"{a} {b}\n" for a, b in pilots), f"{solve(pilots)}\n")
     n = 10_000
