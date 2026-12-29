@@ -100,10 +100,42 @@ static void test_compare_and_errors(){
     assert(thrown);
 }
 
+static void test_winner_changes(){
+    // 同じバケットが部分木の先頭に残っても、上位の区間では勝者が変わる。
+    RangePriorityQueue<int> queue(7);
+    queue.push(1, 4);
+    queue.push(2, 3);
+    queue.push(6, 6);
+    assert(queue.top(0, 7) == 6);
+    queue.push(1, 9);
+    assert(queue.top(0, 7) == 9);
+    assert(queue.pop_bucket(1) == 9);
+    assert(queue.top(0, 7) == 6);
+    assert(queue.range_empty(3, 6));
+    assert(!queue.range_empty(3, 7));
+
+    auto shorter = [](const std::string& a, const std::string& b){
+        return a.size() < b.size();
+    };
+    RangePriorityQueue<std::string, decltype(shorter)> words(7, shorter);
+    words.push(5, "five");
+    words.push(3, "tree");
+    words.push(1, "leaf");
+    assert(words.top_with_index(1, 7).second == 1);
+    assert(words.top_with_index(2, 7).second == 3);
+    auto copy = words;
+    assert(copy.pop(0, 7) == "leaf");
+    assert(copy.pop(0, 7) == "tree");
+    assert(copy.pop(0, 7) == "five");
+    assert(copy.range_empty(0, 7));
+    assert(words.top(0, 7) == "leaf");
+}
+
 int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
 
+    test_winner_changes();
     std::size_t bucket_count, query_count;
     if(!(std::cin >> bucket_count >> query_count)){
         test_random();

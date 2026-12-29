@@ -30,19 +30,15 @@ private:
     std::vector<std::priority_queue<T, std::vector<T>, HeapCompare>> heaps;
     std::vector<std::optional<Entry>> segment;
 
-    bool is_better(const Entry& left, const Entry& right) const{
-        if(compare(left.first, right.first)) return false;
-        if(compare(right.first, left.first)) return true;
-        return left.second < right.second;
-    }
-
-    std::optional<Entry> merge_entry(
-        const std::optional<Entry>& left,
-        const std::optional<Entry>& right
-    ) const{
+    // 左右の区間は添字順なので、同順位なら左を選ぶ。
+    const Entry* better(const Entry* left, const Entry* right) const{
         if(!left) return right;
         if(!right) return left;
-        return is_better(*left, *right) ? left : right;
+        return compare(left->first, right->first) ? right : left;
+    }
+
+    const Entry* entry(std::size_t node) const{
+        return segment[node] ? &*segment[node] : nullptr;
     }
 
     void check_index(std::size_t index) const{
@@ -67,22 +63,31 @@ private:
         else segment[node] = Entry{heaps[index].top(), index};
         while(node > 1){
             node >>= 1;
-            segment[node] = merge_entry(segment[node << 1], segment[node << 1 | 1]);
+            const Entry* winner = better(entry(node << 1), entry(node << 1 | 1));
+            if(!winner){
+                segment[node].reset();
+                continue;
+            }
+            // 更新対象が勝ち続けている場合は添字が同じでも値が変わり得る。
+            if(winner->second != index && segment[node]
+                && segment[node]->second == winner->second) break;
+            segment[node] = *winner;
         }
     }
 
-    std::optional<Entry> range_best(std::size_t left, std::size_t right) const{
-        std::optional<Entry> result_left;
-        std::optional<Entry> result_right;
+    const Entry* range_best(std::size_t left, std::size_t right) const{
+        if(left == 0 && right == bucket_size) return entry(1);
+        const Entry* result_left = nullptr;
+        const Entry* result_right = nullptr;
         left += leaf_size;
         right += leaf_size;
         while(left < right){
-            if(left & 1U) result_left = merge_entry(result_left, segment[left++]);
-            if(right & 1U) result_right = merge_entry(segment[--right], result_right);
+            if(left & 1U) result_left = better(result_left, entry(left++));
+            if(right & 1U) result_right = better(entry(--right), result_right);
             left >>= 1;
             right >>= 1;
         }
-        return merge_entry(result_left, result_right);
+        return better(result_left, result_right);
     }
 
 public:
@@ -114,7 +119,16 @@ public:
 
     bool range_empty(std::size_t left, std::size_t right) const{
         check_range(left, right);
-        return !range_best(left, right).has_value();
+        if(left == 0 && right == bucket_size) return !segment[1];
+        left += leaf_size;
+        right += leaf_size;
+        while(left < right){
+            if((left & 1U) && segment[left++]) return false;
+            if((right & 1U) && segment[--right]) return false;
+            left >>= 1;
+            right >>= 1;
+        }
+        return true;
     }
 
     void push(std::size_t index, const T& value){
@@ -141,7 +155,7 @@ public:
 
     T top(std::size_t left, std::size_t right) const{
         check_range(left, right);
-        const std::optional<Entry> result = range_best(left, right);
+        const Entry* result = range_best(left, right);
         if(!result)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: empty range (RangePriorityQueue::top)."
@@ -155,7 +169,7 @@ public:
         std::size_t right
     ) const{
         check_range(left, right);
-        const std::optional<Entry> result = range_best(left, right);
+        const Entry* result = range_best(left, right);
         if(!result)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: empty range (RangePriorityQueue::top_with_index)."
@@ -166,7 +180,7 @@ public:
 
     T pop(std::size_t left, std::size_t right){
         check_range(left, right);
-        const std::optional<Entry> result = range_best(left, right);
+        const Entry* result = range_best(left, right);
         if(!result)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: empty range (RangePriorityQueue::pop)."
