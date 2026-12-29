@@ -7,7 +7,13 @@
 #include <string_view>
 #include <vector>
 
+#include "../suffix/longest_shared_prefix_lengths.hpp"
+
 inline bool is_prefix_free_string_set(const std::vector<std::string>& strings){
+    if(shared_prefix_detail::use_buckets(strings.size())){
+        std::vector<std::size_t> links(strings.size());
+        return shared_prefix_detail::process<true>(strings, links);
+    }
     std::vector<std::string_view> ordered;
     ordered.reserve(strings.size());
     for(const auto& string: strings) ordered.emplace_back(string);
