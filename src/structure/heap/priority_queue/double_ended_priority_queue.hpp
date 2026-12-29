@@ -96,14 +96,22 @@ private:
         if(index >= count / 4) return best_child<Min>(index);
         const int grandchild = index * 4 + 3;
         if(count - grandchild >= 4){
-            const int left = better<Min>(grandchild, grandchild + 1);
-            const int right = better<Min>(grandchild + 2, grandchild + 3);
-            const int best_grandchild = better<Min>(left, right);
             if constexpr(std::is_integral_v<T> &&
                          (std::is_same_v<Compare, std::less<T>> || std::is_same_v<Compare, std::greater<T>>)){
                 // The opposite-level children cannot improve on their own children.
-                return best_grandchild;
+                // Keep the winning values as well as their indices to avoid indirect loads.
+                const auto first = static_cast<std::size_t>(grandchild);
+                const T a = heap[first], b = heap[first + 1];
+                const T c = heap[first + 2], d = heap[first + 3];
+                const bool use_b = Min ? comp(b, a) : comp(a, b);
+                const bool use_d = Min ? comp(d, c) : comp(c, d);
+                const T left = use_b ? b : a, right = use_d ? d : c;
+                const bool use_right = Min ? comp(right, left) : comp(left, right);
+                return grandchild + (use_right ? 2 + use_d : use_b);
             }
+            const int left = better<Min>(grandchild, grandchild + 1);
+            const int right = better<Min>(grandchild + 2, grandchild + 3);
+            const int best_grandchild = better<Min>(left, right);
             return better<Min>(best_child<Min>(index), best_grandchild);
         }
         int best = best_child<Min>(index);
