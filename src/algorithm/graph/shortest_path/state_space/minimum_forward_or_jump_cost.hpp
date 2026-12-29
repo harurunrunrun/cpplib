@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_MINIMUM_FORWARD_OR_JUMP_COST_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_MINIMUM_FORWARD_OR_JUMP_COST_HPP_INCLUDED
 
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -25,9 +26,6 @@ Cost minimum_forward_or_jump_cost(
     }
 
     const int vertex_count = static_cast<int>(forward_cost.size()) + 1;
-    std::vector<std::vector<DijkstraEdge<Cost>>> graph(
-        static_cast<std::size_t>(vertex_count)
-    );
     for(int vertex = 0; vertex + 1 < vertex_count; ++vertex){
         const std::size_t index = static_cast<std::size_t>(vertex);
         if(forward_cost[index] < Cost{} || jump_cost[index] < Cost{} ||
@@ -37,10 +35,20 @@ Cost minimum_forward_or_jump_cost(
                 "(minimum_forward_or_jump_cost)."
             );
         }
-        graph[index].push_back({vertex + 1, forward_cost[index]});
-        graph[index].push_back({jump_target[index], jump_cost[index]});
     }
-    return dijkstra(graph, 0).dist[static_cast<std::size_t>(vertex_count - 1)];
+
+    // The search stops at the last vertex before requesting its edges.
+    const auto outgoing = [&](int vertex){
+        const std::size_t index = static_cast<std::size_t>(vertex);
+        return std::array<DijkstraEdge<Cost>, 2>{{
+            {vertex + 1, forward_cost[index]},
+            {jump_target[index], jump_cost[index]}
+        }};
+    };
+    const int target = vertex_count - 1;
+    return dijkstra_detail::search<Cost>(
+        vertex_count, outgoing, 0, target, std::numeric_limits<Cost>::max() / 4
+    ).dist.back();
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_SHORTEST_PATH_STATE_SPACE_MINIMUM_FORWARD_OR_JUMP_COST_HPP_INCLUDED
