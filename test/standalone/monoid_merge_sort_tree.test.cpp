@@ -231,6 +231,15 @@ int main(){
     {
         StaticRangeMaximumFrequency<int> frequency({1, 1, 1, 2, 2, 3, 3, 3});
         assert(frequency.maximum_frequency(1, 7) == 2 && frequency.maximum_frequency(0, 8) == 3);
+        // The longest run grows from two to three. Omitting one element
+        // from each longest run leaves an interval of length six.
+        StaticRangeMaximumFrequency<int> runs({0, 0, 1, 1, 1, 2, 2, 3, 3, 3, 4});
+        assert(runs.maximum_frequency(3, 9) == 2);
+        assert(runs.maximum_frequency(2, 9) == 3);
+        assert(runs.maximum_frequency(3, 10) == 3);
+        StaticRangeMaximumFrequency<int> uniform({1, 1, 2, 2, 3, 3});
+        assert(uniform.maximum_frequency(1, 3) == 1);
+        assert(uniform.maximum_frequency(1, 4) == 2);
         StaticRangeProductLessEqualMod<998244353> products({3, 2, 7, 4});
         assert(products.product_less_equal(0, 4, 4) == 24);
         StaticRangeLIS<int> lis({3, 1, 2, 2, 4});
