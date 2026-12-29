@@ -468,6 +468,11 @@ def lisa(out: Path) -> None:
                 low[left][right]=min(lows); high[left][right]=max(highs)
         return high[0][-1],low[0][-1]
     source=random.Random(172); cases=["1+2*3+4*5","2*0*3+7+1*0*3"]
+    cases.extend([
+        "0", "0+0+1+0", "7*0*8*9", "1+2*0+3", "1*2+3*1+2",
+        "2+3*4+5*6+7", "0*9+9*0+9", "1+1*" * 18 + "1",
+        "1*0+" * 10 + "1",
+    ])
     for _ in range(40):
         n=source.randint(1,9); cases.append("".join(str(source.randrange(10))+(source.choice("+*") if i+1<n else "") for i in range(n)))
     write(out,"all",str(len(cases))+"\n"+"\n".join(cases)+"\n","\n".join(f"{a} {b}" for a,b in map(solve,cases))+"\n")
