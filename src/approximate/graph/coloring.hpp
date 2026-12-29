@@ -143,46 +143,118 @@ inline void require_colorable_simple_graph(const UndirectedGraph& graph){
     return greedy_coloring(vertex_count, edges, smallest_last_order(vertex_count, edges));
 }
 
+namespace detail {
+
+// Only uncolored vertices are in the heap. Their saturation can only increase.
+class SaturationHeap {
+    const UndirectedGraph& graph;
+    std::vector<std::size_t> saturation, heap, position;
+
+    bool lower(std::size_t a, std::size_t b) const {
+        if(saturation[a] != saturation[b]) return saturation[a] < saturation[b];
+        if(graph.adjacency[a].size() != graph.adjacency[b].size()){
+            return graph.adjacency[a].size() < graph.adjacency[b].size();
+        }
+        return a > b;
+    }
+
+    void place(std::size_t index, std::size_t vertex){
+        heap[index] = vertex;
+        position[vertex] = index;
+    }
+
+public:
+    explicit SaturationHeap(const UndirectedGraph& input)
+        : graph(input), saturation(input.adjacency.size()), heap(saturation.size()),
+          position(saturation.size()){
+        std::iota(heap.begin(), heap.end(), std::size_t{0});
+        std::make_heap(heap.begin(), heap.end(), [&](std::size_t a, std::size_t b){
+            return lower(a, b);
+        });
+        for(std::size_t i = 0; i < heap.size(); ++i) position[heap[i]] = i;
+    }
+
+    void increase(std::size_t vertex){
+        ++saturation[vertex];
+        std::size_t i = position[vertex];
+        while(i != 0){
+            const std::size_t parent = (i - 1) / 2;
+            if(!lower(heap[parent], vertex)) break;
+            place(i, heap[parent]);
+            i = parent;
+        }
+        place(i, vertex);
+    }
+
+    std::size_t pop(){
+        const std::size_t first = heap.front();
+        const std::size_t last = heap.back();
+        heap.pop_back();
+        if(heap.empty()) return first;
+        std::size_t i = 0;
+        while(i < heap.size() / 2){
+            std::size_t child = i * 2 + 1;
+            if(child + 1 < heap.size() && lower(heap[child], heap[child + 1])) ++child;
+            if(!lower(last, heap[child])) break;
+            place(i, heap[child]);
+            i = child;
+        }
+        place(i, last);
+        return first;
+    }
+};
+
+inline ColoringResult dsatur_from_graph(
+    const UndirectedGraph& graph,
+    std::vector<std::size_t>* order
+){
+    const std::size_t n = graph.adjacency.size();
+    ColoringResult result;
+    result.colors.assign(n, n);
+    SaturationHeap candidates(graph);
+    // The first free color cannot exceed the degree. Pack this range into
+    // words, but count larger colors too when updating saturation.
+    std::vector<std::size_t> offsets(n + 1);
+    for(std::size_t v = 0; v < n; ++v){
+        offsets[v + 1] = offsets[v] + graph.adjacency[v].size() / 64 + 1;
+    }
+    std::vector<std::uint64_t> masks(offsets.back());
+    std::set<std::pair<std::size_t, std::size_t>> extra;
+    for(std::size_t step = 0; step < n; ++step){
+        const std::size_t selected = candidates.pop();
+        if(order) order->push_back(selected);
+        std::size_t word = offsets[selected];
+        while(masks[word] == std::numeric_limits<std::uint64_t>::max()) ++word;
+        std::size_t bit = 0;
+        while(masks[word] & (std::uint64_t{1} << bit)) ++bit;
+        const std::size_t color = (word - offsets[selected]) * 64 + bit;
+        result.colors[selected] = color;
+        result.color_count = std::max(result.color_count, color + 1);
+        for(const std::size_t neighbor : graph.adjacency[selected]){
+            if(result.colors[neighbor] != n) continue;
+            if(color / 64 < offsets[neighbor + 1] - offsets[neighbor]){
+                auto& mask = masks[offsets[neighbor] + color / 64];
+                const auto flag = std::uint64_t{1} << (color % 64);
+                if(mask & flag) continue;
+                mask |= flag;
+            }else if(!extra.emplace(neighbor, color).second){
+                continue;
+            }
+            candidates.increase(neighbor);
+        }
+    }
+    return result;
+}
+
+}  // namespace detail
+
 [[nodiscard]] inline ColoringResult dsatur_coloring(
     std::size_t vertex_count,
     const std::vector<std::pair<std::size_t, std::size_t>>& edges
 ){
     const detail::UndirectedGraph graph = detail::make_undirected_graph(vertex_count, edges);
     detail::require_colorable_simple_graph(graph);
-    ColoringResult result;
-    result.colors.assign(vertex_count, vertex_count);
-    std::vector<std::set<std::size_t>> neighbor_colors(vertex_count);
-    std::vector<std::size_t> forbidden(vertex_count, vertex_count);
-    for(std::size_t step = 0; step < vertex_count; ++step){
-        std::size_t selected = vertex_count;
-        for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-            if(result.colors[vertex] != vertex_count) continue;
-            if(selected == vertex_count ||
-               neighbor_colors[vertex].size() > neighbor_colors[selected].size() ||
-               (neighbor_colors[vertex].size() == neighbor_colors[selected].size() &&
-                graph.adjacency[vertex].size() > graph.adjacency[selected].size()) ||
-               (neighbor_colors[vertex].size() == neighbor_colors[selected].size() &&
-                graph.adjacency[vertex].size() == graph.adjacency[selected].size() &&
-                vertex < selected)){
-                selected = vertex;
-            }
-        }
-        for(const std::size_t neighbor : graph.adjacency[selected]){
-            if(result.colors[neighbor] != vertex_count){
-                forbidden[result.colors[neighbor]] = selected;
-            }
-        }
-        std::size_t color = 0;
-        while(color < vertex_count && forbidden[color] == selected) ++color;
-        result.colors[selected] = color;
-        result.color_count = std::max(result.color_count, color + 1);
-        for(const std::size_t neighbor : graph.adjacency[selected]){
-            if(result.colors[neighbor] == vertex_count){
-                neighbor_colors[neighbor].insert(color);
-            }
-        }
-    }
-    return result;
+    return detail::dsatur_from_graph(graph, nullptr);
 }
 
 namespace detail {
