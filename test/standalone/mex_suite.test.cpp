@@ -8,6 +8,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -197,6 +198,20 @@ void test_interval_mex(std::mt19937_64& rng){
 }
 
 void test_range_mex(std::mt19937_64& rng){
+    assert(offline_range_mex({}, {}).empty());
+    assert((offline_range_mex({}, {{0, 0}}) == std::vector<std::size_t>{0}));
+    assert((offline_range_mex(
+        {3, 4, 0, 1, 2, 0, 8},
+        {{3, 6}, {7, 7}, {3, 5}, {2, 5}, {0, 0}, {4, 5}, {2, 5}}
+    ) == std::vector<std::size_t>{3, 0, 0, 3, 0, 0, 3}));
+    bool rejected = false;
+    try{
+        (void)offline_range_mex({1}, {{0, 0}, {2, 2}});
+    }catch(const std::out_of_range&){
+        rejected = true;
+    }
+    assert(rejected);
+
     const StaticRangeMex repeated({0, 1, 0, 2});
     assert(repeated.range_mex(0, 0) == 0);
     assert(repeated.range_mex(1, 2) == 0);
