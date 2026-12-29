@@ -3,7 +3,6 @@
 
 #include <array>
 #include <limits>
-#include <optional>
 #include "../../array/static_or_vector.hpp"
 #include <algorithm>
 #include <functional>
@@ -72,14 +71,16 @@ public:
                 "library assertion fault: capacity exceeded (MonotoneQueue::push)."
             );
         }
-        std::optional<T> copied;
+        int tail = position(count);
         if constexpr(MAX_SIZE < 0){
-            copied.emplace(value);
             if(static_cast<std::size_t>(count) == state->values.size()){
                 if(count == std::numeric_limits<int>::max()) throw std::length_error("MonotoneQueue size overflow");
                 const std::size_t next = std::min(static_cast<std::size_t>(std::numeric_limits<int>::max()), std::max(std::size_t(1), state->values.size() * 2));
                 cpplib_detail::StaticOrVector<T, -1> values(next);
                 cpplib_detail::StaticOrVector<long long, -1> indices(next);
+                // 既存要素を移す前に value を新しい末尾に保存する。
+                tail = count;
+                values[tail] = value;
                 for(int i = 0; i < count; ++i){
                     const auto old = position(i);
                     values[i] = std::move(state->values[old]);
@@ -88,10 +89,12 @@ public:
                 state->values.swap(values);
                 state->indices.swap(indices);
                 head = 0;
+            }else{
+                // best() と同じスロットへの自己代入を避ける。
+                const T& current = state->values[tail];
+                if(std::addressof(current) != std::addressof(value)) state->values[tail] = value;
             }
-        }
-        int tail = position(count);
-        state->values[static_cast<std::size_t>(tail)] = MAX_SIZE < 0 ? *copied : value;
+        }else state->values[tail] = value;
         state->indices[static_cast<std::size_t>(tail)] = index;
         count++;
         has_last_index = true;
