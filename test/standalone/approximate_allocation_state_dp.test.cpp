@@ -122,6 +122,14 @@ void run_knapsack(){
         core_problem_knapsack(weights, values, capacity, 5);
     const auto scaled =
         weight_scaling_knapsack_dp(weights, values, capacity, 4);
+    const auto tied = weight_scaling_knapsack_dp(
+        std::vector<int>{64, 1, 65, 0}, std::vector<int>{63, 1, 64, 7}, 65, 65
+    );
+    assert((tied.selected_indices == std::vector<std::size_t>{0, 1, 3}));
+    const auto all_fit = weight_scaling_knapsack_dp(
+        std::vector<int>{1, 3, 0, 8}, std::vector<int>{5, 6, 7, 8}, 7, 4
+    );
+    assert((all_fit.selected_indices == std::vector<std::size_t>{0, 1, 2}));
     const auto lagrangian =
         lagrangian_relaxation_knapsack(weights, values, capacity, 0.25);
     const auto dantzig =
