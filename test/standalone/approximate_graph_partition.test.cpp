@@ -138,6 +138,16 @@ void boundary_tests(){
     require(fm.side == std::vector<unsigned char>{0, 0, 0, 1, 1, 1, 1, 1});
     require(fm.cut_weight == 1.0L);
 
+    // The last projection gives a cut of 3. A separate final pass reduces it to 2.
+    const std::vector<WeightedUndirectedEdge> layered{
+        {3, 0, 1.0L}, {3, 1, 1.0L}, {4, 1, 1.0L}, {5, 1, 1.0L},
+        {5, 3, 1.0L}, {6, 0, 1.0L}, {6, 1, 1.0L}, {6, 2, 1.0L}
+    };
+    const auto refined = multilevel_graph_partitioning(7, layered, 2, 2, 32, 1);
+    require(refined.coarsening_levels == 3);
+    require(refined.cut_weight == 2.0L);
+    require(weighted_cut_weight(7, layered, refined.side) == refined.cut_weight);
+
     const std::vector<unsigned char> unbalanced{0, 0, 0, 1};
     const auto preserved = kernighan_lin(4, {{0, 3, 1.0L}}, unbalanced, 3);
     require(imbalance(preserved.side) == imbalance(unbalanced));

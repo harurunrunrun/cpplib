@@ -104,24 +104,21 @@ public:
     return difference <= maximum_imbalance;
 }
 
-}  // namespace detail
-
-[[nodiscard]] inline BipartitionResult fiduccia_mattheyses(
-    std::size_t vertex_count,
-    const std::vector<WeightedUndirectedEdge>& edges,
+[[nodiscard]] inline BipartitionResult fm_refine(
+    const WeightedUndirectedGraph& graph,
     std::vector<unsigned char> initial_side,
-    std::size_t maximum_imbalance = 2,
-    std::size_t maximum_passes = 20
+    std::size_t maximum_imbalance,
+    std::size_t maximum_passes
 ){
-    const detail::WeightedUndirectedGraph graph = detail::make_weighted_undirected_graph(vertex_count, edges);
-    detail::validate_partition(initial_side, vertex_count);
-    detail::validate_maximum_imbalance(vertex_count, maximum_imbalance);
-    if(detail::partition_imbalance(initial_side) > maximum_imbalance){
+    const std::size_t vertex_count = graph.adjacency.size();
+    validate_partition(initial_side, vertex_count);
+    validate_maximum_imbalance(vertex_count, maximum_imbalance);
+    if(partition_imbalance(initial_side) > maximum_imbalance){
         throw std::invalid_argument("initial partition exceeds the maximum imbalance");
     }
     std::vector<unsigned char> side = std::move(initial_side);
     if(vertex_count < 2 || graph.total_edge_weight == 0.0L || maximum_passes == 0){
-        return detail::make_bipartition_result(graph, std::move(side));
+        return make_bipartition_result(graph, std::move(side));
     }
 
     for(std::size_t pass = 0; pass < maximum_passes; ++pass){
@@ -130,13 +127,13 @@ public:
         for(const unsigned char value : side) ++count[value];
         std::vector<long double> gain(vertex_count, 0.0L);
         for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-            for(const detail::WeightedNeighbor& neighbor : graph.adjacency[vertex]){
+            for(const WeightedNeighbor& neighbor : graph.adjacency[vertex]){
                 gain[vertex] += side[vertex] == side[neighbor.vertex]
                     ? -neighbor.normalized_weight
                     : neighbor.normalized_weight;
             }
         }
-        detail::FmQueues queues(gain, side, count);
+        FmQueues queues(gain, side, count);
         std::vector<std::size_t> moves;
         std::vector<long double> move_gains;
         moves.reserve(vertex_count);
@@ -145,7 +142,7 @@ public:
         for(std::size_t step = 0; step < vertex_count; ++step){
             std::size_t vertex = vertex_count;
             for(unsigned char candidate_source = 0; candidate_source < 2; ++candidate_source){
-                if(!detail::fm_move_is_feasible(count, candidate_source, maximum_imbalance)) continue;
+                if(!fm_move_is_feasible(count, candidate_source, maximum_imbalance)) continue;
                 const std::size_t candidate = queues.top(candidate_source);
                 if(candidate != vertex_count && (vertex == vertex_count || queues.better(candidate, vertex))){
                     vertex = candidate;
@@ -160,7 +157,7 @@ public:
             ++count[source ^ 1U];
             side[vertex] = static_cast<unsigned char>(source ^ 1U);
 
-            for(const detail::WeightedNeighbor& neighbor : graph.adjacency[vertex]){
+            for(const WeightedNeighbor& neighbor : graph.adjacency[vertex]){
                 if(queues.locked(neighbor.vertex)) continue;
                 const bool same_side = side[neighbor.vertex] == source;
                 gain[neighbor.vertex] += same_side
@@ -183,12 +180,25 @@ public:
         side = pass_start;
         if(best_prefix == 0) break;
         for(std::size_t index = 0; index < best_prefix; ++index) side[moves[index]] ^= 1U;
-        if(detail::normalized_cut_weight(graph, side) >= detail::normalized_cut_weight(graph, pass_start)){
+        if(normalized_cut_weight(graph, side) >= normalized_cut_weight(graph, pass_start)){
             side = pass_start;
             break;
         }
     }
-    return detail::make_bipartition_result(graph, std::move(side));
+    return make_bipartition_result(graph, std::move(side));
+}
+
+}  // namespace detail
+
+[[nodiscard]] inline BipartitionResult fiduccia_mattheyses(
+    std::size_t vertex_count,
+    const std::vector<WeightedUndirectedEdge>& edges,
+    std::vector<unsigned char> initial_side,
+    std::size_t maximum_imbalance = 2,
+    std::size_t maximum_passes = 20
+){
+    const detail::WeightedUndirectedGraph graph = detail::make_weighted_undirected_graph(vertex_count, edges);
+    return detail::fm_refine(graph, std::move(initial_side), maximum_imbalance, maximum_passes);
 }
 
 [[nodiscard]] inline BipartitionResult fiduccia_mattheyses(
