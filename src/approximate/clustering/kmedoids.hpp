@@ -186,6 +186,54 @@ inline KMedoidsResult pam_from_matrix(
     return {std::move(medoids), std::move(labels), cost, iterations};
 }
 
+// medoids[i] - i counts the nonmedoids before medoids[i]. Skip exactly
+// the medoids before the requested zero-based rank in the complement.
+inline std::size_t nonmedoid_at_rank(
+    const std::vector<std::size_t>& medoids,
+    std::size_t rank
+){
+    std::size_t left = 0, right = medoids.size();
+    while(left < right){
+        const std::size_t mid = left + (right - left) / 2;
+        if(medoids[mid] - mid <= rank) left = mid + 1;
+        else right = mid;
+    }
+    return rank + left;
+}
+
+struct NearestMedoids {
+    // Store IDs, not positions: the sorted order changes after a swap.
+    std::size_t first;
+    std::size_t second;
+
+    // row.size() represents a missing second medoid when k == 1.
+    static bool closer(
+        const std::vector<long double>& row,
+        std::size_t candidate,
+        std::size_t other
+    ){
+        return other == row.size() || row[candidate] < row[other]
+            || (row[candidate] == row[other] && candidate < other);
+    }
+
+    void include(const std::vector<long double>& row, std::size_t candidate){
+        if(closer(row, candidate, first)){
+            second = first;
+            first = candidate;
+        }else if(closer(row, candidate, second)){
+            second = candidate;
+        }
+    }
+
+    void rebuild(
+        const std::vector<long double>& row,
+        const std::vector<std::size_t>& medoids
+    ){
+        first = second = row.size();
+        for(const std::size_t id: medoids) include(row, id);
+    }
+};
+
 }  // namespace detail
 
 template<class Distance>
@@ -278,6 +326,7 @@ template<class Distance, class URBG>
     std::iota(permutation.begin(), permutation.end(), std::size_t{0});
     KMedoidsResult best;
     best.cost = std::numeric_limits<long double>::infinity();
+    std::vector<detail::NearestMedoids> nearest(point_count);
     for(std::size_t restart = 0; restart < restart_count; ++restart){
         std::shuffle(permutation.begin(), permutation.end(), random);
         std::vector<std::size_t> medoids(
@@ -285,8 +334,14 @@ template<class Distance, class URBG>
             permutation.begin() + static_cast<std::ptrdiff_t>(cluster_count)
         );
         std::sort(medoids.begin(), medoids.end());
-        auto [ignored_labels, current_cost] = detail::medoid_assignment(matrix, medoids);
-        (void)ignored_labels;
+        long double current_cost = 0.0L;
+        for(std::size_t point = 0; point < point_count; ++point){
+            nearest[point].rebuild(matrix[point], medoids);
+            current_cost = detail::checked_cost_sum(
+                current_cost, matrix[point][nearest[point].first],
+                "k-medoids objective overflowed"
+            );
+        }
         std::size_t checked = 0;
         std::size_t accepted = 0;
         std::uniform_int_distribution<std::size_t> medoid_distribution(
@@ -297,21 +352,36 @@ template<class Distance, class URBG>
         );
         while(checked < maximum_neighbor_checks){
             const std::size_t position = medoid_distribution(random);
-            std::size_t rank = nonmedoid_distribution(random);
-            std::size_t candidate = 0;
-            for(; candidate < point_count; ++candidate){
-                if(std::binary_search(
-                    medoids.begin(), medoids.end(), candidate
-                )) continue;
-                if(rank == 0) break;
-                --rank;
+            const std::size_t candidate = detail::nonmedoid_at_rank(
+                medoids, nonmedoid_distribution(random)
+            );
+            const std::size_t removed = medoids[position];
+            long double cost = 0.0L;
+            for(std::size_t point = 0; point < point_count; ++point){
+                const auto& row = matrix[point];
+                const auto& pair = nearest[point];
+                const std::size_t kept = pair.first == removed ? pair.second : pair.first;
+                const auto id = detail::NearestMedoids::closer(row, candidate, kept)
+                    ? candidate : kept;
+                cost = detail::checked_cost_sum(
+                    cost, row[id], "k-medoids objective overflowed"
+                );
             }
-            std::vector<std::size_t> trial = medoids;
-            trial[position] = candidate;
-            std::sort(trial.begin(), trial.end());
-            const long double cost = detail::medoid_assignment(matrix, trial).second;
             if(cost < current_cost){
-                medoids = std::move(trial);
+                medoids.erase(medoids.begin() + static_cast<std::ptrdiff_t>(position));
+                medoids.insert(
+                    std::lower_bound(medoids.begin(), medoids.end(), candidate), candidate
+                );
+                // Only points losing one of their two nearest medoids
+                // need a full scan to find a replacement.
+                for(std::size_t point = 0; point < point_count; ++point){
+                    auto& pair = nearest[point];
+                    if(pair.first == removed || pair.second == removed){
+                        pair.rebuild(matrix[point], medoids);
+                    }else{
+                        pair.include(matrix[point], candidate);
+                    }
+                }
                 current_cost = cost;
                 checked = 0;
                 ++accepted;
@@ -319,13 +389,17 @@ template<class Distance, class URBG>
                 ++checked;
             }
         }
-        auto [labels, cost] = detail::medoid_assignment(matrix, medoids);
-        KMedoidsResult result{
-            std::move(medoids), std::move(labels), cost, accepted
-        };
-        if(result.cost < best.cost ||
-           (result.cost == best.cost && result.medoids < best.medoids)){
-            best = std::move(result);
+        if(current_cost < best.cost ||
+           (current_cost == best.cost && medoids < best.medoids)){
+            std::vector<std::size_t> position_of(point_count);
+            for(std::size_t i = 0; i < cluster_count; ++i) position_of[medoids[i]] = i;
+            best.labels.resize(point_count);
+            for(std::size_t point = 0; point < point_count; ++point){
+                best.labels[point] = position_of[nearest[point].first];
+            }
+            best.medoids = std::move(medoids);
+            best.cost = current_cost;
+            best.iterations = accepted;
         }
     }
     return best;
