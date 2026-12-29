@@ -10,8 +10,81 @@
 #include <limits>
 #include <random>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+namespace kll_sketch_detail {
+
+// Preserve the full sort when equivalent keys could yield different values.
+// Exclude bool because the dynamic version uses vector<bool>.
+template<class T, class Compare>
+inline constexpr bool use_sorted_runs = std::is_integral_v<T> && !std::is_same_v<T, bool>
+    && std::is_same_v<Compare, std::less<T>>;
+
+// Each compaction sends exactly half a level, in sorted order. Thus every
+// nonempty level above level zero is already one sorted run.
+template<class T, class Levels, class Sizes>
+T select_integer(const Levels& levels, const Sizes& sizes, std::uint64_t item_count,
+                 long double probability){
+    // As in the full sort, use the last item if rounding overshoots its rank.
+    const auto rank = static_cast<std::uint64_t>(
+        std::floor(probability * static_cast<long double>(item_count - 1ULL)));
+    std::uint64_t target = std::min<std::uint64_t>(rank, item_count - 1ULL);
+    struct Run {
+        const T* first;
+        const T* last;
+        const T* lower;
+        const T* upper;
+        std::uint64_t weight;
+    };
+    std::array<Run, 63> runs;  // At most 63 levels in either version.
+    std::size_t count = 0;
+    std::vector<T> base;
+    if(sizes[0] != 0){
+        base.assign(levels[0].begin(), levels[0].begin() + sizes[0]);
+        std::sort(base.begin(), base.end());
+        runs[count++] = {base.data(), base.data() + base.size(), nullptr, nullptr, 1};
+    }
+    for(std::size_t i = 1; i < sizes.size(); ++i){
+        if(sizes[i] == 0) continue;
+        const T* first = levels[i].data();
+        runs[count++] = {first, first + sizes[i], nullptr, nullptr, 1ULL << i};
+    }
+    // Each step at least halves the longest run or returns the pivot.
+    while(count > 1){
+        const Run* longest = &runs[0];
+        for(std::size_t i = 1; i < count; ++i){
+            if(runs[i].last - runs[i].first > longest->last - longest->first){
+                longest = &runs[i];
+            }
+        }
+        const T pivot = longest->first[(longest->last - longest->first) / 2];
+        std::uint64_t below = 0, through = 0;
+        for(std::size_t i = 0; i < count; ++i){
+            auto& run = runs[i];
+            const auto range = std::equal_range(run.first, run.last, pivot);
+            run.lower = range.first;
+            run.upper = range.second;
+            below += (run.lower - run.first) * run.weight;
+            through += (run.upper - run.first) * run.weight;
+        }
+        // All copies of the pivot occupy the weighted interval [below, through).
+        if(below <= target && target < through) return pivot;
+        std::size_t kept = 0;
+        for(std::size_t i = 0; i < count; ++i){
+            auto& run = runs[i];
+            if(target < below) run.last = run.lower;
+            else run.first = run.upper;
+            if(run.first != run.last) runs[kept++] = run;
+        }
+        if(target >= through) target -= through;
+        count = kept;
+    }
+    return runs[0].first[target / runs[0].weight];
+}
+
+}  // namespace kll_sketch_detail
 
 template<class T, std::size_t K = static_cast<std::size_t>(-1), std::size_t MaxLevels = static_cast<std::size_t>(-1),
          class Compare = std::less<T>>
@@ -72,6 +145,11 @@ public:
         if(count_ == 0) throw std::logic_error("quantile of an empty KLLSketch");
         if(!(0.0L <= probability && probability <= 1.0L)){
             throw std::out_of_range("probability must be in [0, 1]");
+        }
+        if constexpr(kll_sketch_detail::use_sorted_runs<T, Compare>){
+            if(capacity_per_level() >= 32){
+                return kll_sketch_detail::select_integer<T>(levels_, sizes_, count_, probability);
+            }
         }
         struct WeightedValue {
             T value;
@@ -193,6 +271,11 @@ public:
         if(count_ == 0) throw std::logic_error("quantile of an empty KLLSketch");
         if(!(0.0L <= probability && probability <= 1.0L)){
             throw std::out_of_range("probability must be in [0, 1]");
+        }
+        if constexpr(kll_sketch_detail::use_sorted_runs<T, Compare>){
+            if(capacity_per_level() >= 32){
+                return kll_sketch_detail::select_integer<T>(levels_, sizes_, count_, probability);
+            }
         }
         struct WeightedValue {
             T value;

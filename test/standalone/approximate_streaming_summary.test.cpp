@@ -67,7 +67,34 @@ void kll_level_overflow_test(){
     check_kll_level_overflow(dynamic_small_kll);
 }
 
+template<class Sketch>
+void check_kll_weighted_ranks(Sketch& sketch){
+    // Each block survives the first three compactions with its exact weight,
+    // regardless of parity. Seven blocks leave levels 1, 2 and 3 populated.
+    std::vector<int> expected;
+    for(int value: {5, -2, 0, 5, -2, 9, 5}){
+        for(int i = 0; i < 32; ++i){
+            sketch.add(value);
+            expected.push_back(value);
+        }
+    }
+    assert(sketch.retained_items() == 48U);
+    assert(sketch.quantile(0.0L) == -2 && sketch.quantile(1.0L) == 9);
+    sketch.add(1);
+    expected.push_back(1);
+    std::sort(expected.begin(), expected.end());
+    for(std::size_t rank = 0; rank + 1 < expected.size(); ++rank){
+        const long double p = (rank + 0.5L) / (expected.size() - 1);
+        assert(sketch.quantile(p) == expected[rank]);
+    }
+    assert(sketch.quantile(1.0L) == expected.back());
+}
+
 int main(){
+    KLLSketch<int, 32> fixed(42);
+    KLLSketch<int> dynamic(32, 32, 42);
+    check_kll_weighted_ranks(fixed);
+    check_kll_weighted_ranks(dynamic);
     dynamic_capacity_test();
     kll_level_overflow_test();
     int count;
