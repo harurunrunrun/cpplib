@@ -49,24 +49,18 @@ class RobinHoodHashTable {
         size_ = 0;
         total_distance_ = 0;
         for (auto& slot : old) {
-            if (slot) insert_or_assign(
-                std::move(slot->key), std::move(slot->value)
-            );
+            if (!slot) continue;
+            // 旧表のキーは相異なり、拡張も不要。探索距離だけを再計算する。
+            const auto index = bucket(slot->key);
+            Entry incoming{std::move(slot->key), std::move(slot->value), 0};
+            place_new(index, std::move(incoming));
         }
     }
-    template<class K, class V>
-    bool insert_impl(K&& key, V&& value) {
-        if (table_.empty() || (size_ + 1) * 10 > table_.size() * 8) {
-            rehash(table_.empty() ? 8 : table_.size() * 2);
-        }
-        std::size_t index = bucket(key);
-        Entry incoming{
-            std::forward<K>(key), std::forward<V>(value), 0
-        };
+    void place_new(std::size_t index, Entry&& incoming) {
         // steps: この挿入で増えた探索距離の合計（= 進んだスロット数）
         // longest: 置いた要素の探索距離の最大値が kMixDistance を超えたか
         bool longest = false;
-        for (std::size_t steps = 0;; ++steps) {
+        for (std::size_t steps = incoming.distance;; ++steps) {
             auto& slot = table_[index];
             if (!slot) {
                 longest |= incoming.distance > kMixDistance;
@@ -79,11 +73,7 @@ class RobinHoodHashTable {
                     mixed_ = true;
                     rehash(table_.size());
                 }
-                return true;
-            }
-            if (equal_(slot->key, incoming.key)) {
-                slot->value = std::move(incoming.value);
-                return false;
+                return;
             }
             if (slot->distance < incoming.distance) {
                 longest |= incoming.distance > kMixDistance;
@@ -92,6 +82,31 @@ class RobinHoodHashTable {
             index = (index + 1) & mask();
             ++incoming.distance;
         }
+    }
+
+    template<class K, class V>
+    bool insert_impl(K&& key, V&& value) {
+        if (table_.empty()) rehash(8);
+        std::size_t index = bucket(key);
+        std::size_t distance = 0;
+        while (table_[index] && table_[index]->distance >= distance) {
+            if (table_[index]->distance == distance &&
+                equal_(table_[index]->key, key)) {
+                table_[index]->value = Value(std::forward<V>(value));
+                return false;
+            }
+            index = (index + 1) & mask();
+            ++distance;
+        }
+        // この位置以降に同じキーはないため、ここからは配置だけを行う。
+        Entry incoming{std::forward<K>(key), std::forward<V>(value), distance};
+        if ((size_ + 1) * 10 > table_.size() * 8) [[unlikely]] {
+            rehash(table_.size() * 2);
+            index = bucket(incoming.key);
+            incoming.distance = 0;
+        }
+        place_new(index, std::move(incoming));
+        return true;
     }
 
 public:
