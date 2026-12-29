@@ -115,6 +115,21 @@ void boundary_tests(){
         0
     ).side) == 0);
 
+    // The two largest differences select adjacent vertices (0, 2).
+    // Their edge penalty makes (0, 3) the lexicographically first best swap.
+    const auto matching = kernighan_lin(4, {{0, 2, 1.0L}, {1, 3, 1.0L}}, 1);
+    require(matching.side == std::vector<unsigned char>{1, 0, 1, 0});
+    require(matching.cut_weight == 0.0L);
+
+    // Vertex 1 has a larger difference than 0, but adding the difference
+    // of vertex 3 rounds both gains to the same value. Vertex 0 must win.
+    const long double tiny = std::numeric_limits<long double>::epsilon() / 8;
+    const auto rounded = kernighan_lin(
+        6, {{1, 4, tiny}, {2, 3, 1.0L}, {2, 5, 1.0L}}, {0, 0, 0, 1, 1, 0}, 1
+    );
+    require(rounded.side == std::vector<unsigned char>{1, 0, 0, 0, 1, 0});
+    require(rounded.cut_weight == tiny);
+
     const std::vector<unsigned char> unbalanced{0, 0, 0, 1};
     const auto preserved = kernighan_lin(4, {{0, 3, 1.0L}}, unbalanced, 3);
     require(imbalance(preserved.side) == imbalance(unbalanced));
