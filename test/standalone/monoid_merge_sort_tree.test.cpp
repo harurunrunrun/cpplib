@@ -259,6 +259,14 @@ int main(){
         StaticRangeLIS<int> weak_descending(descending, true);
         assert(strict_descending.query(0, 6) == 1 && strict_descending.query(1, 4) == 1);
         assert(weak_descending.query(0, 6) == 3 && weak_descending.query(3, 6) == 2);
+        // A shorter intervening run must not hide a later run with enough copies.
+        StaticRangeLIS<int, 10> runs({5, 5, 5, 4, 3, 3, 2, 2, 2, 2}, true);
+        assert(runs.query(0, 8) == 3 && runs.query(1, 8) == 2);
+        assert(runs.query(2, 9) == 3 && runs.query(0, 10) == 4);
+        assert(runs.query(6, 10) == 4 && runs.query(7, 7) == 0);
+
+        StaticRangeLIS<int> pairs({1, 0, 3, 2, 5, 4, 7, 6});
+        assert(pairs.query(0, 8) == 4 && pairs.query(1, 5) == 3);
         StaticRangeLIS<int> weak_decreasing({9, 7, 0, -1}, true);
         assert(weak_decreasing.query(1, 4) == 1);
 
