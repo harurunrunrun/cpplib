@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 template<class T, int SIZE = -1, int MAX_CHANGE = -1>
@@ -90,7 +91,10 @@ public:
         state->value.ensure(static_cast<std::size_t>(change) + 1);
         state->version.ensure(static_cast<std::size_t>(change) + 1);
         state->index.ensure(static_cast<std::size_t>(change) + 1);
-        state->value[change].emplace(copied ? *copied : x);
+        if constexpr(MAX_CHANGE < 0){
+            // 再確保に備えて退避した値は、例外を投げずにムーブできる場合は再コピーしない。
+            state->value[change].emplace(std::move_if_noexcept(*copied));
+        }else state->value[change].emplace(x);
         state->version[change] = current_version;
         state->index[change] = k;
         try{

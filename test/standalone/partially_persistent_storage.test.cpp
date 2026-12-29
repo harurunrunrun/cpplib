@@ -11,6 +11,37 @@
 
 #include "../../src/structure/persistence/partially_persistent_storage.hpp"
 
+struct CountedValue{
+    static inline int copies = 0;
+    int value;
+    explicit CountedValue(int x): value(x){}
+    CountedValue(CountedValue&&) noexcept = default;
+    CountedValue(const CountedValue& other): value(other.value){
+        if(++copies > 1) throw std::runtime_error("copy limit");
+    }
+};
+
+void test_dynamic_write(){
+    PartiallyPersistentStorage<CountedValue> storage(1);
+    storage.initialize(0, CountedValue(7));
+    for(int i = 0; i < 100; ++i){
+        CountedValue::copies = 0;
+        storage.write(0, i / 2, storage.current(0));
+        assert(CountedValue::copies == 1);
+    }
+    bool thrown = false;
+    try{ storage.write(0, 50, CountedValue(9)); }
+    catch(const std::runtime_error&){ thrown = true; }
+    assert(thrown && storage.changes() == 100);
+    assert(storage.current(0).value == 7);
+    storage.rollback(1);
+    CountedValue::copies = 0;
+    storage.write(0, 0, CountedValue(11));
+    assert(storage.get(0, 0).value == 11);
+    storage.rollback(1);
+    assert(storage.get(0, 0).value == 7);
+}
+
 void self_test(){
     PartiallyPersistentStorage<std::string, 3, 8> storage;
     storage.initialize(0, "zero");
@@ -91,6 +122,7 @@ int main(){
     }
     {PartiallyPersistentStorage<std::string> s; s.initialize(19,"initial"); for(int i=0;i<40;++i)s.write(19,i,s.current(19)); assert(s.get(19,0)=="initial"); s.write(19,41,"new"); assert(s.get(19,40)=="initial"); assert(s.current(19)=="new"); s.rollback(0); assert(s.current(19)=="initial");}
 
+    test_dynamic_write();
     self_test();
 
     int size;
