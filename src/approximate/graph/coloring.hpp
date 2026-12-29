@@ -311,59 +311,57 @@ inline void validate_proper_coloring(
     const std::size_t vertex_count = graph.adjacency.size();
     ColoringResult result;
     result.colors.assign(vertex_count, vertex_count);
-    std::vector<bool> uncolored(vertex_count, true);
+    std::vector<std::size_t> degree(vertex_count), blocked_neighbors(vertex_count);
+    for(std::size_t v = 0; v < vertex_count; ++v) degree[v] = graph.adjacency[v].size();
+    std::vector<unsigned char> blocked(vertex_count);
+    std::vector<std::size_t> candidates, newly_blocked;
+    candidates.reserve(vertex_count);
     std::size_t remaining = vertex_count;
     while(remaining != 0){
-        std::size_t seed = vertex_count;
-        std::size_t best_degree = 0;
-        for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-            if(!uncolored[vertex]) continue;
-            std::size_t degree = 0;
-            for(const std::size_t neighbor : graph.adjacency[vertex]){
-                if(uncolored[neighbor]) ++degree;
+        std::fill(blocked.begin(), blocked.end(), 0);
+        std::fill(blocked_neighbors.begin(), blocked_neighbors.end(), 0);
+        candidates.clear();
+        for(std::size_t v = 0; v < vertex_count; ++v){
+            if(result.colors[v] != vertex_count) continue;
+            // No choice in this class can block an isolated vertex.
+            if(degree[v] == 0){
+                result.colors[v] = result.color_count;
+                --remaining;
+            }else{
+                candidates.push_back(v);
             }
-            if(seed == vertex_count || degree > best_degree
-               || (degree == best_degree && vertex < seed)){
-                seed = vertex;
-                best_degree = degree;
-            }
-        }
-        std::vector<bool> blocked(vertex_count, false);
-        result.colors[seed] = result.color_count;
-        uncolored[seed] = false;
-        --remaining;
-        for(const std::size_t neighbor : graph.adjacency[seed]){
-            if(uncolored[neighbor]) blocked[neighbor] = true;
         }
         while(true){
             std::size_t selected = vertex_count;
-            std::size_t best_blocked_neighbors = 0;
-            std::size_t best_candidate_degree = 0;
-            for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-                if(!uncolored[vertex] || blocked[vertex]) continue;
-                std::size_t blocked_neighbors = 0;
-                std::size_t candidate_degree = 0;
-                for(const std::size_t neighbor : graph.adjacency[vertex]){
-                    if(!uncolored[neighbor]) continue;
-                    if(blocked[neighbor]) ++blocked_neighbors;
-                    else ++candidate_degree;
-                }
-                if(selected == vertex_count || blocked_neighbors > best_blocked_neighbors
-                   || (blocked_neighbors == best_blocked_neighbors
-                       && candidate_degree > best_candidate_degree)
-                   || (blocked_neighbors == best_blocked_neighbors
-                       && candidate_degree == best_candidate_degree && vertex < selected)){
-                    selected = vertex;
-                    best_blocked_neighbors = blocked_neighbors;
-                    best_candidate_degree = candidate_degree;
+            std::size_t count = 0;
+            for(const std::size_t v : candidates){
+                if(blocked[v] || result.colors[v] != vertex_count) continue;
+                candidates[count++] = v;
+                // All counts start at zero, so the seed has maximum degree.
+                // For equal counts, candidate degree = degree - blocked_neighbors.
+                // Stable filtering keeps the smallest vertex first on exact ties.
+                if(selected == vertex_count || blocked_neighbors[v] > blocked_neighbors[selected]
+                   || (blocked_neighbors[v] == blocked_neighbors[selected]
+                       && degree[v] > degree[selected])){
+                    selected = v;
                 }
             }
             if(selected == vertex_count) break;
+            candidates.resize(count);
             result.colors[selected] = result.color_count;
-            uncolored[selected] = false;
             --remaining;
-            for(const std::size_t neighbor : graph.adjacency[selected]){
-                if(uncolored[neighbor]) blocked[neighbor] = true;
+            newly_blocked.clear();
+            for(const std::size_t u : graph.adjacency[selected]){
+                if(result.colors[u] != vertex_count) continue;
+                --degree[u];
+                if(blocked[u]) continue;
+                blocked[u] = 1;
+                newly_blocked.push_back(u);
+            }
+            if(newly_blocked.size() == count - 1) break;
+            // Each blocked vertex contributes once. Only candidates read the counts.
+            for(const std::size_t u : newly_blocked){
+                for(const std::size_t v : graph.adjacency[u]) ++blocked_neighbors[v];
             }
         }
         ++result.color_count;

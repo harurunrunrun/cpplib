@@ -62,6 +62,14 @@ void boundary_tests(){
     );
     const auto simple = recursive_largest_first_coloring(3, {{0, 1}, {1, 2}});
     require(duplicated.colors == simple.colors);
+
+    // Vertices 3 and 6 both block 5. Count it only once, so 0 wins
+    // the tie with 1. In the next class 1 and 5 have equal residual degree.
+    const auto shared = recursive_largest_first_coloring(
+        8, {{0, 1}, {0, 2}, {1, 5}, {2, 3}, {3, 4}, {3, 5}, {4, 6}, {5, 6}}
+    );
+    require(shared.color_count == 3);
+    require(shared.colors == std::vector<std::size_t>{0, 1, 1, 0, 1, 2, 0, 0});
 }
 
 }  // namespace
