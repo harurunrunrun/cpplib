@@ -79,9 +79,10 @@ struct UnrelatedJobChoice{
     Time best_completion{};
     Time second_completion{};
     bool has_second{};
+    std::size_t second_machine{};
 };
 
-template<class Time>
+template<class Time, bool TrackMachine = false>
 [[nodiscard]] UnrelatedJobChoice<Time> unrelated_job_choice(
     const std::vector<Time>& processing_time,
     const std::vector<Time>& machine_load
@@ -97,6 +98,7 @@ template<class Time>
             || (completion == choice.best_completion && machine < choice.machine)){
             if(initialized){
                 choice.second_completion = choice.best_completion;
+                if constexpr(TrackMachine) choice.second_machine = choice.machine;
                 choice.has_second = true;
             }
             choice.best_completion = completion;
@@ -104,6 +106,7 @@ template<class Time>
             initialized = true;
         }else if(!choice.has_second || completion < choice.second_completion){
             choice.second_completion = completion;
+            if constexpr(TrackMachine) choice.second_machine = machine;
             choice.has_second = true;
         }
     }
@@ -111,6 +114,121 @@ template<class Time>
         throw std::overflow_error("every completion time overflows");
     }
     return choice;
+}
+
+// Only the last assigned machine can finish later. For Min-min and Max-min
+// an outdated second completion is still a lower bound on every alternative.
+template<class Time>
+bool refresh_unrelated_choice(
+    UnrelatedJobChoice<Time>& choice,
+    const std::vector<Time>& processing_time,
+    const std::vector<Time>& machine_load,
+    std::size_t changed,
+    UnrelatedMachineRule rule
+){
+    if(choice.machine == changed){
+        Time completion{};
+        if(try_time_add(machine_load[changed], processing_time[changed], completion)
+           && (!choice.has_second || completion < choice.second_completion
+               || (completion == choice.second_completion && changed < choice.second_machine))){
+            choice.best_completion = completion;
+            return true;
+        }
+    }else if(rule != UnrelatedMachineRule::sufferage || !choice.has_second
+             || choice.second_machine != changed){
+        return false;
+    }
+    choice = unrelated_job_choice<Time, true>(processing_time, machine_load);
+    return true;
+}
+
+template<bool Cache, class Time>
+void assign_unrelated_jobs(
+    const std::vector<std::vector<Time>>& processing_time,
+    UnrelatedMachineRule rule,
+    UnrelatedMachineSchedule<Time>& result
+){
+    const std::size_t job_count = processing_time.size();
+    const std::size_t machine_count = result.machine_load.size();
+    std::vector<unsigned char> done(job_count, 0);
+    std::vector<UnrelatedJobChoice<Time>> choices;
+    std::vector<long double> gaps;
+    if constexpr(Cache){
+        choices.resize(job_count);
+        if(rule == UnrelatedMachineRule::sufferage) gaps.resize(job_count);
+    }
+    std::size_t changed = machine_count;
+    for(std::size_t step = 0; step < job_count; ++step){
+        std::size_t chosen = job_count;
+        UnrelatedJobChoice<Time> chosen_choice;
+        long double chosen_sufferage = -1;
+        for(std::size_t job = 0; job < job_count; ++job){
+            if(done[job] != 0) continue;
+            bool updated = true;
+            const auto& choice = [&]() -> decltype(auto){
+                if constexpr(Cache){
+                    auto& cached = choices[job];
+                    if(step == 0){
+                        cached = unrelated_job_choice<Time, true>(
+                            processing_time[job], result.machine_load
+                        );
+                    }else{
+                        updated = changed != machine_count && refresh_unrelated_choice(
+                            cached, processing_time[job], result.machine_load, changed, rule
+                        );
+                    }
+                    return cached;
+                }else{
+                    return unrelated_job_choice(processing_time[job], result.machine_load);
+                }
+            }();
+            long double sufferage = std::numeric_limits<long double>::infinity();
+            if(!std::is_arithmetic_v<Time> || rule == UnrelatedMachineRule::sufferage){
+                if(updated){
+                    if(choice.has_second){
+                        sufferage = as_long_double(choice.second_completion)
+                            - as_long_double(choice.best_completion);
+                    }
+                    if constexpr(Cache) gaps[job] = sufferage;
+                }else{
+                    sufferage = gaps[job];
+                }
+            }
+            bool better = chosen == job_count;
+            if(!better && rule == UnrelatedMachineRule::min_min){
+                better = std::tie(choice.best_completion, job)
+                    < std::tie(chosen_choice.best_completion, chosen);
+            }else if(!better && rule == UnrelatedMachineRule::max_min){
+                better = chosen_choice.best_completion < choice.best_completion
+                    || (chosen_choice.best_completion == choice.best_completion && job < chosen);
+            }else if(!better && rule == UnrelatedMachineRule::sufferage){
+                better = chosen_sufferage < sufferage
+                    || (chosen_sufferage == sufferage
+                        && std::tie(choice.best_completion, job)
+                            < std::tie(chosen_choice.best_completion, chosen));
+            }
+            if(better){
+                chosen = job;
+                chosen_choice = choice;
+                chosen_sufferage = sufferage;
+            }
+        }
+        done[chosen] = 1;
+        const std::size_t machine = chosen_choice.machine;
+        if constexpr(Cache){
+            changed = machine;
+            if constexpr(std::is_integral_v<Time>){
+                if(result.machine_load[machine] == chosen_choice.best_completion){
+                    changed = machine_count;
+                }
+            }
+        }
+        result.machine_of_job[chosen] = machine;
+        result.start_time[chosen] = result.machine_load[machine];
+        result.completion_time[chosen] = chosen_choice.best_completion;
+        result.machine_load[machine] = chosen_choice.best_completion;
+        result.jobs_on_machine[machine].push_back(chosen);
+    }
 }
 
 }  // namespace scheduling_internal
@@ -136,45 +254,12 @@ UnrelatedMachineSchedule<Time> unrelated_machine_schedule(
     result.machine_load.assign(machine_count, Time{});
     if(job_count == 0) return result;
 
-    std::vector<unsigned char> done(job_count, 0);
-    for(std::size_t step = 0; step < job_count; ++step){
-        std::size_t chosen = job_count;
-        UnrelatedJobChoice<Time> chosen_choice;
-        long double chosen_sufferage = -1;
-        for(std::size_t job = 0; job < job_count; ++job){
-            if(done[job] != 0) continue;
-            const auto choice = unrelated_job_choice(processing_time[job], result.machine_load);
-            long double sufferage = std::numeric_limits<long double>::infinity();
-            if(choice.has_second){
-                sufferage = as_long_double(choice.second_completion)
-                    - as_long_double(choice.best_completion);
-            }
-            bool better = chosen == job_count;
-            if(!better && rule == UnrelatedMachineRule::min_min){
-                better = std::tie(choice.best_completion, job)
-                    < std::tie(chosen_choice.best_completion, chosen);
-            }else if(!better && rule == UnrelatedMachineRule::max_min){
-                better = chosen_choice.best_completion < choice.best_completion
-                    || (chosen_choice.best_completion == choice.best_completion && job < chosen);
-            }else if(!better && rule == UnrelatedMachineRule::sufferage){
-                better = chosen_sufferage < sufferage
-                    || (chosen_sufferage == sufferage
-                        && std::tie(choice.best_completion, job)
-                            < std::tie(chosen_choice.best_completion, chosen));
-            }
-            if(better){
-                chosen = job;
-                chosen_choice = choice;
-                chosen_sufferage = sufferage;
-            }
-        }
-        done[chosen] = 1;
-        const std::size_t machine = chosen_choice.machine;
-        result.machine_of_job[chosen] = machine;
-        result.start_time[chosen] = result.machine_load[machine];
-        result.completion_time[chosen] = chosen_choice.best_completion;
-        result.machine_load[machine] = chosen_choice.best_completion;
-        result.jobs_on_machine[machine].push_back(chosen);
+    // A direct scan is cheaper for short rows. Custom types need not
+    // support the monotonicity used by the cached arithmetic path.
+    if(machine_count >= 8){
+        assign_unrelated_jobs<std::is_arithmetic_v<Time>>(processing_time, rule, result);
+    }else{
+        assign_unrelated_jobs<false>(processing_time, rule, result);
     }
     for(const Time& load: result.machine_load){
         if(result.makespan < load) result.makespan = load;
