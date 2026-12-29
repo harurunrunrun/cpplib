@@ -6,6 +6,7 @@
 #include <numeric>
 #include <set>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -186,6 +187,69 @@ void place_item(
         result.remaining_capacity[bin] - item_size[item];
 }
 
+template<class Size>
+void finish_indexed_mffd(
+    BinPackingResult<Size>& result,
+    const std::vector<Size>& item_size,
+    const Size& capacity,
+    const std::vector<std::size_t>& order,
+    std::size_t pos,
+    std::size_t large_count
+) {
+    const auto needs_best_fit = [&](const Size& size){
+        return static_cast<long double>(size) / static_cast<long double>(capacity)
+            > 1.0L / 6.0L;
+    };
+    internal::FirstFitTree<Size> tree(order.size());
+    for(std::size_t bin = 0; bin < result.bin_count(); ++bin){
+        tree.set(bin, result.remaining_capacity[bin]);
+    }
+    // In decreasing order, large items occupy exactly the first large_count bins.
+    std::set<std::pair<Size, std::size_t>> large;
+    if(needs_best_fit(item_size[order[pos]])){
+        for(std::size_t bin = 0; bin < large_count; ++bin){
+            large.emplace_hint(large.end(), result.remaining_capacity[bin], bin);
+        }
+    }
+    for(; pos < order.size(); ++pos){
+        const std::size_t item = order[pos];
+        const Size size = item_size[item];
+        if(size == Size{}){
+            place_item(result, item_size, item, 0, capacity);
+            continue;
+        }
+        if(!large.empty() && needs_best_fit(size)){
+            auto best = large.lower_bound({size, 0});
+            if(best != large.end()){
+                if constexpr(std::is_floating_point_v<Size>){
+                    // Distinct capacities can tie after subtraction. Check the
+                    // smallest bin index in each group with the same score.
+                    const Size score = best->first - size;
+                    auto group = best;
+                    while(best->second != 0){
+                        group = large.upper_bound({group->first, large_count});
+                        if(group == large.end()) break;
+                        const Size next_score = group->first - size;
+                        if(score < next_score) break;
+                        if(group->second < best->second) best = group;
+                    }
+                }
+                auto node = large.extract(best);
+                const std::size_t bin = node.value().second;
+                place_item(result, item_size, item, bin, capacity);
+                node.value().first = result.remaining_capacity[bin];
+                large.insert(std::move(node));
+                tree.set(bin, result.remaining_capacity[bin]);
+                continue;
+            }
+        }
+        // Once a tiny item changes a large bin, no later item uses best fit.
+        const std::size_t bin = std::min(tree.first_at_least(size), result.bin_count());
+        place_item(result, item_size, item, bin, capacity);
+        tree.set(bin, result.remaining_capacity[bin]);
+    }
+}
+
 }  // namespace advanced_bin_packing_internal
 
 template<class Size>
@@ -279,7 +343,8 @@ modified_first_fit_decreasing_bin_packing(
     BinPackingResult<Size> result;
     result.bin_of_item.resize(item_size.size());
     std::vector<std::size_t> large_bins;
-    for(const std::size_t item : order){
+    for(std::size_t pos = 0; pos < order.size(); ++pos){
+        const std::size_t item = order[pos];
         const long double ratio = static_cast<long double>(item_size[item])
             / static_cast<long double>(capacity);
         std::size_t bin = result.remaining_capacity.size();
@@ -287,6 +352,16 @@ modified_first_fit_decreasing_bin_packing(
             place_item(result, item_size, item, bin, capacity);
             large_bins.push_back(bin);
             continue;
+        }
+        if constexpr(std::is_arithmetic_v<Size> && !std::is_same_v<Size, bool>){
+            // Build the indices only when enough nonzero items and bins remain
+            // to amortize their cost. Keep custom size types on the original path.
+            constexpr std::size_t threshold = 256;
+            if(bin >= threshold && order.size() - pos >= threshold
+               && item_size[order[pos + threshold - 1]] > Size{}){
+                finish_indexed_mffd(result, item_size, capacity, order, pos, large_bins.size());
+                return result;
+            }
         }
         if(ratio > 1.0L / 6.0L){
             Size best_remaining{};
