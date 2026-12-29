@@ -61,6 +61,14 @@ int main(){
     }
     if(!rejected) return 4;
 
+    if(neh_flow_shop_order(std::vector<std::vector<int>>(3))
+       != std::vector<std::size_t>{2, 1, 0}) return 7;
+    if(neh_flow_shop_order(std::vector<std::vector<int>>{{1}, {2}, {2}, {0}})
+       != std::vector<std::size_t>{3, 0, 2, 1}) return 9;
+    // A reversed suffix sum would round 1 + (1 + 2^53) down and favor position 0.
+    if(neh_flow_shop_order(std::vector<std::vector<double>>{{0x1p53}, {1}, {1}})
+       != std::vector<std::size_t>{1, 0, 2}) return 8;
+
     std::size_t test_count = 0;
     if(!(std::cin >> test_count)) return 1;
     for(std::size_t test = 0; test < test_count; ++test){
