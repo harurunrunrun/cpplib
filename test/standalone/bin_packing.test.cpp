@@ -72,6 +72,14 @@ int main(){
     }
     if(!rejected) return 5;
 
+    // Equal residual capacities, including a zero-size item after both bins fill.
+    const std::vector<int> tied{4, 6, 6, 4, 0};
+    const std::vector<std::size_t> first{0, 0, 1, 1, 0};
+    const std::vector<std::size_t> last{1, 0, 1, 0, 1};
+    if(first_fit_bin_packing(tied, 10, true).bin_of_item != first) return 6;
+    if(best_fit_bin_packing(tied, 10, true).bin_of_item != first) return 7;
+    if(worst_fit_bin_packing(tied, 10, true).bin_of_item != last) return 8;
+
     std::size_t test_count = 0;
     if(!(std::cin >> test_count)) return 1;
     for(std::size_t test = 0; test < test_count; ++test){

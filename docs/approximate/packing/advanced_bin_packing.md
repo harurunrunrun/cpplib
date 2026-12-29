@@ -32,7 +32,7 @@ harmonic_fit_bin_packing(items, capacity, class_count = 10);
 harmonic_first_fit_bin_packing(items, capacity, class_count = 10);
 ```
 
-容量に対するサイズ比が $(1/(j+1),1/j]$ のアイテムをクラス $j$ とし、クラス $j$ は 1 つのビンに $j$ 個ずつ詰める。最小のクラスには、Harmonic / Harmonic Fit では Next Fit、Harmonic First Fit では First Fit を使う。`harmonic_fit_bin_packing` は `harmonic_bin_packing` の別名である。$K = \texttt{class_count}$ として、前の 2 つの時間計算量は $O(NK)$、Harmonic First Fit は最悪 $O(N^2+NK)$ である。空間計算量は $O(N+K)$ である。
+容量に対するサイズ比が $(1/(j+1),1/j]$ のアイテムをクラス $j$ とし、クラス $j$ は 1 つのビンに $j$ 個ずつ詰める。最小のクラスには、Harmonic / Harmonic Fit では Next Fit、Harmonic First Fit では First Fit を使う。`harmonic_fit_bin_packing` は `harmonic_bin_packing` の別名である。$K = \texttt{class_count}$ として、前の 2 つの時間計算量は $O(NK)$、Harmonic First Fit は最小クラス専用の最大値セグメント木を使うため $O(N\log N+NK)$ である。空間計算量は $O(N+K)$ である。
 
 ## Refined First Fit / MFFD
 
@@ -44,7 +44,9 @@ mffd_bin_packing(items, capacity);
 
 Refined First Fit は $1/2$, $2/5$ を境界とするサイズクラスと、6 個ごとに確保する中サイズ用のビンを使い、大きいアイテムとの組合せを制御する。MFFD はアイテムを降順に並べて、大（$>1/2$）、中・小（$>1/6$）、極小に分け、大のアイテムを入れたビンの残りを最もよく埋めるように先に詰めてから First Fit を行う。`mffd_bin_packing` は同じ処理の別名である。
 
-時間計算量は RFF が $O(NB)$、MFFD が $O(N\log N+NB)$、空間計算量は $O(N+B)$ である。
+RFF は通常のビンと中サイズ用に確保したビンの残容量を別々の最大値セグメント木で管理する。どちらにも入れられるアイテムは、両方の木で求めた候補のうち番号の小さい方に入れる。
+
+時間計算量は RFF が $O(N\log N)$、MFFD が $O(N\log N+NB)$、空間計算量は $O(N+B)$ である。
 
 ## 注意点
 

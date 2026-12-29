@@ -175,6 +175,18 @@ void fixed_tests(){
         verify_bin_packing(items, capacity, *result);
     }
 
+    const auto small = approximate::packing::harmonic_first_fit_bin_packing(
+        std::vector<int>{60, 40, 40, 30, 20, 0}, capacity, 2
+    );
+    assert((small.bin_of_item == std::vector<std::size_t>{0, 1, 1, 2, 1, 1}));
+    const auto reserved = approximate::packing::refined_first_fit_bin_packing(
+        std::vector<int>{45, 45, 45, 45, 45, 45, 0, 45, 45, 45, 45, 45, 45, 55, 40, 0},
+        capacity
+    );
+    assert((reserved.bin_of_item == std::vector<std::size_t>{
+        0, 0, 1, 1, 2, 3, 0, 2, 4, 4, 5, 5, 6, 3, 6, 0
+    }));
+
     const std::vector<RectangleSize<int>> rectangles{
         {6, 4}, {4, 6}, {5, 3}, {3, 3}, {2, 7}, {2, 2}
     };

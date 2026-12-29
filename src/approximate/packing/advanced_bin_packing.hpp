@@ -132,30 +132,27 @@ BinPackingResult<Size> harmonic_impl(
             ++in_current;
         }
     }
-    std::vector<std::size_t> small_bins;
-    std::size_t current = result.remaining_capacity.size();
-    for(const std::size_t item : classes[class_count]){
-        std::size_t bin = result.remaining_capacity.size();
+    const auto& small = classes[class_count];
+    const std::size_t offset = result.bin_count();
+    internal::FirstFitTree<Size> tree(first_fit_small ? small.size() : 0);
+    std::size_t current = offset;
+    for(const std::size_t item : small){
+        std::size_t bin = result.bin_count();
         if(first_fit_small){
-            for(const std::size_t candidate : small_bins){
-                if(!(result.remaining_capacity[candidate] < item_size[item])){
-                    bin = candidate;
-                    break;
-                }
-            }
-        }else if(current < result.remaining_capacity.size()
+            const std::size_t local = tree.first_at_least(item_size[item]);
+            if(local < bin - offset) bin = offset + local;
+        }else if(current < result.bin_count()
                  && !(result.remaining_capacity[current] < item_size[item])){
             bin = current;
         }
-        if(bin == result.remaining_capacity.size()){
-            bin = result.remaining_capacity.size();
+        if(bin == result.bin_count()){
             result.remaining_capacity.push_back(capacity);
-            small_bins.push_back(bin);
             current = bin;
         }
         result.bin_of_item[item] = bin;
         result.remaining_capacity[bin] =
             result.remaining_capacity[bin] - item_size[item];
+        if(first_fit_small) tree.set(bin - offset, result.remaining_capacity[bin]);
     }
     return result;
 }
@@ -231,49 +228,40 @@ template<class Size>
     internal::validate_items(item_size, capacity);
     BinPackingResult<Size> result;
     result.bin_of_item.resize(item_size.size());
-    std::vector<unsigned char> reserved_medium_bin;
+    // Use global bin indices in both trees so small items can take the
+    // first fitting bin across the two classes.
+    internal::FirstFitTree<Size> regular(item_size.size());
+    internal::FirstFitTree<Size> reserved(item_size.size());
     std::size_t medium_count = 0;
     for(std::size_t item = 0; item < item_size.size(); ++item){
-        const long double ratio = static_cast<long double>(item_size[item])
+        const Size& size = item_size[item];
+        // Zero also matches unused leaves. An existing first bin always fits
+        // and neither its class nor its remaining capacity changes.
+        if(!(Size{} < size) && result.bin_count() != 0){
+            place_item(result, item_size, item, 0, capacity);
+            continue;
+        }
+        const long double ratio = static_cast<long double>(size)
             / static_cast<long double>(capacity);
-        std::size_t bin = result.remaining_capacity.size();
+        std::size_t bin = result.bin_count();
+        bool use_reserved = false;
         if(ratio > 0.5L){
-            for(std::size_t candidate = 0;
-                candidate < result.remaining_capacity.size(); ++candidate){
-                if(reserved_medium_bin[candidate] != 0
-                   && !(result.remaining_capacity[candidate]
-                        < item_size[item])){
-                    bin = candidate;
-                    break;
-                }
-            }
+            bin = reserved.first_at_least(size);
+            if(bin < result.bin_count()) reserved.set(bin, Size{});
         }else if(ratio > 0.4L){
-            ++medium_count;
-            if(medium_count % 6U != 0U){
-                for(std::size_t candidate = 0;
-                    candidate < result.remaining_capacity.size(); ++candidate){
-                    if(reserved_medium_bin[candidate] == 0
-                       && !(result.remaining_capacity[candidate]
-                            < item_size[item])){
-                        bin = candidate;
-                        break;
-                    }
-                }
-            }
+            use_reserved = ++medium_count % 6U == 0U;
+            if(!use_reserved) bin = regular.first_at_least(size);
         }else{
-            bin = first_fitting_bin(result, item_size[item]);
+            bin = regular.first_at_least(size);
+            const std::size_t candidate = reserved.first_at_least(size);
+            if(candidate < bin){
+                bin = candidate;
+                use_reserved = true;
+            }
         }
-        const bool make_reserved =
-            ratio > 0.4L && ratio <= 0.5L && medium_count % 6U == 0U
-            && bin == result.remaining_capacity.size();
+        bin = std::min(bin, result.bin_count());
         place_item(result, item_size, item, bin, capacity);
-        if(reserved_medium_bin.size() < result.remaining_capacity.size()){
-            reserved_medium_bin.push_back(
-                static_cast<unsigned char>(make_reserved)
-            );
-        }else if(ratio > 0.5L){
-            reserved_medium_bin[bin] = 0;
-        }
+        (use_reserved ? reserved : regular).set(bin, result.remaining_capacity[bin]);
     }
     return result;
 }
