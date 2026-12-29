@@ -139,6 +139,26 @@ void edge_cases(){
     );
     assert(contraction.rank(5) == 0);
 
+    // The shortcut 0 -> 2 witnesses the equal-cost path to 3.
+    Graph shared(4);
+    shared[0] = {{1, 1}};
+    shared[1] = {{2, 1}, {3, 2}};
+    shared[2] = {{3, 1}};
+    ContractionHierarchy<Cost> reuse(shared, {1, 0, 2, 3});
+    assert(reuse.shortcut_count() == 1);
+    compare_all_pairs(shared, reuse);
+
+    // The first search settles 5 at distance 8. The cheaper shortcut
+    // 0 -> 3 improves it to 3, giving a witness for 0 -> 4 at cost 5.
+    Graph cheaper(6);
+    cheaper[0] = {{1, 1}, {5, 8}};
+    cheaper[1] = {{2, 9}, {3, 1}, {4, 4}};
+    cheaper[3] = {{5, 1}};
+    cheaper[5] = {{4, 2}};
+    ContractionHierarchy<Cost> restart(cheaper, {1, 0, 2, 3, 4, 5});
+    assert(restart.shortcut_count() == 2);
+    compare_all_pairs(cheaper, restart);
+
     TransitNodeRouting<Cost> transit(directed, {1, 4});
     assert(transit.transit_node_count() == 2);
     assert(transit.transit_nodes()[0] == 1);

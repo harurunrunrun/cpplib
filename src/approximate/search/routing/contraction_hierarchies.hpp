@@ -201,6 +201,7 @@ private:
         }
 
         std::vector<char> contracted(static_cast<std::size_t>(n), 0);
+        WitnessSearch search(graph.size());
         for(const int vertex : order){
             std::vector<std::tuple<int, int, Cost>> candidates;
             for(const int incoming_index :
@@ -243,12 +244,29 @@ private:
                     unique_candidates.push_back(candidate);
                 }
             }
-            for(const auto& [from, to, cost] : unique_candidates){
-                if(!has_witness(
-                    from, to, vertex, cost, contracted, arcs, outgoing
-                )){
+            // Keep the original (source, target) order: a new shortcut
+            // can be a witness for the very next candidate.
+            std::size_t begin = 0;
+            while(begin < unique_candidates.size()){
+                const int source = std::get<0>(unique_candidates[begin]);
+                Cost limit = std::get<2>(unique_candidates[begin]);
+                std::size_t end = begin + 1;
+                while(end < unique_candidates.size()
+                      && std::get<0>(unique_candidates[end]) == source){
+                    limit = std::max(limit, std::get<2>(unique_candidates[end]));
+                    ++end;
+                }
+                search.reset(source);
+                for(; begin < end; ++begin){
+                    const auto& [from, to, cost] = unique_candidates[begin];
+                    if(search.has_witness(to, cost, limit, vertex, contracted, arcs, outgoing)){
+                        continue;
+                    }
                     add_arc(from, to, cost, true);
                     ++shortcut_count_;
+                    if(begin + 1 < end && to != vertex){
+                        search.add_shortcut(from, to, cost);
+                    }
                 }
             }
             contracted[static_cast<std::size_t>(vertex)] = 1;
@@ -269,48 +287,71 @@ private:
         }
     }
 
-    static bool has_witness(
-        int source,
-        int target,
-        int avoided,
-        Cost limit,
-        const std::vector<char>& contracted,
-        const std::vector<Arc>& arcs,
-        const std::vector<std::vector<int>>& outgoing
-    ){
-        const int n = static_cast<int>(contracted.size());
-        const Cost inf = road_routing_internal::infinity<Cost>();
-        std::vector<Cost> distance(static_cast<std::size_t>(n), inf);
+    class WitnessSearch{
         using Entry = std::pair<Cost, int>;
-        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
-        distance[static_cast<std::size_t>(source)] = Cost{};
-        queue.emplace(Cost{}, source);
-        while(!queue.empty()){
-            const auto [current_distance, vertex] = queue.top();
-            queue.pop();
-            if(distance[static_cast<std::size_t>(vertex)] != current_distance){
-                continue;
-            }
-            if(limit < current_distance) break;
-            if(vertex == target) return true;
-            for(const int arc_index : outgoing[static_cast<std::size_t>(vertex)]){
-                const Arc& arc = arcs[static_cast<std::size_t>(arc_index)];
-                if(arc.to == avoided
-                   || contracted[static_cast<std::size_t>(arc.to)]){
-                    continue;
-                }
-                const Cost candidate =
-                    road_routing_internal::add(current_distance, arc.cost);
-                if(limit < candidate
-                   || !(candidate < distance[static_cast<std::size_t>(arc.to)])){
-                    continue;
-                }
-                distance[static_cast<std::size_t>(arc.to)] = candidate;
-                queue.emplace(candidate, arc.to);
-            }
+        std::vector<Cost> distance;
+        std::vector<int> touched;
+        std::vector<Entry> queue;
+        Cost settled{};
+
+        void relax(int vertex, Cost cost){
+            Cost& value = distance[static_cast<std::size_t>(vertex)];
+            if(!(cost < value)) return;
+            if(value == road_routing_internal::infinity<Cost>()) touched.push_back(vertex);
+            value = cost;
+            queue.emplace_back(cost, vertex);
+            std::push_heap(queue.begin(), queue.end(), std::greater<Entry>{});
         }
-        return false;
-    }
+
+    public:
+        explicit WitnessSearch(std::size_t n)
+            : distance(n, road_routing_internal::infinity<Cost>()) {}
+
+        void reset(int source){
+            for(const int vertex : touched){
+                distance[static_cast<std::size_t>(vertex)] = road_routing_internal::infinity<Cost>();
+            }
+            touched.clear();
+            queue.clear();
+            settled = Cost{};
+            relax(source, Cost{});
+        }
+
+        void add_shortcut(int source, int target, Cost cost){
+            // A cheaper new edge could improve an already settled distance.
+            // Otherwise only the new edge out of the source needs relaxing.
+            if(cost < settled) reset(source);
+            else relax(target, cost);
+        }
+
+        bool has_witness(
+            int target,
+            Cost cost,
+            Cost limit,
+            int avoided,
+            const std::vector<char>& contracted,
+            const std::vector<Arc>& arcs,
+            const std::vector<std::vector<int>>& outgoing
+        ){
+            // A tentative distance already certifies a path. Leave more
+            // expensive entries pending for later targets from this source.
+            while(cost < distance[static_cast<std::size_t>(target)]){
+                if(queue.empty() || cost < queue.front().first) return false;
+                std::pop_heap(queue.begin(), queue.end(), std::greater<Entry>{});
+                const auto [current_distance, vertex] = queue.back();
+                queue.pop_back();
+                if(distance[static_cast<std::size_t>(vertex)] != current_distance) continue;
+                settled = current_distance;
+                for(const int arc_index : outgoing[static_cast<std::size_t>(vertex)]){
+                    const Arc& arc = arcs[static_cast<std::size_t>(arc_index)];
+                    if(arc.to == avoided || contracted[static_cast<std::size_t>(arc.to)]) continue;
+                    const Cost candidate = road_routing_internal::add(current_distance, arc.cost);
+                    if(candidate <= limit) relax(arc.to, candidate);
+                }
+            }
+            return true;
+        }
+    };
 
     std::vector<int> rank_;
     graph_type forward_upward_;
