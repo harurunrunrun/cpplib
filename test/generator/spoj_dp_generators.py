@@ -187,7 +187,12 @@ def rent(out: Path) -> None:
                 best = max(best, sum(x[2] for x in selected))
         return best
     source = random.Random(157)
-    cases = []
+    cases = [
+        [(0, 3, 5), (1, 2, 9), (2, 1, 4), (3, 1, 7)],
+        [(5, 1, 2), (1, 3, 4), (0, 1, 5), (0, 6, 10), (4, 1, 0)],
+        [(0, 1, 6), (0, 2, 1), (0, 3, 1), (1, 3, 5), (2, 3, 9), (4, 2, 8)],
+        [(0, 1, 0), (0, 1, 0), (1, 2, 0)],
+    ]
     for _ in range(30):
         cases.append([(source.randint(0, 20), source.randint(1, 8), source.randint(0, 50)) for _ in range(source.randint(1, 9))])
     data = [str(len(cases))]

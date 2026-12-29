@@ -24,37 +24,42 @@ inline long long maximum_weight_nonoverlapping_intervals(
             );
         }
     }
-    std::sort(intervals.begin(), intervals.end(), [](const auto& left, const auto& right){
-        if(left.end != right.end) return left.end < right.end;
-        return left.begin < right.begin;
-    });
-    const int n = static_cast<int>(intervals.size());
-    std::vector<long long> ends(static_cast<std::size_t>(n));
-    std::vector<long long> dp(static_cast<std::size_t>(n + 1));
-    for(int i = 0; i < n; i++){
-        const auto& interval = intervals[static_cast<std::size_t>(i)];
-        ends[static_cast<std::size_t>(i)] = interval.end;
-        const int compatible = static_cast<int>(
-            std::upper_bound(
-                ends.begin(), ends.begin() + i,
-                interval.begin
-            ) - ends.begin()
-        );
-        const __int128 take =
-            static_cast<__int128>(dp[static_cast<std::size_t>(compatible)]) +
-            static_cast<__int128>(interval.weight);
-        if(take > std::numeric_limits<long long>::max())[[unlikely]]{
+    const auto by_end = [](const auto& left, const auto& right){
+        return left.end < right.end;
+    };
+    if(!std::is_sorted(intervals.begin(), intervals.end(), by_end)){
+        std::sort(intervals.begin(), intervals.end(), by_end);
+    }
+
+    // Reuse the processed prefix for (end, best weight) breakpoints.
+    // Both fields increase strictly, so only improvements need storing.
+    std::size_t size = 0;
+    long long best = 0;
+    for(const auto interval: intervals){
+        if(interval.weight == 0) continue;
+        long long previous = best;
+        if(size != 0 && intervals[size - 1].end > interval.begin){
+            const auto next = std::upper_bound(
+                intervals.begin(), intervals.begin() + size, interval.begin,
+                [](long long begin, const WeightedInterval& entry){
+                    return begin < entry.end;
+                }
+            );
+            previous = next == intervals.begin() ? 0 : (next - 1)->weight;
+        }
+        if(previous > std::numeric_limits<long long>::max() - interval.weight)[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: result overflow "
                 "(maximum_weight_nonoverlapping_intervals)."
             );
         }
-        dp[static_cast<std::size_t>(i + 1)] = std::max(
-            dp[static_cast<std::size_t>(i)],
-            static_cast<long long>(take)
-        );
+        const long long take = previous + interval.weight;
+        if(take <= best) continue;
+        best = take;
+        if(size == 0 || intervals[size - 1].end != interval.end) ++size;
+        intervals[size - 1] = {interval.begin, interval.end, best};
     }
-    return dp.back();
+    return best;
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_DYNAMIC_PROGRAMMING_SEQUENCE_SELECTION_MAXIMUM_WEIGHT_NONOVERLAPPING_INTERVALS_HPP_INCLUDED
