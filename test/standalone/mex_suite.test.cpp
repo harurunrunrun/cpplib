@@ -193,6 +193,36 @@ void test_static_missing_boundaries(){
     assert(overflow);
 }
 
+void test_xor_mex_boundaries(){
+    XorMexSet<1> small;
+    small.insert(0);
+    small.insert(0);
+    assert(small.distinct_size() == 1 && small.mex() == 1);
+    small.insert(1);
+    assert(small.mex() == small.universe());
+    small.apply_xor(1);
+    small.erase(1);
+    assert(small.mex() == small.universe());
+    small.erase(1);
+    assert(small.mex() == 1);
+    small.erase(0);
+    assert(small.distinct_size() == 0 && small.mex() == 0);
+
+    XorMexSet<62> wide;
+    const std::uint64_t last = wide.universe() - 1;
+    wide.insert(last);
+    wide.insert(last);
+    wide.insert(last - 1);
+    wide.apply_xor(last);
+    assert(wide.mex() == 2);
+    wide.erase(0);
+    assert(wide.mex() == 2 && wide.distinct_size() == 2);
+    wide.erase(0);
+    assert(wide.mex() == 0 && wide.distinct_size() == 1);
+    wide.insert(0);
+    assert(wide.mex() == 2);
+}
+
 void test_missing_and_xor(std::mt19937_64& rng){
     std::vector<std::uint64_t> source;
     std::set<std::uint64_t> set_values;
@@ -348,6 +378,7 @@ void test_mex_algorithms(std::mt19937_64& rng){
 int main(){
     test_mex_multiset_boundaries();
     test_static_missing_boundaries();
+    test_xor_mex_boundaries();
     std::uint64_t seed = 20260814;
     int rounds = 4;
     if(std::cin >> seed >> rounds){}
