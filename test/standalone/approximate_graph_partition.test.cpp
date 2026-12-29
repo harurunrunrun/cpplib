@@ -130,6 +130,14 @@ void boundary_tests(){
     require(rounded.side == std::vector<unsigned char>{1, 0, 0, 0, 1, 0});
     require(rounded.cut_weight == tiny);
 
+    // Moving 4 lowers the gains of 3 and 5. The tie on side 1 goes to 1,
+    // raising the gain of 2. The first best prefix is 4, 1, 2, 6, 7.
+    std::vector<WeightedUndirectedEdge> path;
+    for(std::size_t i = 1; i < 8; ++i) path.push_back({i - 1, i, 1.0L});
+    const auto fm = fiduccia_mattheyses(8, path, {0, 1, 1, 1, 0, 1, 0, 0}, 2, 1);
+    require(fm.side == std::vector<unsigned char>{0, 0, 0, 1, 1, 1, 1, 1});
+    require(fm.cut_weight == 1.0L);
+
     const std::vector<unsigned char> unbalanced{0, 0, 0, 1};
     const auto preserved = kernighan_lin(4, {{0, 3, 1.0L}}, unbalanced, 3);
     require(imbalance(preserved.side) == imbalance(unbalanced));
