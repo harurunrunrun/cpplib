@@ -344,12 +344,23 @@ def generate_submerge(out_dir: Path) -> None:
         return "\n".join(lines) + "\n", "\n".join(answers) + "\n"
 
     source = random.Random(12208)
-    cases = [(1, []), (5, [(0, 1), (1, 2), (1, 3), (3, 4)])]
+    cases = [
+        (1, []),
+        (5, [(0, 1), (1, 2), (1, 3), (3, 4)]),
+        (2, [(0, 1), (1, 1)]),
+        (4, [(0, 1), (0, 2), (0, 3)]),
+        (5, [(0, 1), (1, 2), (2, 0), (2, 3), (3, 4), (4, 2)]),
+        (8, [(0, 1), (1, 0), (1, 2), (1, 1), (3, 4), (3, 5), (7, 7)]),
+    ]
     for _ in range(35):
         size = source.randint(1, 9)
         edges = [(a, b) for a in range(size) for b in range(a + 1, size) if source.randrange(4) == 0]
         cases.append((size, edges))
     write_case(out_dir, "mixed", *render(cases))
+
+    size = 10000
+    lines = [f"{size} {size - 1}", *(f"{i} {i + 1}" for i in range(1, size)), "0 0"]
+    write_case(out_dir, "path", "\n".join(lines) + "\n", f"{size - 2}\n")
 
 
 def non_crossing_bridges_brute(first: list[int], second: list[int]) -> int:
