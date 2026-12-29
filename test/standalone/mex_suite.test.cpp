@@ -53,6 +53,40 @@ std::vector<std::size_t> brute_subarray_mex_values(
     return {possible.begin(), possible.end()};
 }
 
+void test_mex_multiset_boundaries(){
+    for(std::size_t n: {0, 1, 63, 64, 65, 127, 128, 129, 321}){
+        MexMultiset values(n);
+        assert(values.empty() && values.mex() == 0);
+        assert(!values.kth_missing(n));
+        for(std::size_t i = 0; i < n; ++i){
+            assert(values.kth_missing(0) == i);
+            assert(values.kth_missing(n - i - 1) == n - 1);
+            values.insert(i);
+            assert(values.mex() == i + 1);
+        }
+        assert(!values.kth_missing(0));
+        for(std::size_t i = n; i > 0; --i){
+            values.erase(i - 1);
+            assert(values.mex() == i - 1);
+        }
+    }
+
+    MexMultiset values(193);
+    for(std::size_t i = 0; i < 193; ++i){
+        if(i != 63 && i != 64 && i != 192) values.insert(i);
+    }
+    assert(values.kth_missing(1) == 64);
+    assert(values.kth_missing(2) == 192);
+    assert(!values.kth_missing(3));
+    values.insert(63);
+    values.insert(63);
+    values.insert(64);
+    values.erase(63);
+    assert(values.mex() == 192);
+    values.erase(63);
+    assert(values.mex() == 63);
+}
+
 void test_mex_multiset(std::mt19937_64& rng){
     constexpr std::size_t universe = 19;
     MexMultiset values(universe);
@@ -312,6 +346,7 @@ void test_mex_algorithms(std::mt19937_64& rng){
 }
 
 int main(){
+    test_mex_multiset_boundaries();
     test_static_missing_boundaries();
     std::uint64_t seed = 20260814;
     int rounds = 4;
