@@ -5,9 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -130,6 +132,31 @@ void test_mex_array(std::mt19937_64& rng){
         assert(structure[index] == value);
         assert(structure.mex() == brute_mex(values));
     }
+}
+
+void test_static_missing_boundaries(){
+    const auto last = std::numeric_limits<std::uint64_t>::max();
+    const StaticMissingSet empty({0, 2, 2}, 3);
+    assert(empty.stored_size() == 0);
+    assert(empty.kth_missing(last - 3) == last);
+
+    // Repeated missing counts must skip the entire consecutive run.
+    const StaticMissingSet runs({9, 3, 7, 4, 8, 7, 0, 11}, 3);
+    assert(runs.first() == 3 && runs.stored_size() == 6);
+    assert(runs.kth_missing(0) == 5);
+    assert(runs.kth_missing(1) == 6);
+    assert(runs.kth_missing(2) == 10);
+    assert(runs.kth_missing(3) == 12);
+
+    const StaticMissingSet near_limit({last - 3, last - 2, last}, last - 3);
+    assert(near_limit.kth_missing(0) == last - 1);
+    bool overflow = false;
+    try{
+        near_limit.kth_missing(1);
+    }catch(const std::overflow_error&){
+        overflow = true;
+    }
+    assert(overflow);
 }
 
 void test_missing_and_xor(std::mt19937_64& rng){
@@ -285,6 +312,7 @@ void test_mex_algorithms(std::mt19937_64& rng){
 }
 
 int main(){
+    test_static_missing_boundaries();
     std::uint64_t seed = 20260814;
     int rounds = 4;
     if(std::cin >> seed >> rounds){}
