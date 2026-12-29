@@ -22,6 +22,23 @@ struct Box{
 
 int main(){
     {
+        PartiallyPersistentArray<int> empty(0);
+        assert(empty.size() == 0 && empty.versions() == 1);
+        PartiallyPersistentArray<int> zeros(17);
+        for(int i = 0; i < zeros.size(); ++i) assert(zeros.get(0, i) == 0);
+        PartiallyPersistentArray<Box> boxes(std::array<Box, 2>{Box(3), Box(7)});
+        assert(boxes.get(0).value == 3 && boxes.get(1).value == 7);
+    }
+    try{
+        PartiallyPersistentArray<int> invalid(-1);
+        assert(false);
+    }catch(const std::runtime_error&){}
+    try{
+        PartiallyPersistentArray<int, 2> invalid(std::vector<int>{1, 2, 3});
+        assert(false);
+    }catch(const std::runtime_error&){}
+
+    {
         PartiallyPersistentArray<bool> values(std::vector<bool>{true, false});
         for(int i = 0; i < 100; ++i) values.set(1, values.get(0));
         const bool& bit = values.get(1); assert(bit);
