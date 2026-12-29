@@ -13,9 +13,9 @@ SetCoverResult greedy_set_cover(std::size_t universe_size, const std::vector<std
 
 毎回、未被覆要素を最も多く含む集合を選ぶ。同数なら添字が小さい集合を選ぶ。被覆可能な要素について、最適解の $H_U$ 倍以下の集合数になる。被覆不能な要素は `uncovered_elements` に昇順で返す。
 
-宇宙の大きさを $U$（`universe_size`）、集合数を $M$、重複除去後の所属関係の総数を $L$ とする。
+宇宙の大きさを $U$（`universe_size`）、集合数を $M$、入力の総要素数を $R$、各集合内の重複を除いた後の総要素数を $L$ とする。
 
-- 時間計算量: $O(L\log L + L\log M + U)$
+- 時間計算量: $O(U + M + R + L\log(1+M))$
 - 追加空間計算量: $O(U+M+L)$
 
 ## greedy_weighted_set_cover
@@ -31,7 +31,7 @@ SetCoverResult greedy_weighted_set_cover(
 
 （重み）/（新たに覆う要素数）が最小の集合を選ぶ。同率なら添字が小さい集合を選ぶ。64 bit 以下の整数重みでは比を 128 bit 整数のたすき掛けで厳密に比較し、それ以外（浮動小数点数など）は `long double` での除算で比較する。全要素が被覆可能なら、総重みは最適値の $H_U$ 倍以下になる。
 
-- 時間計算量: $O(L\log L + L\log M + U)$
+- 時間計算量: $O(U + M + R + L\log(1+M))$
 - 追加空間計算量: $O(U+M+L)$
 
 ## SetCoverResult

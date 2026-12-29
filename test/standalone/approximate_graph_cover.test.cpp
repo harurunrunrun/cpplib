@@ -57,6 +57,13 @@ int main(){
     }
     if(!rejected) return 2;
 
+    // After choosing vertex 1, vertices 3 and 4 tie with two undominated neighbors
+    // in their closed neighborhoods. Vertex 3 must remain eligible after its gain falls.
+    const auto path = greedy_dominating_set(
+        6, {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 3}, {2, 2}}
+    );
+    if(path != std::vector<std::size_t>{1, 3, 5}) return 2;
+
     std::size_t query_count = 0;
     std::cin >> query_count;
     while(query_count-- > 0){

@@ -65,6 +65,19 @@ int main(){
     if(!floating_boundary.covers_universe()) return 4;
     if(greedy_set_cover(2, {{0}}).covers_universe()) return 4;
 
+    // The gain of set 1 drops twice before it is selected. Set 3 becomes redundant.
+    const std::vector<std::vector<std::size_t>> overlap{
+        {3, 1, 0, 2, 1}, {3, 2, 4, 5}, {4, 6, 7}, {6, 7}, {}
+    };
+    const auto cover = greedy_set_cover(9, overlap);
+    if(cover.selected_sets != std::vector<std::size_t>{0, 2, 1}
+       || cover.uncovered_elements != std::vector<std::size_t>{8}) return 4;
+    const auto limited = greedy_max_coverage(9, overlap, 2);
+    if(limited.selected_sets != std::vector<std::size_t>{0, 2}
+       || limited.uncovered_elements != std::vector<std::size_t>{5, 8}) return 4;
+    const auto zero_weight = greedy_weighted_set_cover<int>(9, overlap, {0, 0, 1, 1, 0});
+    if(zero_weight.selected_sets != std::vector<std::size_t>{0, 1, 2}) return 4;
+
     std::size_t query_count = 0;
     std::cin >> query_count;
     while(query_count-- > 0){

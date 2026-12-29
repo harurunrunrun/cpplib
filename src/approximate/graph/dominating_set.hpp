@@ -32,30 +32,36 @@ struct DominationEntryLess {
 ){
     const detail::UndirectedGraph graph = detail::make_undirected_graph(vertex_count, edges);
     std::vector<std::size_t> gains(vertex_count);
-    std::priority_queue<detail::DominationEntry, std::vector<detail::DominationEntry>, detail::DominationEntryLess> heap;
+    std::vector<detail::DominationEntry> entries;
+    entries.reserve(vertex_count);
     for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
         gains[vertex] = graph.adjacency[vertex].size() + 1;
-        heap.push({gains[vertex], vertex});
+        entries.push_back({gains[vertex], vertex});
     }
+    std::priority_queue<
+        detail::DominationEntry, std::vector<detail::DominationEntry>, detail::DominationEntryLess
+    > heap(detail::DominationEntryLess{}, std::move(entries));
     std::vector<bool> dominated(vertex_count, false);
     std::vector<std::size_t> result;
     std::size_t dominated_count = 0;
     while(dominated_count < vertex_count){
-        detail::DominationEntry entry{};
-        do{
-            entry = heap.top();
-            heap.pop();
-        }while(entry.gain != gains[entry.vertex]);
+        const detail::DominationEntry entry = heap.top();
+        heap.pop();
+        // Gains only decrease, so a stale upper bound can wait until it is maximal.
+        const std::size_t gain = gains[entry.vertex];
+        if(gain == 0) continue;
+        if(gain != entry.gain){
+            heap.push({gain, entry.vertex});
+            continue;
+        }
         result.push_back(entry.vertex);
         const auto dominate = [&](std::size_t newly_dominated){
             if(dominated[newly_dominated]) return;
             dominated[newly_dominated] = true;
             ++dominated_count;
             --gains[newly_dominated];
-            heap.push({gains[newly_dominated], newly_dominated});
             for(const std::size_t candidate : graph.adjacency[newly_dominated]){
                 --gains[candidate];
-                heap.push({gains[candidate], candidate});
             }
         };
         dominate(entry.vertex);
