@@ -91,6 +91,11 @@ def main():
             i, j = rng.sample(range(n), 2)
             postorder[i], postorder[j] = postorder[j], postorder[i]
         cases.append((preorder, postorder, inorder))
+    cases.extend([
+        ([3, 1, 2, 4, 5], [2, 1, 5, 4, 3], [1, 2, 3, 4, 5]),
+        ([3, 1, 2, 4, 5], [1, 2, 5, 4, 3], [1, 2, 3, 4, 5]),
+        ([2, 1, 3], [3, 1, 2], [1, 2, 3]),
+    ])
     for index, case in enumerate(cases):
         write_case(out_dir, index, *case)
 

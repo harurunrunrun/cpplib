@@ -7,7 +7,9 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -73,12 +75,122 @@ namespace binary_tree_traversal_reconstruction_detail{
 struct Segment{
     int preorder_begin;
     int inorder_begin;
+    int postorder_begin;
     int length;
-    int parent;
-    bool is_right_child;
+    int* root;
 };
 
+template<int MAX_SIZE, class Key, class Hash, class KeyEqual>
+bool check(
+    const std::vector<Key>& preorder,
+    const std::vector<Key>& inorder,
+    const std::vector<Key>& postorder,
+    Hash& hash,
+    KeyEqual& equal,
+    BinaryTreeTraversalResult<MAX_SIZE>* result
+){
+    if(
+        preorder.size() > static_cast<std::size_t>(MAX_SIZE)
+        || inorder.size() > static_cast<std::size_t>(MAX_SIZE)
+        || postorder.size() > static_cast<std::size_t>(MAX_SIZE)
+    )[[unlikely]]{
+        throw std::runtime_error(
+            "library assertion fault: capacity exceeded "
+            "(reconstruct_binary_tree_traversals)."
+        );
+    }
+
+    if(preorder.size() != inorder.size() || preorder.size() != postorder.size()){
+        return false;
+    }
+    const int n = cpplib_detail::checked_int_size(preorder.size());
+    if(result){
+        result->node_count = n;
+        result->left_child.resize(preorder.size());
+        result->right_child.resize(preorder.size());
+        std::fill_n(result->left_child.begin(), n, -1);
+        std::fill_n(result->right_child.begin(), n, -1);
+    }
+    if(n == 0) return true;
+    if(!equal(preorder.front(), postorder.back())) return false;
+
+    const auto visit = [&](auto position){
+        // Defer the larger child. Each extra pending segment at least
+        // halves the current length, even for a highly skewed tree.
+        std::array<Segment, std::numeric_limits<int>::digits> pending;
+        int count = 0;
+        Segment current{0, 0, 0, n, result ? &result->root : nullptr};
+        for(;;){
+            const auto [pre, in, post, length, root] = current;
+            const int vertex = position(preorder[pre]);
+            // Each inorder position can be used only once: the child
+            // intervals are disjoint and exclude their parent's position.
+            if(vertex < in || vertex >= in + length ||
+               !equal(inorder[vertex], postorder[post + length - 1])) return false;
+            if(root) *root = vertex;
+            const int left_size = vertex - in;
+            const int right_size = length - left_size - 1;
+            if(left_size == 0 && right_size == 0){
+                if(count == 0) return true;
+                current = pending[--count];
+                continue;
+            }
+            const Segment left{
+                pre + 1, in, post, left_size,
+                result ? &result->left_child[vertex] : nullptr
+            };
+            const Segment right{
+                pre + 1 + left_size, vertex + 1, post + left_size, right_size,
+                result ? &result->right_child[vertex] : nullptr
+            };
+            if(left_size == 0) current = right;
+            else if(right_size == 0) current = left;
+            else if(left_size <= right_size){
+                pending[count++] = right;
+                current = left;
+            }else{
+                pending[count++] = left;
+                current = right;
+            }
+        }
+    };
+
+    if constexpr((std::is_same_v<Key, int> || std::is_same_v<Key, long long>) &&
+                 std::is_same_v<Hash, std::hash<Key>> &&
+                 std::is_same_v<KeyEqual, std::equal_to<Key>>){
+        // Try the interval of radius n-1 around the first key. Unsigned
+        // offsets are injective even if the interval wraps at a type limit.
+        using Unsigned = std::make_unsigned_t<Key>;
+        const auto base = static_cast<Unsigned>(inorder.front()) - static_cast<Unsigned>(n - 1);
+        const auto offset = [base](Key key){ return static_cast<Unsigned>(key) - base; };
+        std::vector<int> positions(preorder.size() * 2 - 1, -1);
+        int i = 0;
+        for(; i < n; ++i){
+            const auto index = offset(inorder[i]);
+            if(index >= positions.size()) break;
+            if(positions[index] != -1) return false;
+            positions[index] = i;
+        }
+        if(i == n){
+            return visit([&](Key key){
+                const auto index = offset(key);
+                return index < positions.size() ? positions[index] : -1;
+            });
+        }
+    }
+
+    std::unordered_map<Key, int, Hash, KeyEqual> positions(0, hash, equal);
+    positions.reserve(preorder.size());
+    for(int i = 0; i < n; ++i){
+        if(!positions.emplace(inorder[i], i).second) return false;
+    }
+    return visit([&](const Key& key){
+        const auto it = positions.find(key);
+        return it == positions.end() ? -1 : it->second;
+    });
 }
+
+}  // namespace binary_tree_traversal_reconstruction_detail
 
 template<
     int MAX_SIZE = -1,
@@ -93,147 +205,10 @@ BinaryTreeTraversalResult<MAX_SIZE> reconstruct_binary_tree_traversals(
     Hash hash = Hash(),
     KeyEqual equal = KeyEqual()
 ){
-    if(
-        preorder.size() > static_cast<std::size_t>(MAX_SIZE)
-        || inorder.size() > static_cast<std::size_t>(MAX_SIZE)
-        || postorder.size() > static_cast<std::size_t>(MAX_SIZE)
-    )[[unlikely]]{
-        throw std::runtime_error(
-            "library assertion fault: capacity exceeded "
-            "(reconstruct_binary_tree_traversals)."
-        );
-    }
-
     BinaryTreeTraversalResult<MAX_SIZE> result;
-    if(preorder.size() != inorder.size() || preorder.size() != postorder.size()){
-        return result;
-    }
-
-    const int n = cpplib_detail::checked_int_size(preorder.size());
-    result.node_count = n;
-    result.left_child.resize(preorder.size());
-    result.right_child.resize(preorder.size());
-    std::fill_n(result.left_child.begin(), n, -1);
-    std::fill_n(result.right_child.begin(), n, -1);
-    if(n == 0){
-        result.valid = true;
-        return result;
-    }
-
-    std::unordered_map<Key, int, Hash, KeyEqual> inorder_position(0, hash, equal);
-    inorder_position.reserve(preorder.size());
-    for(int index = 0; index < n; ++index){
-        const auto [iterator, inserted] = inorder_position.emplace(
-            inorder[static_cast<std::size_t>(index)],
-            index
-        );
-        (void)iterator;
-        if(!inserted) return result;
-    }
-
-    std::vector<unsigned char> seen_preorder(preorder.size(), 0);
-    std::vector<unsigned char> seen_postorder(postorder.size(), 0);
-    for(int index = 0; index < n; ++index){
-        const auto preorder_iterator = inorder_position.find(
-            preorder[static_cast<std::size_t>(index)]
-        );
-        const auto postorder_iterator = inorder_position.find(
-            postorder[static_cast<std::size_t>(index)]
-        );
-        if(
-            preorder_iterator == inorder_position.end()
-            || postorder_iterator == inorder_position.end()
-        ) return result;
-
-        const std::size_t preorder_position = static_cast<std::size_t>(
-            preorder_iterator->second
-        );
-        const std::size_t postorder_position = static_cast<std::size_t>(
-            postorder_iterator->second
-        );
-        if(seen_preorder[preorder_position] != 0 || seen_postorder[postorder_position] != 0){
-            return result;
-        }
-        seen_preorder[preorder_position] = 1;
-        seen_postorder[postorder_position] = 1;
-    }
-
-    using binary_tree_traversal_reconstruction_detail::Segment;
-    std::vector<Segment> stack;
-    stack.reserve(preorder.size());
-    stack.push_back({0, 0, n, -1, false});
-    while(!stack.empty()){
-        const Segment segment = stack.back();
-        stack.pop_back();
-        if(segment.length == 0) continue;
-
-        const auto iterator = inorder_position.find(
-            preorder[static_cast<std::size_t>(segment.preorder_begin)]
-        );
-        const int vertex = iterator->second;
-        if(
-            vertex < segment.inorder_begin
-            || segment.inorder_begin + segment.length <= vertex
-        ) return result;
-
-        if(segment.parent == -1){
-            result.root = vertex;
-        }else if(segment.is_right_child){
-            result.right_child[static_cast<std::size_t>(segment.parent)] = vertex;
-        }else{
-            result.left_child[static_cast<std::size_t>(segment.parent)] = vertex;
-        }
-
-        const int left_length = vertex - segment.inorder_begin;
-        const int right_length = segment.length - left_length - 1;
-        if(right_length != 0){
-            stack.push_back({
-                segment.preorder_begin + left_length + 1,
-                vertex + 1,
-                right_length,
-                vertex,
-                true
-            });
-        }
-        if(left_length != 0){
-            stack.push_back({
-                segment.preorder_begin + 1,
-                segment.inorder_begin,
-                left_length,
-                vertex,
-                false
-            });
-        }
-    }
-
-    std::vector<std::pair<int, bool>> traversal_stack;
-    traversal_stack.reserve(preorder.size());
-    traversal_stack.emplace_back(result.root, false);
-    int postorder_index = 0;
-    while(!traversal_stack.empty()){
-        const auto [vertex, expanded] = traversal_stack.back();
-        traversal_stack.pop_back();
-        if(expanded){
-            if(
-                postorder_index == n
-                || !equal(
-                    inorder[static_cast<std::size_t>(vertex)],
-                    postorder[static_cast<std::size_t>(postorder_index)]
-                )
-            ) return result;
-            ++postorder_index;
-            continue;
-        }
-
-        traversal_stack.emplace_back(vertex, true);
-        const int right = result.right_child[static_cast<std::size_t>(vertex)];
-        const int left = result.left_child[static_cast<std::size_t>(vertex)];
-        if(right != -1) traversal_stack.emplace_back(right, false);
-        if(left != -1) traversal_stack.emplace_back(left, false);
-    }
-
-    if(postorder_index != n) return result;
-    result.valid = true;
+    result.valid = binary_tree_traversal_reconstruction_detail::check<MAX_SIZE>(
+        preorder, inorder, postorder, hash, equal, &result
+    );
     return result;
 }
 
@@ -250,13 +225,9 @@ bool binary_tree_traversals_compatible(
     Hash hash = Hash(),
     KeyEqual equal = KeyEqual()
 ){
-    return static_cast<bool>(reconstruct_binary_tree_traversals<MAX_SIZE>(
-        preorder,
-        inorder,
-        postorder,
-        std::move(hash),
-        std::move(equal)
-    ));
+    return binary_tree_traversal_reconstruction_detail::check<MAX_SIZE>(
+        preorder, inorder, postorder, hash, equal, nullptr
+    );
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_TREE_CONSTRUCTION_BINARY_TREE_TRAVERSAL_RECONSTRUCTION_HPP_INCLUDED
