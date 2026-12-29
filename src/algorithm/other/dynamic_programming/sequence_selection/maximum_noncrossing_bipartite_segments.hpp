@@ -3,24 +3,28 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "../../sequence/count_bipartite_edge_crossings.hpp"
 
 template<class Coordinate>
 inline std::size_t maximum_noncrossing_bipartite_segments(
     std::vector<std::pair<Coordinate, Coordinate>> segments
 ){
-    std::sort(segments.begin(), segments.end());
+    if constexpr(std::is_same_v<Coordinate, int>){
+        bipartite_segments_detail::sort_endpoints(segments);
+    }else{
+        std::sort(segments.begin(), segments.end());
+    }
     std::vector<Coordinate> tails;
     tails.reserve(segments.size());
     for(const auto& segment: segments){
-        const auto iterator = std::upper_bound(
-            tails.begin(), tails.end(), segment.second
-        );
-        if(iterator == tails.end()){
+        if(tails.empty() || !(segment.second < tails.back())){
             tails.push_back(segment.second);
         }else{
-            *iterator = segment.second;
+            *std::upper_bound(tails.begin(), tails.end() - 1, segment.second) = segment.second;
         }
     }
     return tails.size();

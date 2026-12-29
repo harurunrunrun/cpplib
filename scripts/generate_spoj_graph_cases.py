@@ -383,6 +383,12 @@ def generate_bridge(out_dir: Path) -> None:
         cases.append(([source.randint(-5, 5) for _ in range(size)], [source.randint(-5, 5) for _ in range(size)]))
     write_case(out_dir, "mixed", *render(cases))
 
+    # Distinct endpoint pairs cross each other, but both copies can be taken.
+    first = list(range(1024)) * 2
+    second = [1023 - x for x in first]
+    lines = ["1", str(len(first)), " ".join(map(str, first)), " ".join(map(str, second))]
+    write_case(out_dir, "repeated", "\n".join(lines) + "\n", "2\n")
+
 
 def bridge_edges_brute(size: int, edges: list[tuple[int, int]]) -> list[tuple[int, int]]:
     base = component_count(size, edges)
