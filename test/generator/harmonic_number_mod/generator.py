@@ -18,9 +18,9 @@ def main() -> None:
         sums = [0]
         for i in range(1, p):
             sums.append((sums[-1] + pow(i, -1, p)) % p)
-        boundary = p // 32
         fixed = [0, 1, p - 2, p - 1]
-        fixed += [boundary + offset for offset in (-1, 0, 1, 63, 64, 65)]
+        for m in (3, 5, 16, 32):
+            fixed += [p // m + offset for offset in (-1, 0, 1, 63, 64, 65)]
         for n in fixed + rng.sample(range(p), 64):
             cases.append((p, n, sums[n]))
 
@@ -28,10 +28,28 @@ def main() -> None:
         # Eisenstein's congruence gives H_{(p-1)/2} = -2 q_p(2) modulo p.
         half = p // 2
         quotient = (pow(2, p - 1, p * p) - 1) // p
-        for offset in (0, 1, 1023, 10007):
-            tail = sum(pow(i, -1, p) for i in range(half - offset + 1, half + 1))
-            cases.append((p, half - offset, (-2 * quotient - tail) % p))
+        limit = 32768 if p == 998244353 else 131072
+        value = -2 * quotient % p
+        start = half
+        for offset in (0, 1, 1023, 10007, limit - 1, limit, limit + 1):
+            end = half - offset
+            value = (value - sum(pow(i, -1, p) for i in range(end + 1, start + 1))) % p
+            cases.append((p, end, value))
+            start = end
         cases.extend([(p, p - 2, 1), (p, p - 1, 0)])
+
+    # Reference values from the linear recurrence A_i = i*A_(i-1) + (i-1)!, H_i = A_i/i!.
+    cases.extend([
+        (998244353, 3866623, 722294941),
+        (998244353, 314159265, 413014211),
+        (1000000007, 7812500, 914197521),
+        (1000000007, 7686401, 955281710),
+        (1000000007, 3873481, 106899120),
+        (1000000007, 678901234, 319237904),
+        (2147483647, 16777215, 874157722),
+        (2147483647, 16581623, 528107252),
+        (2147483647, 678901234, 300922091),
+    ])
 
     inputs = [str(len(cases))] + [f"{p} {n}" for p, n, _ in cases]
     outputs = [str(value) for _, _, value in cases]
