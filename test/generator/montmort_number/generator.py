@@ -40,6 +40,10 @@ def main() -> None:
         for _ in range(100)
     ])
     write_case(args.out_dir, 2, [(100000, 998244353)])
+    write_case(args.out_dir, 3, [
+        (n, m) for m in (8, 9, 127, 128)
+        for n in (m - 1, m, m + 1, 2 * m - 1, 2 * m, 5 * m + 3)
+    ] + [(1024, 2**32 - 1), (1024, 2**32 - 2)])
 
 
 if __name__ == "__main__":

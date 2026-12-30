@@ -238,6 +238,10 @@ def generate_tjalg(out_dir: Path) -> None:
         return "\n".join(lines) + "\n", f"{scc_count_brute(size, edges)}\n"
 
     write_case(out_dir, "single", *render(1, []))
+    write_case(out_dir, "loops", *render(4, [(0, 0), (1, 1), (2, 3), (2, 3)]))
+    write_case(out_dir, "cross_edges", *render(7, [
+        (0, 1), (1, 0), (0, 2), (2, 1), (3, 1), (3, 4), (4, 3), (4, 5), (5, 5),
+    ]))
     source = random.Random(11905)
     for case_index in range(24):
         size = source.randint(1, 9)
@@ -340,12 +344,23 @@ def generate_submerge(out_dir: Path) -> None:
         return "\n".join(lines) + "\n", "\n".join(answers) + "\n"
 
     source = random.Random(12208)
-    cases = [(1, []), (5, [(0, 1), (1, 2), (1, 3), (3, 4)])]
+    cases = [
+        (1, []),
+        (5, [(0, 1), (1, 2), (1, 3), (3, 4)]),
+        (2, [(0, 1), (1, 1)]),
+        (4, [(0, 1), (0, 2), (0, 3)]),
+        (5, [(0, 1), (1, 2), (2, 0), (2, 3), (3, 4), (4, 2)]),
+        (8, [(0, 1), (1, 0), (1, 2), (1, 1), (3, 4), (3, 5), (7, 7)]),
+    ]
     for _ in range(35):
         size = source.randint(1, 9)
         edges = [(a, b) for a in range(size) for b in range(a + 1, size) if source.randrange(4) == 0]
         cases.append((size, edges))
     write_case(out_dir, "mixed", *render(cases))
+
+    size = 10000
+    lines = [f"{size} {size - 1}", *(f"{i} {i + 1}" for i in range(1, size)), "0 0"]
+    write_case(out_dir, "path", "\n".join(lines) + "\n", f"{size - 2}\n")
 
 
 def non_crossing_bridges_brute(first: list[int], second: list[int]) -> int:
@@ -378,6 +393,12 @@ def generate_bridge(out_dir: Path) -> None:
         size = source.randint(1, 10)
         cases.append(([source.randint(-5, 5) for _ in range(size)], [source.randint(-5, 5) for _ in range(size)]))
     write_case(out_dir, "mixed", *render(cases))
+
+    # Distinct endpoint pairs cross each other, but both copies can be taken.
+    first = list(range(1024)) * 2
+    second = [1023 - x for x in first]
+    lines = ["1", str(len(first)), " ".join(map(str, first)), " ".join(map(str, second))]
+    write_case(out_dir, "repeated", "\n".join(lines) + "\n", "2\n")
 
 
 def bridge_edges_brute(size: int, edges: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -455,7 +476,13 @@ def generate_iapcr2f(out_dir: Path) -> None:
         return "\n".join(lines) + "\n", "\n".join(answers) + "\n"
 
     source = random.Random(12511)
-    cases: list[Case] = [([10], []), ([1, 2, 3, 4], [(0, 1), (2, 3)])]
+    cases: list[Case] = [
+        ([10], []),
+        ([1, 2, 3, 4], [(0, 1), (2, 3)]),
+        ([4, 1, 3, 2], [(1, 1), (2, 2)]),
+        ([9, 5, 7, 2], [(0, 2), (1, 3), (3, 0), (1, 2)]),
+        ([7, 3, 4, 1, 2, 5, 6], [(4, 0), (3, 2), (4, 3), (0, 4), (6, 1)]),
+    ]
     for _ in range(35):
         size = source.randint(1, 10)
         values = [source.randint(1, 10**6) for _ in range(size)]

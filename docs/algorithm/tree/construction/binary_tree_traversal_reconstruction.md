@@ -33,8 +33,11 @@ documentation_of: ../../../../src/algorithm/tree/construction/binary_tree_traver
 
 3 つの巡回順を検査する。整合する場合は `valid == true` の復元結果を返す。
 
-`preorder` と `inorder` から木を一意に復元し、得られた木の postorder と `postorder` を比較する。
-処理はすべて反復的で、深さ $N$ の木でも再帰を使わない。
+各部分木で `preorder` の先頭を根とし、対応する `inorder` の区間内にあることと、`postorder` の区間末尾に一致することを確認する。根の位置から左右の部分木の大きさが決まり、3 列をそれぞれ分割できる。`inorder` のキーはあらかじめ重複を検査し、左右の区間は根を含まず互いに交わらないので、他の 2 列に対して別に使用済みの印を付ける必要はない。
+
+両方の子があるときは小さい部分木を先に処理し、大きい方を保留する。保留を増やすたびに次の部分木の大きさが半分以下になるため、深さ $N$ の木でも再帰を使わず、保留する区間は $O(\log(N+1))$ 個で済む。
+
+標準のハッシュ・等値判定を使う `int` と `long long` では、最初の `inorder` キーを中心とする前後 $N-1$ の範囲を符号なしの差で添字に変換する。全キーが収まる場合は位置配列で処理でき、時間は最悪 $O(N)$ となる。範囲外のキーが現れた場合や他の型ではハッシュ表を使う。
 
 ```cpp
 auto result = reconstruct_binary_tree_traversals(preorder, inorder, postorder);
@@ -46,10 +49,10 @@ auto fixed = reconstruct_binary_tree_traversals<100000>(preorder, inorder, posto
 
 ## `binary_tree_traversals_compatible<MAX_SIZE>(preorder, inorder, postorder, hash = Hash(), equal = KeyEqual())`
 
-3 つの巡回順が整合するかを返す。
+3 つの巡回順が整合するかを返す。復元と同じ区間分割を使い、子配列を構築しない。
 
 - 時間計算量: 期待 $O(N)$、ハッシュテーブルの最悪時 $O(N^2)$
-- 空間計算量: 可変長版は $O(N)$、固定容量版は $O(N + \texttt{MAX_SIZE})$
+- 空間計算量: 容量指定の有無によらず $O(N)$
 
 ## 注意点
 

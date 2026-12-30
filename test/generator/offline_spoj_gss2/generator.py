@@ -40,6 +40,10 @@ def main():
     rng = random.Random(76021)
     write_case(out_dir, 0, [-5], 4, rng)
     write_case(out_dir, 1, [rng.randrange(-12, 13) for _ in range(41)], 100, rng)
+    write_case(out_dir, 2, [4, 0, 4, 2, 0, 2, 4], 40, rng)
+    write_case(out_dir, 3, [0, -2, -2, -1, 0], 40, rng)
+    write_case(out_dir, 4, [-100000, 1, 100000, -100000, 1], 40, rng)
+    write_case(out_dir, 5, [10000000, 1, 10000000, 2, 1], 40, rng)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -24,37 +25,22 @@ inline int longest_decreasing_subsequence_with_pivot_reset(
             "(longest_decreasing_subsequence_with_pivot_reset)."
         );
     }
-    std::vector<int> coordinates = values;
-    std::sort(coordinates.begin(), coordinates.end());
-    coordinates.erase(std::unique(coordinates.begin(), coordinates.end()), coordinates.end());
-    std::vector<int> fenwick(coordinates.size() + 1);
-    auto query = [&](std::size_t index){
-        int result = 0;
-        for(; index > 0; index -= index & -index){
-            result = std::max(result, fenwick[index]);
-        }
-        return result;
-    };
-    auto update = [&](std::size_t index, int value){
-        for(; index < fenwick.size(); index += index & -index){
-            fenwick[index] = std::max(fenwick[index], value);
-        }
-    };
-    int answer = 0;
-    int at_pivot = 0;
-    for(int index = 0; index < n; index++){
-        const std::size_t ascending_rank = static_cast<std::size_t>(
-            std::lower_bound(coordinates.begin(), coordinates.end(), values[static_cast<std::size_t>(index)]) -
-            coordinates.begin()
+    // tails[len - 1] is the largest possible last value for length len.
+    std::vector<int> tails;
+    tails.reserve(values.size());
+    int reset_length = 0;
+    for(int index = 0; index < n; ++index){
+        const int value = values[static_cast<std::size_t>(index)];
+        // After the pivot, any value can extend the sequence ending there.
+        // Longer sequences still compete under the usual strict ordering.
+        const auto it = std::lower_bound(
+            tails.begin() + reset_length, tails.end(), value, std::greater<int>{}
         );
-        const std::size_t reverse_rank = coordinates.size() - ascending_rank;
-        int best = 1 + query(reverse_rank - 1);
-        if(index > pivot_index) best = std::max(best, at_pivot + 1);
-        if(index == pivot_index) at_pivot = best;
-        update(reverse_rank, best);
-        answer = std::max(answer, best);
+        if(index == pivot_index) reset_length = static_cast<int>(it - tails.begin()) + 1;
+        if(it == tails.end()) tails.push_back(value);
+        else *it = value;
     }
-    return answer;
+    return static_cast<int>(tails.size());
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_OTHER_SEQUENCE_LONGEST_DECREASING_SUBSEQUENCE_WITH_PIVOT_RESET_HPP_INCLUDED

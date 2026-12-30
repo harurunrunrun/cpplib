@@ -5,9 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <map>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -197,6 +199,20 @@ void test_interval_mex(std::mt19937_64& rng){
 }
 
 void test_range_mex(std::mt19937_64& rng){
+    assert(offline_range_mex({}, {}).empty());
+    assert((offline_range_mex({}, {{0, 0}}) == std::vector<std::size_t>{0}));
+    assert((offline_range_mex(
+        {3, 4, 0, 1, 2, 0, 8},
+        {{3, 6}, {7, 7}, {3, 5}, {2, 5}, {0, 0}, {4, 5}, {2, 5}}
+    ) == std::vector<std::size_t>{3, 0, 0, 3, 0, 0, 3}));
+    bool rejected = false;
+    try{
+        (void)offline_range_mex({1}, {{0, 0}, {2, 2}});
+    }catch(const std::out_of_range&){
+        rejected = true;
+    }
+    assert(rejected);
+
     const StaticRangeMex repeated({0, 1, 0, 2});
     assert(repeated.range_mex(0, 0) == 0);
     assert(repeated.range_mex(1, 2) == 0);
@@ -284,7 +300,26 @@ void test_mex_algorithms(std::mt19937_64& rng){
     }
 }
 
+void test_minimum_excluded_boundaries(){
+    constexpr int bits = std::numeric_limits<unsigned long long>::digits;
+    for(int n: {0, 1, bits - 1, bits, bits + 1, 2 * bits, 2 * bits + 1}){
+        std::vector<int> values;
+        for(int i = 0; i < n; ++i) values.push_back(i);
+        assert(minimum_excluded(values) == values.size());
+        for(int i = 0; i < n; ++i){
+            values[i] = -1;
+            assert(minimum_excluded(values) == static_cast<std::size_t>(i));
+            values[i] = i;
+        }
+    }
+    assert(minimum_excluded(std::vector<bool>{false, true}) == 2);
+    assert(minimum_excluded(std::vector<unsigned long long>{
+        0, 1, 1, std::numeric_limits<unsigned long long>::max()
+    }) == 2);
+}
+
 int main(){
+    test_minimum_excluded_boundaries();
     std::uint64_t seed = 20260814;
     int rounds = 4;
     if(std::cin >> seed >> rounds){}

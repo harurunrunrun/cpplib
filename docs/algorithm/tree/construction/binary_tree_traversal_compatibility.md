@@ -19,7 +19,7 @@ bool binary_tree_traversal_compatibility(
 3 つの列が整合するなら `true` を返す。引数の順序は preorder, postorder, inorder である。
 内部では `binary_tree_traversals_compatible<MAX_SIZE>(preorder, inorder, postorder)` を呼ぶ。
 
-`MAX_SIZE` を省略する（`-1` にする）と、実行時のサイズに合わせて `std::vector` を使う。明示すると固定容量の配列を使う。
+各部分木で preorder の先頭と postorder の末尾を照合し、inorder 内の位置から左右に分割する。子配列は構築しない。`MAX_SIZE` を指定すると、区間分割を始める前に 3 列それぞれの長さが容量以内か検査する。
 
 ```cpp
 bool result = binary_tree_traversal_compatibility(preorder, postorder, inorder);
@@ -28,7 +28,7 @@ bool fixed = binary_tree_traversal_compatibility<100000>(preorder, postorder, in
 
 ## 時間計算量
 
-$N$ を列の長さとする。期待 $O(N)$ 時間（ハッシュ衝突時は最悪 $O(N^2)$ 時間）、追加空間 $O(N)$（固定容量版では $O(N + \texttt{MAX_SIZE})$）である。
+$N$ を列の長さとする。期待 $O(N)$ 時間（ハッシュ衝突時は最悪 $O(N^2)$ 時間）、追加空間は容量指定の有無によらず $O(N)$ である。inorder のキーを位置配列で管理できる場合の時間計算量は最悪 $O(N)$ である。
 
 ## 注意点
 

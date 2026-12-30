@@ -187,7 +187,12 @@ def rent(out: Path) -> None:
                 best = max(best, sum(x[2] for x in selected))
         return best
     source = random.Random(157)
-    cases = []
+    cases = [
+        [(0, 3, 5), (1, 2, 9), (2, 1, 4), (3, 1, 7)],
+        [(5, 1, 2), (1, 3, 4), (0, 1, 5), (0, 6, 10), (4, 1, 0)],
+        [(0, 1, 6), (0, 2, 1), (0, 3, 1), (1, 3, 5), (2, 3, 9), (4, 2, 8)],
+        [(0, 1, 0), (0, 1, 0), (1, 2, 0)],
+    ]
     for _ in range(30):
         cases.append([(source.randint(0, 20), source.randint(1, 8), source.randint(0, 50)) for _ in range(source.randint(1, 9))])
     data = [str(len(cases))]
@@ -325,6 +330,11 @@ def mpilot(out: Path) -> None:
     source = random.Random(165)
     cases = [[(5000,3000),(6000,2000),(8000,1000),(9000,6000)]]
     cases += [[(source.randint(1, 100), source.randint(1, 100)) for _ in range(2 * source.randint(1, 7))] for _ in range(20)]
+    cases.extend([
+        [(80, 10), (70, 20)],
+        [(90, 10), (90, 20), (90, 30), (90, 40), (90, 50), (90, 60)],
+        [(90, 10), (90, 20), (90, 30), (90, 40), (90, 15), (90, 50), (90, 60), (90, 70)],
+    ])
     for index, pilots in enumerate(cases):
         write(out, "official" if index == 0 else f"random_{index:02d}", str(len(pilots)) + "\n" + "".join(f"{a} {b}\n" for a, b in pilots), f"{solve(pilots)}\n")
     n = 10_000
@@ -458,6 +468,11 @@ def lisa(out: Path) -> None:
                 low[left][right]=min(lows); high[left][right]=max(highs)
         return high[0][-1],low[0][-1]
     source=random.Random(172); cases=["1+2*3+4*5","2*0*3+7+1*0*3"]
+    cases.extend([
+        "0", "0+0+1+0", "7*0*8*9", "1+2*0+3", "1*2+3*1+2",
+        "2+3*4+5*6+7", "0*9+9*0+9", "1+1*" * 18 + "1",
+        "1*0+" * 10 + "1",
+    ])
     for _ in range(40):
         n=source.randint(1,9); cases.append("".join(str(source.randrange(10))+(source.choice("+*") if i+1<n else "") for i in range(n)))
     write(out,"all",str(len(cases))+"\n"+"\n".join(cases)+"\n","\n".join(f"{a} {b}" for a,b in map(solve,cases))+"\n")

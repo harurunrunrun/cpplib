@@ -2,12 +2,14 @@
 #define CPPLIB_SRC_ALGORITHM_STRING_AUTOMATA_MINIMUM_BINARY_SUBSTRING_MISMATCHES_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "../../fft/transform/convolution.hpp"
+#include "../../fft/transform/montgomery_ntt.hpp"
 
 inline int minimum_binary_substring_mismatches(
     const std::string& text,
@@ -41,31 +43,60 @@ inline int minimum_binary_substring_mismatches(
         );
     }
 
-    // Map '0' -> -1 and '1' -> +1; the correlation at an alignment equals
-    // matches - mismatches = |pattern| - 2 * mismatches.
-    constexpr long long MOD = 998244353;
-    using Mint = Modint<static_cast<int>(MOD)>;
-    std::vector<Mint> text_sign(text.size());
-    std::vector<Mint> pattern_sign(pattern.size());
-    for(std::size_t index = 0; index < text.size(); index++){
-        text_sign[index] = text[index] == '1' ? 1 : MOD - 1;
+    const std::size_t n = text.size(), m = pattern.size();
+    int answer = static_cast<int>(m);
+    if(m == 1) return text.find(pattern.front()) == std::string::npos ? 1 : 0;
+    if(m <= 64){
+        // Keep the last m text bits and count unequal positions in one word.
+        std::uint64_t target = 0, window = 0;
+        for(char c: pattern) target = (target << 1) | (c - '0');
+        for(std::size_t i = 0; i < m - 1; ++i) window = (window << 1) | (text[i] - '0');
+        const auto mask = ~std::uint64_t{0} >> (64 - m);
+        for(std::size_t i = m - 1; i < n; ++i){
+            window = ((window << 1) | (text[i] - '0')) & mask;
+            answer = std::min(answer, std::popcount(window ^ target));
+            if(answer == 0) break;
+        }
+        return answer;
     }
-    for(std::size_t index = 0; index < pattern.size(); index++){
-        const char character = pattern[pattern.size() - 1 - index];
-        pattern_sign[index] = character == '1' ? 1 : MOD - 1;
+    if(pattern.find_first_not_of(pattern.front()) == std::string::npos){
+        // For a constant pattern only the count of the other bit matters.
+        int mismatch = 0;
+        for(std::size_t i = 0; i < m; ++i) mismatch += text[i] != pattern.front();
+        answer = mismatch;
+        for(std::size_t i = m; i < n && answer != 0; ++i){
+            mismatch -= text[i - m] != pattern.front();
+            mismatch += text[i] != pattern.front();
+            answer = std::min(answer, mismatch);
+        }
+        return answer;
+    }
+    if(n - m < 64){
+        for(std::size_t left = 0; left <= n - m; ++left){
+            int mismatch = 0;
+            for(std::size_t i = 0; i < m; ++i) mismatch += text[left + i] != pattern[i];
+            answer = std::min(answer, mismatch);
+            if(answer == 0) break;
+        }
+        return answer;
     }
 
-    const auto correlation = convolution_ntt(text_sign, pattern_sign);
-    const long long length = static_cast<long long>(pattern.size());
-    int answer = static_cast<int>(pattern.size());
-    for(std::size_t left = 0; left + pattern.size() <= text.size(); left++){
-        const std::size_t coefficient = left + pattern.size() - 1;
-        long long signed_value = correlation[coefficient].val();
-        if(signed_value > MOD / 2){
-            signed_value -= MOD;
-        }
-        const int mismatch = static_cast<int>((length - signed_value) / 2);
-        answer = std::min(answer, mismatch);
+    // Only coefficients m-1 through n-1 are needed. With a cyclic transform
+    // of length >= n, the last coefficient n+m-2 wraps to at most m-2.
+    constexpr int MOD = 998244353;
+    using Ring = montgomery_ntt_internal::Residue<MOD>;
+    const std::size_t size = std::bit_ceil(n);
+    std::vector<Ring> a(size), b(size);
+    const Ring positive(1), negative(MOD - 1);
+    for(std::size_t i = 0; i < n; ++i) a[i] = text[i] == '1' ? positive : negative;
+    for(std::size_t i = 0; i < m; ++i) b[m - 1 - i] = pattern[i] == '1' ? positive : negative;
+    montgomery_ntt_internal::convolve<MOD, false>(a, b);
+    const auto scale = montgomery_ntt_internal::inverse_transform_scale<MOD>(size);
+    for(std::size_t i = m - 1; i < n; ++i){
+        // Correlation is m - 2 * mismatches and its magnitude is below MOD/2.
+        int correlation = static_cast<int>(a[i].scaled_value(scale));
+        if(correlation > MOD / 2) correlation -= MOD;
+        answer = std::min(answer, (static_cast<int>(m) - correlation) / 2);
     }
     return answer;
 }

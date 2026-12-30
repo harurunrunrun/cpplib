@@ -36,6 +36,7 @@ def main():
     out_dir = Path(parser.parse_args().out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     cases = [[1], [1, 1, 1], [5, 1, 3, 1], [10, 9, 8, 7, 6]]
+    cases.extend([[2, 3, 2, 1, 2, 3], [1, 2, 2, 3, 4, 4], [4, 4, 4, 4, 1]])
     rng = random.Random(730011)
     for n in range(2, 25):
         cases.append([rng.randint(1, 12) for _ in range(n)])

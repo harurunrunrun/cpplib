@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <stdexcept>
 #include <vector>
 
 #include "../../src/algorithm/graph/shortest_path/state_space/minimum_forward_or_jump_cost.hpp"
@@ -22,6 +23,21 @@ void self_test(){
         std::vector<long long>{1, 1, 1},
         std::vector<int>{0, 2, 3}
     ) == 12);
+    assert(minimum_forward_or_jump_cost<int>(
+        {0, 1, 10}, {0, 0, 0}, {0, 2, 3}
+    ) == 0);
+    assert(minimum_forward_or_jump_cost<double>(
+        {1.5, 2.0}, {0.25, 1.0}, {2, 0}
+    ) == 0.25);
+
+    // A direct jump to the goal must not hide an invalid later edge.
+    bool rejected = false;
+    try{
+        minimum_forward_or_jump_cost<int>({10, 1}, {0, 1}, {2, 3});
+    }catch(const std::runtime_error&){
+        rejected = true;
+    }
+    assert(rejected);
 }
 
 int main(){

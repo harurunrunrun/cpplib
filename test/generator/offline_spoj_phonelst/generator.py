@@ -86,6 +86,19 @@ def main() -> None:
         ],
     )
 
+    distinct = [f"{index:010d}" for index in range(129)]
+    write_case(
+        out_dir,
+        "shared_prefixes",
+        [
+            distinct[:-1],
+            distinct,
+            distinct + [distinct[-1]],
+            distinct + [distinct[0][:-1]],
+            distinct + ["90", "901"],
+        ],
+    )
+
     source = random.Random(40330091)
     for file_index in range(8):
         cases = []
