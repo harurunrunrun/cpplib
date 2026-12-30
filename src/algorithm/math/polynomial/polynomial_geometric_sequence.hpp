@@ -155,9 +155,9 @@ Polynomial<MOD> polynomial_shift_samples(
     Polynomial<MOD> product;
     if(!direct){
         const auto middle_product = [&]{
+            constexpr std::size_t limit = std::size_t{1}
+                << std::countr_zero(static_cast<unsigned>(MOD - 1));
             if constexpr(convolution_internal::native_ntt_modulus<MOD>){
-                constexpr std::size_t limit = std::size_t{1}
-                    << std::countr_zero(static_cast<unsigned>(MOD - 1));
                 if(n >= 64 && window_size <= limit){
                     const std::size_t length = std::bit_ceil(window_size);
                     if(window_size + (n - 1) > length){
@@ -173,6 +173,8 @@ Polynomial<MOD> polynomial_shift_samples(
                         return convolution;
                     }
                 }
+            }else if(window_size > limit || n - 1 > limit - window_size){
+                return arbitrary_mod_convolution(weighted, inverses);
             }
             return polynomial_multiply<MOD>(weighted, inverses);
         };

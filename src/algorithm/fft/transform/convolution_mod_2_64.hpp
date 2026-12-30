@@ -107,7 +107,7 @@ inline constexpr auto radix = []{
     return result;
 }();
 
-template<std::size_t... Indices>
+template<std::uint64_t Modulus = 0, std::size_t... Indices>
 std::vector<std::uint64_t> convolve_crt(
     const std::vector<std::uint64_t>& first,
     const std::vector<std::uint64_t>& second,
@@ -135,7 +135,16 @@ std::vector<std::uint64_t> convolve_crt(
             }
         };
         (fill_digit.template operator()<Indices>(), ...);
-        result[coefficient] = ((radix.wrapping_weights[Indices] * digits[Indices]) + ...);
+        if constexpr(Modulus == 0){
+            result[coefficient] = ((radix.wrapping_weights[Indices] * digits[Indices]) + ...);
+        }else{
+            // Reduce the mixed-radix expansion before it can wrap modulo 2^64.
+            unsigned __int128 value = 0;
+            for(std::size_t j = digits.size(); j-- > 0;){
+                value = (value * primes[j] + digits[j]) % Modulus;
+            }
+            result[coefficient] = static_cast<std::uint64_t>(value);
+        }
     }
     return result;
 }
