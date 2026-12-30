@@ -5,10 +5,28 @@
 #include <cstddef>
 #include <numeric>
 #include <stdexcept>
-#include <utility>
+#include <type_traits>
 #include <vector>
 
 namespace approximate::scheduling {
+
+namespace scheduling_internal {
+
+template<class Time>
+void append_flow_shop_job(
+    std::vector<Time>& completion,
+    const std::vector<Time>& duration
+){
+    completion[0] = completion[0] + duration[0];
+    for(std::size_t machine = 1; machine < duration.size(); ++machine){
+        if(completion[machine] < completion[machine - 1]){
+            completion[machine] = completion[machine - 1];
+        }
+        completion[machine] = completion[machine] + duration[machine];
+    }
+}
+
+}  // namespace scheduling_internal
 
 template<class Time>
 Time flow_shop_makespan(
@@ -40,14 +58,7 @@ Time flow_shop_makespan(
     if(machine_count == 0) return Time{};
     std::vector<Time> completion(machine_count, Time{});
     for(const std::size_t job: order){
-        completion[0] = completion[0] + processing_time[job][0];
-        for(std::size_t machine = 1; machine < machine_count; ++machine){
-            if(completion[machine] < completion[machine - 1]){
-                completion[machine] = completion[machine - 1];
-            }
-            completion[machine] = completion[machine]
-                + processing_time[job][machine];
-        }
+        scheduling_internal::append_flow_shop_job(completion, processing_time[job]);
     }
     return completion.back();
 }
@@ -105,38 +116,69 @@ std::vector<std::size_t> neh_flow_shop_order(
     }
     std::vector<std::size_t> jobs(job_count);
     std::iota(jobs.begin(), jobs.end(), std::size_t{0});
+    if(machine_count == 0){
+        std::reverse(jobs.begin(), jobs.end());
+        return jobs;
+    }
     std::stable_sort(jobs.begin(), jobs.end(), [&](std::size_t first, std::size_t second){
         return total[second] < total[first];
     });
 
+    if constexpr(std::is_integral_v<Time>){
+        // Every position ties on a single machine, so each job goes first.
+        if(machine_count == 1){
+            std::reverse(jobs.begin(), jobs.end());
+            return jobs;
+        }
+    }
+    using scheduling_internal::append_flow_shop_job;
+    std::vector<Time> prefix(machine_count), completion(machine_count);
+    std::vector<std::vector<Time>> tail;
     std::vector<std::size_t> order;
     order.reserve(job_count);
     for(const std::size_t job: jobs){
-        std::vector<std::size_t> best;
-        Time best_makespan{};
-        bool initialized = false;
-        for(std::size_t position = 0; position <= order.size(); ++position){
-            std::vector<std::size_t> candidate;
-            candidate.reserve(order.size() + 1);
-            for(std::size_t index = 0; index < position; ++index){
-                candidate.push_back(order[index]);
-            }
-            candidate.push_back(job);
-            for(
-                std::size_t index = position;
-                index < order.size();
-                ++index
-            ){
-                candidate.push_back(order[index]);
-            }
-            const Time value = flow_shop_makespan(processing_time, candidate);
-            if(!initialized || value < best_makespan){
-                initialized = true;
-                best_makespan = value;
-                best = std::move(candidate);
+        if constexpr(std::is_integral_v<Time>){
+            // Taillard's tail[p][m]: longest path from job order[p] on
+            // machine m to the end. The new last row is the empty suffix.
+            tail.emplace_back(machine_count, Time{});
+            for(std::size_t p = order.size(); p-- > 0; ){
+                Time remaining{};
+                for(std::size_t m = machine_count; m-- > 0; ){
+                    if(remaining < tail[p + 1][m]) remaining = tail[p + 1][m];
+                    remaining = remaining + processing_time[order[p]][m];
+                    tail[p][m] = remaining;
+                }
             }
         }
-        order = std::move(best);
+        std::fill(prefix.begin(), prefix.end(), Time{});
+        std::size_t best_position = 0;
+        Time best_makespan{};
+        for(std::size_t p = 0; p <= order.size(); ++p){
+            completion = prefix;
+            append_flow_shop_job(completion, processing_time[job]);
+            Time value{};
+            if constexpr(std::is_integral_v<Time>){
+                // Each path crosses from the inserted job to the suffix on one machine.
+                for(std::size_t m = 0; m < machine_count; ++m){
+                    const Time path = completion[m] + tail[p][m];
+                    if(value < path) value = path;
+                }
+            }else{
+                // Keep the original addition order for non-associative arithmetic.
+                for(std::size_t i = p; i < order.size(); ++i){
+                    append_flow_shop_job(completion, processing_time[order[i]]);
+                }
+                value = completion.back();
+            }
+            if(p == 0 || value < best_makespan){
+                best_makespan = value;
+                best_position = p;
+            }
+            if(p < order.size()){
+                append_flow_shop_job(prefix, processing_time[order[p]]);
+            }
+        }
+        order.insert(order.begin() + best_position, job);
     }
     return order;
 }

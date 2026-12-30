@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <iterator>
 #include <numeric>
+#include <queue>
 #include <set>
 #include <stdexcept>
 #include <type_traits>
@@ -59,6 +60,19 @@ std::vector<std::size_t> packing_order(
     return order;
 }
 
+template<class Size, class Place>
+void for_each_item(
+    const std::vector<Size>& item_size,
+    bool decreasing,
+    Place place
+){
+    if(decreasing){
+        for(const std::size_t item: packing_order(item_size, true)) place(item);
+    }else{
+        for(std::size_t item = 0; item < item_size.size(); ++item) place(item);
+    }
+}
+
 template<class Size>
 class FirstFitTree{
 public:
@@ -72,9 +86,9 @@ public:
         maximum_[index] = value;
         while(index > 1){
             index >>= 1U;
-            maximum_[index] = maximum_[index * 2U] < maximum_[index * 2U + 1U]
-                ? maximum_[index * 2U + 1U]
-                : maximum_[index * 2U];
+            const Size& next = std::max(maximum_[index * 2U], maximum_[index * 2U + 1U]);
+            if(!(next < maximum_[index]) && !(maximum_[index] < next)) break;
+            maximum_[index] = next;
         }
     }
 
@@ -105,7 +119,7 @@ BinPackingResult<Size> next_fit_bin_packing(
     internal::validate_items(item_size, capacity);
     BinPackingResult<Size> result;
     result.bin_of_item.resize(item_size.size());
-    for(const std::size_t item: internal::packing_order(item_size, decreasing)){
+    internal::for_each_item(item_size, decreasing, [&](std::size_t item){
         if(result.remaining_capacity.empty()
             || result.remaining_capacity.back() < item_size[item]){
             result.remaining_capacity.push_back(capacity);
@@ -114,7 +128,7 @@ BinPackingResult<Size> next_fit_bin_packing(
         result.bin_of_item[item] = bin;
         result.remaining_capacity[bin] =
             result.remaining_capacity[bin] - item_size[item];
-    }
+    });
     return result;
 }
 
@@ -128,7 +142,7 @@ BinPackingResult<Size> first_fit_bin_packing(
     BinPackingResult<Size> result;
     result.bin_of_item.resize(item_size.size());
     internal::FirstFitTree<Size> tree(item_size.size());
-    for(const std::size_t item: internal::packing_order(item_size, decreasing)){
+    internal::for_each_item(item_size, decreasing, [&](std::size_t item){
         std::size_t bin = tree.first_at_least(item_size[item]);
         if(bin >= result.remaining_capacity.size()){
             bin = result.remaining_capacity.size();
@@ -138,7 +152,7 @@ BinPackingResult<Size> first_fit_bin_packing(
         result.remaining_capacity[bin] =
             result.remaining_capacity[bin] - item_size[item];
         tree.set(bin, result.remaining_capacity[bin]);
-    }
+    });
     return result;
 }
 
@@ -152,21 +166,24 @@ BinPackingResult<Size> best_fit_bin_packing(
     BinPackingResult<Size> result;
     result.bin_of_item.resize(item_size.size());
     std::set<std::pair<Size, std::size_t>> available;
-    for(const std::size_t item: internal::packing_order(item_size, decreasing)){
-        auto iterator = available.lower_bound({item_size[item], 0});
-        std::size_t bin;
-        if(iterator == available.end()){
-            bin = result.remaining_capacity.size();
+    internal::for_each_item(item_size, decreasing, [&](std::size_t item){
+        if(available.empty() || available.rbegin()->first < item_size[item]){
+            const std::size_t bin = result.remaining_capacity.size();
+            result.bin_of_item[item] = bin;
             result.remaining_capacity.push_back(capacity);
+            result.remaining_capacity[bin] =
+                result.remaining_capacity[bin] - item_size[item];
+            available.emplace(result.remaining_capacity[bin], bin);
         }else{
-            bin = iterator->second;
-            available.erase(iterator);
+            auto node = available.extract(available.lower_bound({item_size[item], 0}));
+            const std::size_t bin = node.value().second;
+            result.bin_of_item[item] = bin;
+            result.remaining_capacity[bin] =
+                result.remaining_capacity[bin] - item_size[item];
+            node.value().first = result.remaining_capacity[bin];
+            available.insert(std::move(node));
         }
-        result.bin_of_item[item] = bin;
-        result.remaining_capacity[bin] =
-            result.remaining_capacity[bin] - item_size[item];
-        available.emplace(result.remaining_capacity[bin], bin);
-    }
+    });
     return result;
 }
 
@@ -179,22 +196,21 @@ BinPackingResult<Size> worst_fit_bin_packing(
     internal::validate_items(item_size, capacity);
     BinPackingResult<Size> result;
     result.bin_of_item.resize(item_size.size());
-    std::set<std::pair<Size, std::size_t>> available;
-    for(const std::size_t item: internal::packing_order(item_size, decreasing)){
+    std::priority_queue<std::pair<Size, std::size_t>> available;
+    internal::for_each_item(item_size, decreasing, [&](std::size_t item){
         std::size_t bin;
-        if(available.empty() || available.rbegin()->first < item_size[item]){
+        if(available.empty() || available.top().first < item_size[item]){
             bin = result.remaining_capacity.size();
             result.remaining_capacity.push_back(capacity);
         }else{
-            auto iterator = std::prev(available.end());
-            bin = iterator->second;
-            available.erase(iterator);
+            bin = available.top().second;
+            available.pop();
         }
         result.bin_of_item[item] = bin;
         result.remaining_capacity[bin] =
             result.remaining_capacity[bin] - item_size[item];
         available.emplace(result.remaining_capacity[bin], bin);
-    }
+    });
     return result;
 }
 

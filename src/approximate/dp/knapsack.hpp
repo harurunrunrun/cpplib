@@ -107,7 +107,7 @@ template<class Less>
     std::vector<std::size_t> order;
     order.reserve(items.size());
     for(std::size_t index = 0; index < items.size(); ++index){
-        if(items[index].value != 0) order.push_back(index);
+        if(items[index].value != 0 && items[index].weight <= capacity) order.push_back(index);
     }
     std::sort(order.begin(), order.end(), [&](std::size_t left, std::size_t right){
         return less(items[left], items[right]);
@@ -242,6 +242,7 @@ template<class Weight, class Value, class Capacity>
     std::vector<ScaledItem> scaled_items;
     scaled_items.reserve(candidates.size());
     std::size_t scaled_sum = 0;
+    __uint128_t total_weight = 0;
     for(const std::size_t index : candidates){
         const long double quotient = std::floor(
             static_cast<long double>(items[index].value) / scale
@@ -256,47 +257,43 @@ template<class Weight, class Value, class Capacity>
             throw std::length_error("the scaled DP range does not fit in size_t");
         }
         scaled_sum += scaled_value;
+        total_weight += items[index].weight;
         scaled_items.push_back({index, scaled_value});
     }
-    if(scaled_items.empty()) return detail::make_knapsack_result(items, std::move(selected));
     if(scaled_sum == std::numeric_limits<std::size_t>::max()){
         throw std::length_error("the scaled DP range is too large");
     }
 
+    if(total_weight <= normalized_capacity){
+        for(const auto& item : scaled_items) selected[item.index] = true;
+        return detail::make_knapsack_result(items, std::move(selected));
+    }
+
     const std::size_t state_count = scaled_sum + 1;
-    const std::size_t word_count = state_count / 64U +
-                                   static_cast<std::size_t>(state_count % 64U != 0);
-    if(word_count != 0 && scaled_items.size() >
-       std::numeric_limits<std::size_t>::max() / word_count){
-        throw std::length_error("the reconstruction table is too large");
-    }
-    std::vector<std::uint64_t> minimum_weight(state_count, 0);
-    std::vector<unsigned char> reachable(state_count, 0);
-    reachable[0] = 1;
-    std::vector<std::vector<std::uint64_t>> take(
-        scaled_items.size(),
-        std::vector<std::uint64_t>(word_count, 0)
-    );
-
-    std::size_t current_sum = 0;
+    // For positive sums store remaining capacity + 1, with zero for unreachable.
+    // Every scaled item weighs at least one, even when capacity is UINT64_MAX.
+    std::vector<std::uint64_t> remaining(state_count, 0);
+    std::vector<std::vector<std::uint64_t>> take(scaled_items.size());
+    std::size_t best_sum = 0;
     for(std::size_t row = 0; row < scaled_items.size(); ++row){
-        const ScaledItem scaled_item = scaled_items[row];
-        const detail::KnapsackItem& item = items[scaled_item.index];
-        current_sum += scaled_item.value;
-        for(std::size_t sum = current_sum + 1; sum-- > scaled_item.value;){
-            const std::size_t previous = sum - scaled_item.value;
-            if(reachable[previous] == 0) continue;
-            if(item.weight > normalized_capacity - minimum_weight[previous]) continue;
-            const std::uint64_t next_weight = minimum_weight[previous] + item.weight;
-            if(reachable[sum] != 0 && minimum_weight[sum] <= next_weight) continue;
-            minimum_weight[sum] = next_weight;
-            reachable[sum] = 1;
+        const auto [index, value] = scaled_items[row];
+        const std::uint64_t weight = items[index].weight;
+        best_sum += value;
+        take[row].resize(best_sum / 64U + 1, 0);
+        const auto improve = [&](std::size_t sum, std::uint64_t candidate){
+            if(remaining[sum] >= candidate) return;
+            remaining[sum] = candidate;
             take[row][sum / 64U] |= std::uint64_t{1} << (sum % 64U);
+        };
+        for(std::size_t sum = best_sum; sum > value; --sum){
+            const std::uint64_t previous = remaining[sum - value];
+            if(previous > weight) improve(sum, previous - weight);
         }
+        // Handle the empty subset separately so capacity + 1 need not fit.
+        improve(value, normalized_capacity - weight + 1);
+        while(remaining[best_sum] == 0) --best_sum;
     }
 
-    std::size_t best_sum = current_sum;
-    while(reachable[best_sum] == 0) --best_sum;
     for(std::size_t row = scaled_items.size(); row-- > 0;){
         if(((take[row][best_sum / 64U] >> (best_sum % 64U)) & std::uint64_t{1}) == 0) continue;
         const ScaledItem scaled_item = scaled_items[row];

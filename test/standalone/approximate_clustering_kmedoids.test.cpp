@@ -1,5 +1,6 @@
 // competitive-verifier: STANDALONE
 
+#include <algorithm>
 #include <cstddef>
 #include <iomanip>
 #include <iostream>
@@ -11,7 +12,53 @@
 #include "../../src/approximate/clustering/kmedoids.hpp"
 
 namespace {
+bool check_clarans_swap(){
+    // Derive the first proposed swap without assuming a library-specific shuffle.
+    std::mt19937 random(73U);
+    auto reference = random;
+    std::vector<std::size_t> expected{0, 1, 2, 3, 4, 5, 6};
+    std::shuffle(expected.begin(), expected.end(), reference);
+    std::vector<std::size_t> others(expected.begin() + 3, expected.end());
+    expected.resize(3);
+    std::sort(expected.begin(), expected.end());
+    std::sort(others.begin(), others.end());
+    std::uniform_int_distribution<std::size_t> position(0, 2), rank(0, 3);
+    const auto index = position(reference);
+    const auto removed = expected[index];
+    expected[index] = others[rank(reference)];
+    std::sort(expected.begin(), expected.end());
+
+    // The initial cost is zero, but removing this medoid overflows the sum.
+    auto overflow_random = random;
+    try{
+        (void)approximate::clustering::clarans_k_medoids(
+            7, 3, [removed](std::size_t, std::size_t id){
+                return id == removed ? 0.0L : std::numeric_limits<long double>::max();
+            }, 1, 1, overflow_random
+        );
+        return false;
+    }catch(const std::overflow_error&){
+        if(overflow_random != reference) return false;
+    }
+
+    // Make exactly the first swap optimal. All nonmedoids have a three-way tie.
+    const auto distance = [&](std::size_t point, std::size_t id){
+        return point == id && std::binary_search(expected.begin(), expected.end(), id)
+            ? 0 : 1;
+    };
+    const auto result = approximate::clustering::clarans_k_medoids(
+        7, 3, distance, 1, 1, random
+    );
+    (void)position(reference);
+    (void)rank(reference);
+    std::vector<std::size_t> labels(7, 0);
+    for(std::size_t i = 0; i < expected.size(); ++i) labels[expected[i]] = i;
+    return result.medoids == expected && result.labels == labels
+        && result.cost == 4 && result.iterations == 1 && random == reference;
+}
+
 bool self_test(){
+    if(!check_clarans_swap()) return false;
     const std::vector<std::vector<long double>> distance{
         {0, 1, 10, 11}, {1, 0, 9, 10}, {10, 9, 0, 1}, {11, 10, 1, 0}
     };

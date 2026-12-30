@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <vector>
@@ -140,6 +141,26 @@ void fixed_tests(){
     const auto lpt = approximate::scheduling::lpt_schedule(durations, 3);
     assert(multifit.schedule.makespan <= lpt.makespan);
 
+    // FFD pairs consecutive jobs, unlike LPT. The last tiny job fits by
+    // rounded addition even though subtracting it from capacity gives < 1.
+    std::vector<long double> tied(130, 0.5L);
+    tied.push_back(std::numeric_limits<long double>::epsilon() / 2);
+    tied.push_back(0.0L);
+    const auto fit = approximate::scheduling::multifit_schedule(tied, 65, 3);
+    assert(fit.fitted_capacity == 1.0L && fit.iterations == 3);
+    for(std::size_t job = 0; job < 130; ++job){
+        assert(fit.schedule.machine_of_job[job] == job / 2);
+    }
+    assert((fit.schedule.jobs_on_machine[0] == std::vector<std::size_t>{0, 1, 130, 131}));
+    assert(fit.schedule.machine_load == std::vector<long double>(65, 1.0L));
+
+    // Each probe needs 66 machines. Padding leaves must not accept a job.
+    const auto fallback = approximate::scheduling::multifit_schedule(
+        std::vector<int>(66, 2), 65, 4
+    );
+    assert(fallback.fitted_capacity == 4.0L && fallback.iterations == 4);
+    assert((fallback.schedule.jobs_on_machine[0] == std::vector<std::size_t>{0, 65}));
+
     const std::vector<int> items{51, 49, 40, 34, 33, 20, 18, 10, 5};
     constexpr int capacity = 100;
     const auto nfd =
@@ -174,6 +195,18 @@ void fixed_tests(){
     }){
         verify_bin_packing(items, capacity, *result);
     }
+
+    const auto small = approximate::packing::harmonic_first_fit_bin_packing(
+        std::vector<int>{60, 40, 40, 30, 20, 0}, capacity, 2
+    );
+    assert((small.bin_of_item == std::vector<std::size_t>{0, 1, 1, 2, 1, 1}));
+    const auto reserved = approximate::packing::refined_first_fit_bin_packing(
+        std::vector<int>{45, 45, 45, 45, 45, 45, 0, 45, 45, 45, 45, 45, 45, 55, 40, 0},
+        capacity
+    );
+    assert((reserved.bin_of_item == std::vector<std::size_t>{
+        0, 0, 1, 1, 2, 3, 0, 2, 4, 4, 5, 5, 6, 3, 6, 0
+    }));
 
     const std::vector<RectangleSize<int>> rectangles{
         {6, 4}, {4, 6}, {5, 3}, {3, 3}, {2, 7}, {2, 2}
@@ -244,7 +277,35 @@ void fixed_tests(){
     ) == 2);
 }
 
+void check_indexed_mffd(){
+    using namespace approximate::packing;
+    // After 31, bin 255 has less space than bin 254. Best Fit puts 24
+    // there, then First Fit must see both updated capacities.
+    std::vector<int> items(254, 120);
+    items.insert(items.end(), {90, 65, 31, 24, 21, 20, 3});
+    items.resize(512, 1);
+    items.push_back(0);
+    const auto packed = mffd_bin_packing(items, 120);
+    verify_bin_packing(items, 120, packed);
+    assert(packed.bin_of_item[256] == 255 && packed.bin_of_item[257] == 255);
+    assert(packed.bin_of_item[258] == 254 && packed.bin_of_item[259] == 256);
+    assert(packed.bin_of_item[260] == 254 && packed.bin_of_item.back() == 0);
+
+    // Two distinct remaining capacities round to the same score after
+    // subtracting the next item. The lower bin index wins.
+    std::vector<double> tied(254, 1.75);
+    tied.insert(tied.end(), {std::nextafter(0.9, 1.0), 0.9});
+    tied.resize(512, 0.3000000000000001);
+    const auto rounded = modified_first_fit_decreasing_bin_packing(tied, 1.75);
+    assert(rounded.bin_of_item[256] == 254 && rounded.bin_of_item[257] == 254);
+
+    // Build the tree after some ordinary bins have already been filled.
+    const auto thirds = mffd_bin_packing(std::vector<int>(2048, 40), 120);
+    for(std::size_t i = 0; i < 2048; ++i) assert(thirds.bin_of_item[i] == i / 3);
+}
+
 int main(){
+    check_indexed_mffd();
     fixed_tests();
     int count;
     int capacity;

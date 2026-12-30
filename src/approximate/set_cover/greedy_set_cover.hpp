@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <queue>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -29,28 +28,10 @@ struct SetCoverResult {
 ){
     const detail::SetSystem system = detail::normalize_set_system(universe_size, sets);
     std::vector<bool> covered(universe_size, false);
-    std::vector<std::size_t> gains(system.sets.size());
-    std::priority_queue<detail::GainEntry, std::vector<detail::GainEntry>, detail::GainEntryLess> heap;
-    for(std::size_t set_index = 0; set_index < system.sets.size(); ++set_index){
-        gains[set_index] = system.sets[set_index].size();
-        heap.push({gains[set_index], set_index});
-    }
-
     SetCoverResult result;
-    while(!heap.empty()){
-        const detail::GainEntry entry = heap.top();
-        heap.pop();
-        if(entry.gain != gains[entry.index]) continue;
-        if(entry.gain == 0) break;
-        result.selected_sets.push_back(entry.index);
-        detail::cover_set(
-            entry.index,
-            system,
-            covered,
-            gains,
-            [&](std::size_t index, std::size_t gain){ heap.push({gain, index}); }
-        );
-    }
+    result.selected_sets = detail::select_sets(
+        system, covered, sets.size(), detail::GainEntryLess{}
+    );
     result.uncovered_elements = detail::collect_elements(covered, false);
     return result;
 }
@@ -123,35 +104,10 @@ template<class Weight>
     for(const Weight& weight : weights) detail::validate_set_weight(weight);
     const detail::SetSystem system = detail::normalize_set_system(universe_size, sets);
     std::vector<bool> covered(universe_size, false);
-    std::vector<std::size_t> gains(system.sets.size());
-    using Heap = std::priority_queue<
-        detail::GainEntry,
-        std::vector<detail::GainEntry>,
-        detail::WeightedGainEntryLess<Weight>
-    >;
-    Heap heap(detail::WeightedGainEntryLess<Weight>{&weights});
-    for(std::size_t set_index = 0; set_index < system.sets.size(); ++set_index){
-        gains[set_index] = system.sets[set_index].size();
-        if(gains[set_index] != 0) heap.push({gains[set_index], set_index});
-    }
-
     SetCoverResult result;
-    while(!heap.empty()){
-        const detail::GainEntry entry = heap.top();
-        heap.pop();
-        if(entry.gain != gains[entry.index]) continue;
-        if(entry.gain == 0) break;
-        result.selected_sets.push_back(entry.index);
-        detail::cover_set(
-            entry.index,
-            system,
-            covered,
-            gains,
-            [&](std::size_t index, std::size_t gain){
-                if(gain != 0) heap.push({gain, index});
-            }
-        );
-    }
+    result.selected_sets = detail::select_sets(
+        system, covered, sets.size(), detail::WeightedGainEntryLess<Weight>{&weights}
+    );
     result.uncovered_elements = detail::collect_elements(covered, false);
     return result;
 }

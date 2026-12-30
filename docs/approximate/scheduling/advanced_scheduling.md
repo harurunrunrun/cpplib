@@ -38,7 +38,9 @@ multifit_schedule(processing_time, machine_count, iterations = 10);
 LPT の makespan を上界、平均負荷・最大ジョブ・MultiFit 係数による値を下界として、容量を二分探索する。各容量で First-Fit Decreasing が $M$ 個以内のビンに収まるかを判定する。
 `MultiFitScheduleResult` は、最良のスケジュール `schedule`、最後に実行可能だった容量 `fitted_capacity`、反復回数 `iterations` を返す。
 
-反復回数を $I$ として、時間計算量は $O(I(N \log N + NM))$、空間計算量は $O(N + M)$。
+LPT と各容量の判定で、処理時間の降順に安定ソートしたジョブ列を共有する。ジョブ数を $N$、機械数を $M$ とし、$K=\min(N,M)$ とする。$K$ が 32 以下なら機械を先頭から調べる。それ以外では、区間ごとの最小負荷をセグメント木に保持し、ジョブを追加できる最小の機械番号を左側の区間から探す。浮動小数点の丸めを変えないよう、判定には「最小負荷と処理時間の和が容量以下」を使う。
+
+初期化と LPT に $O(N\log(N+1)+M+N\log(M+1))$、各反復に $O(N\log(K+1)+M)$ の時間を要する。空間計算量は $O(N+M)$。
 
 ## 注意点
 

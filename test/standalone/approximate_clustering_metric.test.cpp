@@ -14,6 +14,23 @@
 
 namespace {
 bool self_test(){
+    // Every row prefers the last point. Its removal invalidates all minima
+    // together, and the newest cluster keeps tying for the next merge.
+    constexpr std::size_t n = 8;
+    std::size_t calls = 0;
+    const auto chain = approximate::clustering::agglomerative_clustering(
+        n, [&](std::size_t, std::size_t right){
+            ++calls;
+            return n - right;
+        }, approximate::clustering::Linkage::single
+    );
+    if(calls != n * (n - 1) / 2 || chain.merges.size() != n - 1) return false;
+    for(std::size_t i = 0; i < n - 1; ++i){
+        const auto& merge = chain.merges[i];
+        if(merge.left != i || merge.right != n - 1 + i ||
+           merge.distance != 1.0L || merge.size != i + 2) return false;
+    }
+
     const long double large =
         std::numeric_limits<long double>::max() * 0.75L;
     try{

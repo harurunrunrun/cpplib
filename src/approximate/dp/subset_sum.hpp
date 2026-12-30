@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -61,61 +61,56 @@ template<class Integer, class Capacity>
         result.selected_indices.push_back(traces[trace].item);
         trace = traces[trace].parent;
     }
-    std::sort(result.selected_indices.begin(), result.selected_indices.end());
+    std::reverse(result.selected_indices.begin(), result.selected_indices.end());
     return result;
 }
 
-template<class Keep>
+template<bool Trim>
 [[nodiscard]] SubsetSumResult subset_sum_merge_dp(
     const std::vector<std::uint64_t>& values,
     std::uint64_t capacity,
-    Keep keep
+    long double delta = 0.0L
 ){
     std::vector<SubsetTrace> traces(1);
-    std::vector<SubsetState> states{{0, 0}};
+    std::vector<SubsetState> states{{0, 0}}, next;
+    const auto keep = [delta](std::uint64_t last, std::uint64_t candidate){
+        if constexpr(!Trim) return true;
+        return static_cast<long double>(candidate) >
+               static_cast<long double>(last) * (1.0L + delta);
+    };
     for(std::size_t item = 0; item < values.size(); ++item){
-        const std::uint64_t value = values[item];
-        std::vector<SubsetState> next;
-        next.reserve(states.size() <= std::numeric_limits<std::size_t>::max() / 2
-                         ? states.size() * 2
-                         : states.size());
-        std::size_t plain = 0;
-        std::size_t shifted = 0;
-        bool have_last = false;
-        std::uint64_t last = 0;
-        while(plain < states.size() || shifted < states.size()){
-            const bool shifted_valid = shifted < states.size() &&
-                                       value <= capacity &&
-                                       states[shifted].sum <= capacity - value;
-            const bool plain_valid = plain < states.size();
-            if(!plain_valid && !shifted_valid) break;
-            const std::uint64_t plain_sum = plain_valid ? states[plain].sum : 0;
-            const std::uint64_t shifted_sum = shifted_valid ? states[shifted].sum + value : 0;
-            const bool use_shifted = shifted_valid &&
-                                     (!plain_valid || shifted_sum < plain_sum);
-            const std::uint64_t candidate_sum = use_shifted ? shifted_sum : plain_sum;
-            const std::size_t parent_trace = use_shifted
-                ? states[shifted].trace
-                : states[plain].trace;
-            if(plain_valid && shifted_valid && shifted_sum == plain_sum){
-                ++plain;
-                ++shifted;
-            }else if(use_shifted){
-                ++shifted;
-            }else{
-                ++plain;
-            }
-            if(have_last && !keep(last, candidate_sum)) continue;
-            std::size_t trace = parent_trace;
-            if(use_shifted){
-                traces.push_back({parent_trace, item});
-                trace = traces.size() - 1;
-            }
-            next.push_back({candidate_sum, trace});
-            last = candidate_sum;
-            have_last = true;
+        if constexpr(!Trim){
+            // Ties keep the earlier trace. Trimming can still remove this sum.
+            if(states.back().sum == capacity) break;
         }
-        states = std::move(next);
+        const std::uint64_t value = values[item];
+        if(value == 0 || value > capacity) continue;
+        next.clear();
+        if(next.capacity() < states.size()) next.reserve(states.size() * 2);
+        next.push_back(states.front());
+        std::size_t plain = 1;
+        std::size_t shifted = 0;
+        std::uint64_t last = 0;
+        while(shifted < states.size() && states[shifted].sum <= capacity - value){
+            const std::uint64_t sum = states[shifted].sum + value;
+            if(plain < states.size() && states[plain].sum <= sum){
+                const auto state = states[plain++];
+                if(state.sum == sum) ++shifted;
+                if(!keep(last, state.sum)) continue;
+                next.push_back(state);
+                last = state.sum;
+            }else{
+                const auto parent = states[shifted++].trace;
+                if(!keep(last, sum)) continue;
+                traces.push_back({parent, item});
+                next.push_back({sum, traces.size() - 1});
+                last = sum;
+            }
+        }
+        // Once the first remaining state survives, the rest are already spaced.
+        while(plain < states.size() && !keep(last, states[plain].sum)) ++plain;
+        next.insert(next.end(), states.begin() + plain, states.end());
+        states.swap(next);
     }
     return recover_subset_sum(states.back(), traces);
 }
@@ -128,11 +123,27 @@ template<class Integer, class Capacity>
     Capacity capacity
 ){
     auto [normalized, normalized_capacity] = detail::normalize_subset_sum(values, capacity);
-    return detail::subset_sum_merge_dp(
-        normalized,
-        normalized_capacity,
-        [](std::uint64_t last, std::uint64_t candidate){ return candidate != last; }
-    );
+    // The best attainable sum is a multiple of the common divisor.
+    std::uint64_t divisor = 0;
+    __uint128_t total = 0;
+    for(const auto value : normalized){
+        if(value > normalized_capacity) continue;
+        if(divisor != 1) divisor = std::gcd(divisor, value);
+        total += value;
+        if(total > normalized_capacity && divisor == 1) break;
+    }
+    if(total <= normalized_capacity){
+        SubsetSumResult result;
+        for(std::size_t i = 0; i < normalized.size(); ++i){
+            if(normalized[i] != 0 && normalized[i] <= normalized_capacity){
+                result.selected_indices.push_back(i);
+            }
+        }
+        result.sum = static_cast<std::uint64_t>(total);
+        return result;
+    }
+    normalized_capacity -= normalized_capacity % divisor;
+    return detail::subset_sum_merge_dp<false>(normalized, normalized_capacity);
 }
 
 template<class Integer, class Capacity>
@@ -148,14 +159,7 @@ template<class Integer, class Capacity>
     if(normalized.empty()) return {};
     const long double delta = epsilon /
         (2.0L * static_cast<long double>(normalized.size()));
-    return detail::subset_sum_merge_dp(
-        normalized,
-        normalized_capacity,
-        [delta](std::uint64_t last, std::uint64_t candidate){
-            return static_cast<long double>(candidate) >
-                   static_cast<long double>(last) * (1.0L + delta);
-        }
-    );
+    return detail::subset_sum_merge_dp<true>(normalized, normalized_capacity, delta);
 }
 
 }  // namespace approximate::dp

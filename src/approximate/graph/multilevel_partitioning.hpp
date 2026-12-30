@@ -105,21 +105,19 @@ struct GraphCoarseningLevel {
         for(std::size_t vertex = 0; vertex < level.vertex_count; ++vertex){
             projected[vertex] = side[level.fine_to_coarse[vertex]];
         }
-        const detail::WeightedUndirectedGraph fine_graph = detail::make_weighted_undirected_graph(
-            level.vertex_count, level.edges
-        );
+        // Reuse the same graph for balancing and all refinement passes.
+        current_graph = detail::make_weighted_undirected_graph(level.vertex_count, level.edges);
         const std::size_t level_maximum_imbalance = std::max(maximum_imbalance, level.vertex_count % 2);
-        detail::rebalance_partition(fine_graph, projected, level_maximum_imbalance);
-        side = fiduccia_mattheyses(
-            level.vertex_count, level.edges, std::move(projected), level_maximum_imbalance, refinement_passes
+        detail::rebalance_partition(current_graph, projected, level_maximum_imbalance);
+        side = detail::fm_refine(
+            current_graph, std::move(projected), level_maximum_imbalance, refinement_passes
         ).side;
     }
-    const detail::WeightedUndirectedGraph original_graph = detail::make_weighted_undirected_graph(vertex_count, edges);
-    detail::rebalance_partition(original_graph, side, maximum_imbalance);
-    side = fiduccia_mattheyses(
-        vertex_count, original_graph.edges, std::move(side), maximum_imbalance, refinement_passes
-    ).side;
-    BipartitionResult result = detail::make_bipartition_result(original_graph, std::move(side));
+    // Run the final refinement even when the last projection already refined the original graph.
+    detail::rebalance_partition(current_graph, side, maximum_imbalance);
+    BipartitionResult result = detail::fm_refine(
+        current_graph, std::move(side), maximum_imbalance, refinement_passes
+    );
     return {std::move(result.side), result.cut_weight, levels.size()};
 }
 

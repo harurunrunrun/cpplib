@@ -18,6 +18,45 @@ using DensePoints = std::vector<DensePoint<Real>>;
 
 namespace detail {
 
+struct LinkagePair {
+    std::size_t left = 0;
+    std::size_t right = 0;
+    long double cost = 0.0L;
+};
+
+// Row left only considers active IDs greater than left. The newest ID is
+// always active and is the only new candidate since the preceding merge.
+template<class Cost>
+[[nodiscard]] LinkagePair closest_linkage_pair(
+    const std::vector<bool>& active,
+    std::size_t newest,
+    std::vector<LinkagePair>& rows,
+    Cost cost
+){
+    LinkagePair best;
+    for(std::size_t left = 0; left < newest; ++left){
+        if(!active[left]) continue;
+        auto& row = rows[left];
+        // Removing a partner leaves a lower bound for the surviving pairs.
+        // Rescan only if this row can still beat the earlier rows. ID 0 is
+        // never a right endpoint, so it marks a row without a bound.
+        if(row.right == 0 ||
+           (!active[row.right] && (best.right == 0 || row.cost < best.cost))){
+            row.right = 0;
+            for(std::size_t right = left + 1; right < newest; ++right){
+                if(!active[right]) continue;
+                const long double value = cost(left, right);
+                if(row.right == 0 || value < row.cost) row = {left, right, value};
+            }
+        }
+        const long double value = cost(left, newest);
+        if(row.right == 0 || value < row.cost) row = {left, newest, value};
+        // Strict comparisons retain the lexicographically first pair on ties.
+        if(best.right == 0 || row.cost < best.cost) best = row;
+    }
+    return best;
+}
+
 template<class Real>
 void validate_dense_points(const DensePoints<Real>& points, bool allow_empty = false){
     static_assert(std::is_arithmetic_v<Real>, "coordinates must be arithmetic");

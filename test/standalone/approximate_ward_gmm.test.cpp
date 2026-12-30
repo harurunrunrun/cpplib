@@ -75,6 +75,21 @@ void boundary_tests(){
         ));
     });
 
+    // All original squared distances fit, but the final merge costs 1.5 times
+    // the squared separation. The new cluster must still be checked for overflow.
+    require_throws<std::overflow_error>([maximum]{
+        const long double far = std::sqrt(maximum) * 0.9L;
+        static_cast<void>(ward_linkage(
+            DensePoints<long double>{{0}, {0}, {0}, {far}, {far}, {far}}
+        ));
+    });
+    const auto tied = ward_linkage(DensePoints<int>{{0}, {2}, {4}, {6}, {8}, {10}});
+    require(tied.merges.size() == 5);
+    require(tied.merges[3].left == 6 && tied.merges[3].right == 7);
+    require(tied.merges[3].squared_error_increase == 16.0L);
+    require(tied.merges[4].left == 8 && tied.merges[4].right == 9);
+    require(close(tied.merges[4].squared_error_increase, 48.0L));
+
     const DensePoints<int> separated{{-11}, {-10}, {-9}, {9}, {10}, {11}};
     std::mt19937_64 generator(123);
     const auto mixture = gaussian_mixture_em(separated, 2, generator, 100, 1.0e-10L, 1.0e-6L);

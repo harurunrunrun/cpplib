@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <numeric>
-#include <set>
 #include <utility>
 #include <vector>
 
@@ -18,7 +17,7 @@ namespace approximate::graph {
  * Ties are resolved by static degree and then vertex index.  The colors assigned
  * while constructing the order are the smallest available colors.
  *
- * Complexity: O(V^2 + E log V) time and O(V + E) space.
+ * Complexity: O((V + E) log(V + 1)) time for simple graphs and O(V + E) space.
  */
 [[nodiscard]] inline std::vector<std::size_t> saturation_degree_ordering(
     std::size_t vertex_count,
@@ -30,43 +29,7 @@ namespace approximate::graph {
 
     std::vector<std::size_t> order;
     order.reserve(vertex_count);
-    std::vector<std::size_t> colors(vertex_count, vertex_count);
-    std::vector<std::set<std::size_t>> neighbor_colors(vertex_count);
-    std::vector<std::size_t> forbidden(vertex_count, vertex_count);
-    for(std::size_t step = 0; step < vertex_count; ++step){
-        std::size_t selected = vertex_count;
-        for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-            if(colors[vertex] != vertex_count) continue;
-            if(selected == vertex_count
-               || neighbor_colors[vertex].size()
-                    > neighbor_colors[selected].size()
-               || (neighbor_colors[vertex].size()
-                        == neighbor_colors[selected].size()
-                   && graph.adjacency[vertex].size()
-                        > graph.adjacency[selected].size())
-               || (neighbor_colors[vertex].size()
-                        == neighbor_colors[selected].size()
-                   && graph.adjacency[vertex].size()
-                        == graph.adjacency[selected].size()
-                   && vertex < selected)){
-                selected = vertex;
-            }
-        }
-        for(const std::size_t neighbor : graph.adjacency[selected]){
-            if(colors[neighbor] != vertex_count){
-                forbidden[colors[neighbor]] = selected;
-            }
-        }
-        std::size_t color = 0;
-        while(color < vertex_count && forbidden[color] == selected) ++color;
-        colors[selected] = color;
-        order.push_back(selected);
-        for(const std::size_t neighbor : graph.adjacency[selected]){
-            if(colors[neighbor] == vertex_count){
-                neighbor_colors[neighbor].insert(color);
-            }
-        }
-    }
+    detail::dsatur_from_graph(graph, &order);
     return order;
 }
 

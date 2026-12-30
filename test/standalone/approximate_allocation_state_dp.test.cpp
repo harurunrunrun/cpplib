@@ -122,6 +122,14 @@ void run_knapsack(){
         core_problem_knapsack(weights, values, capacity, 5);
     const auto scaled =
         weight_scaling_knapsack_dp(weights, values, capacity, 4);
+    const auto tied = weight_scaling_knapsack_dp(
+        std::vector<int>{64, 1, 65, 0}, std::vector<int>{63, 1, 64, 7}, 65, 65
+    );
+    assert((tied.selected_indices == std::vector<std::size_t>{0, 1, 3}));
+    const auto all_fit = weight_scaling_knapsack_dp(
+        std::vector<int>{1, 3, 0, 8}, std::vector<int>{5, 6, 7, 8}, 7, 4
+    );
+    assert((all_fit.selected_indices == std::vector<std::size_t>{0, 1, 2}));
     const auto lagrangian =
         lagrangian_relaxation_knapsack(weights, values, capacity, 0.25);
     const auto dantzig =
@@ -266,7 +274,30 @@ void expect_exception(Function function){
     assert(threw);
 }
 
+void test_saturation_order(){
+    using namespace approximate::graph;
+    // Equalize the degrees of the clique vertices so they receive colors
+    // 0 through 65 in order. Vertex 130 sees both 64 and 65 despite degree 2.
+    std::vector<std::pair<std::size_t, std::size_t>> edges;
+    for(std::size_t v = 0; v < 66; ++v){
+        for(std::size_t u = 0; u < v; ++u) edges.emplace_back(u, v);
+        edges.emplace_back(v, v < 64 ? 66 + v : 130);
+    }
+    edges.emplace_back(66, 67);
+    edges.emplace_back(130, 65);  // Duplicate in reverse order.
+    const auto order = saturation_degree_ordering(131, edges);
+    const auto result = dsatur_coloring(131, edges);
+    assert(order.size() == 131 && result.color_count == 66);
+    for(std::size_t v = 0; v < 66; ++v){
+        assert(order[v] == v && result.colors[v] == v);
+    }
+    assert(order[66] == 130 && result.colors[130] == 0);
+    assert(order[67] == 66 && order[68] == 67);
+    assert(greedy_coloring(131, edges, order).colors == result.colors);
+}
+
 void edge_case_tests(){
+    test_saturation_order();
     using namespace approximate;
     expect_exception([]{
         static_cast<void>(graph::semidefinite_rounding(

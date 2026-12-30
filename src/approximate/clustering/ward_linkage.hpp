@@ -44,38 +44,28 @@ template<class Real>
     std::vector<bool> active(node_count, false);
     std::fill(active.begin(), active.begin() + static_cast<std::ptrdiff_t>(point_count), true);
 
+    const auto merge_cost = [&](std::size_t left, std::size_t right){
+        const long double distance = detail::stable_euclidean_distance(
+            centroid[left], centroid[right]
+        );
+        const long double squared_distance = detail::checked_nonnegative_product(
+            distance, distance, "Ward squared centroid distance overflowed"
+        );
+        const std::size_t merged_size = size[left] + size[right];
+        const long double factor = static_cast<long double>(size[left])
+            * (static_cast<long double>(size[right]) / static_cast<long double>(merged_size));
+        return detail::checked_nonnegative_product(
+            factor, squared_distance, "Ward merge cost overflowed"
+        );
+    };
+    std::vector<detail::LinkagePair> rows(node_count);
     WardClusteringResult result;
     result.merges.reserve(point_count - 1);
     for(std::size_t step = 0; step + 1 < point_count; ++step){
-        const std::size_t existing_nodes = point_count + step;
-        std::size_t best_left = node_count;
-        std::size_t best_right = node_count;
-        long double best_cost = std::numeric_limits<long double>::infinity();
-        for(std::size_t left = 0; left < existing_nodes; ++left){
-            if(!active[left]) continue;
-            for(std::size_t right = left + 1; right < existing_nodes; ++right){
-                if(!active[right]) continue;
-                const long double distance = detail::stable_euclidean_distance(
-                    centroid[left], centroid[right]
-                );
-                const long double squared_distance = detail::checked_nonnegative_product(
-                    distance, distance, "Ward squared centroid distance overflowed"
-                );
-                const std::size_t merged_size = size[left] + size[right];
-                const long double factor = static_cast<long double>(size[left])
-                    * (static_cast<long double>(size[right]) / static_cast<long double>(merged_size));
-                const long double cost = detail::checked_nonnegative_product(
-                    factor, squared_distance, "Ward merge cost overflowed"
-                );
-                if(cost < best_cost ||
-                   (cost == best_cost && std::pair{left, right} < std::pair{best_left, best_right})){
-                    best_cost = cost;
-                    best_left = left;
-                    best_right = right;
-                }
-            }
-        }
         const std::size_t merged = point_count + step;
+        const auto [best_left, best_right, best_cost] = detail::closest_linkage_pair(
+            active, merged - 1, rows, merge_cost
+        );
         const std::size_t merged_size = size[best_left] + size[best_right];
         result.merges.push_back({best_left, best_right, best_cost, merged_size});
         const long double right_weight = static_cast<long double>(size[best_right])

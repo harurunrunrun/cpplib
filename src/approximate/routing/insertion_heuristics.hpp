@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_APPROXIMATE_ROUTING_INSERTION_HEURISTICS_HPP_INCLUDED
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <stdexcept>
 #include <utility>
@@ -23,7 +24,7 @@ auto insertion_delta(
 ) -> distance_cost_t<DistanceMatrix> {
     const std::size_t current = static_cast<std::size_t>(tour[position]);
     const std::size_t previous = static_cast<std::size_t>(
-        tour[(position + tour.size() - 1) % tour.size()]
+        tour[position == 0 ? tour.size() - 1 : position - 1]
     );
     const std::size_t inserted = static_cast<std::size_t>(vertex);
     return distance[previous][inserted] + distance[inserted][current]
@@ -48,6 +49,51 @@ cheapest_position(
     }
     return {best_position, best_delta};
 }
+
+// Each insertion splits just one edge. Keep the cheapest few positions for
+// each unused vertex, ordered by (delta, position) to preserve ties.
+template<class Cost, std::size_t MaxChoices>
+struct InsertionChoices {
+    using Choice = std::pair<Cost, std::size_t>;
+    std::array<Choice, MaxChoices> best{};
+    std::size_t count = 0;
+
+    template<class DistanceMatrix>
+    void update(
+        const DistanceMatrix& distance, const std::vector<int>& tour,
+        int vertex, std::size_t split, std::size_t limit
+    ){
+        std::size_t first_new = split;
+        for(std::size_t i = 0; i < count; ++i){
+            auto& position = best[i].second;
+            if(position == split){
+                const Cost delta = insertion_delta(distance, tour, vertex, split);
+                if(delta < best[i].first || best[i].first < delta){
+                    // A cached choice changed rank. Rebuild from all edges.
+                    count = 0;
+                    break;
+                }
+                // An equal-cost replacement keeps the same position and rank.
+                best[i].first = delta;
+                first_new = split + 1;
+            }
+            if(position > split) ++position;
+        }
+        const std::size_t begin = count == 0 ? 0 : first_new;
+        const std::size_t end = count == 0 ? tour.size() : split + 2;
+        for(std::size_t pos = begin; pos < end; ++pos){
+            Choice candidate{insertion_delta(distance, tour, vertex, pos), pos};
+            if(count == limit && !(candidate < best[count - 1])) continue;
+            if(count < limit) ++count;
+            std::size_t i = count - 1;
+            while(i > 0 && candidate < best[i - 1]){
+                best[i] = best[i - 1];
+                --i;
+            }
+            best[i] = candidate;
+        }
+    }
+};
 
 template<class DistanceMatrix>
 std::vector<int> singleton_seed(
@@ -170,18 +216,18 @@ std::vector<int> cheapest_insertion_tour(
     if(n < 2) return tour;
     std::vector<unsigned char> used(n, 0);
     used[start] = 1;
+    using Cost = internal::distance_cost_t<DistanceMatrix>;
+    std::vector<internal::InsertionChoices<Cost, 1>> cache(n);
+    std::size_t split = 0;
 
     while(tour.size() < n){
         std::size_t selected = n;
         std::size_t selected_position = 0;
-        internal::distance_cost_t<DistanceMatrix> selected_delta{};
+        Cost selected_delta{};
         for(std::size_t vertex = 0; vertex < n; ++vertex){
             if(used[vertex] != 0) continue;
-            const auto [position, delta] = internal::cheapest_position(
-                distance,
-                tour,
-                static_cast<int>(vertex)
-            );
+            cache[vertex].update(distance, tour, static_cast<int>(vertex), split, 1);
+            const auto& [delta, position] = cache[vertex].best[0];
             if(selected == n || delta < selected_delta){
                 selected = vertex;
                 selected_position = position;
@@ -194,6 +240,7 @@ std::vector<int> cheapest_insertion_tour(
             static_cast<int>(selected)
         );
         used[selected] = 1;
+        split = selected_position;
     }
     return tour;
 }
@@ -306,39 +353,50 @@ std::vector<int> regret_insertion_tour(
     if(n < 2) return tour;
     std::vector<unsigned char> used(n, 0);
     used[start] = 1;
+    using Cost = internal::distance_cost_t<DistanceMatrix>;
+    using Choice = std::pair<Cost, std::size_t>;
+    std::vector<internal::InsertionChoices<Cost, 3>> cache(regret_k <= 3 ? n : 0);
+    std::vector<Choice> choices;
+    if(regret_k > 3) choices.reserve(n);
+    std::size_t split = 0;
 
     while(tour.size() < n){
         std::size_t selected = n;
         std::size_t selected_position = 0;
-        internal::distance_cost_t<DistanceMatrix> selected_regret{};
-        internal::distance_cost_t<DistanceMatrix> selected_best{};
+        Cost selected_regret{};
+        Cost selected_best{};
+        const std::size_t kth = std::min(regret_k, tour.size()) - 1;
         for(std::size_t vertex = 0; vertex < n; ++vertex){
             if(used[vertex] != 0) continue;
-            std::vector<std::pair<internal::distance_cost_t<DistanceMatrix>, std::size_t>>
-                choices;
-            choices.reserve(tour.size());
-            for(std::size_t position = 0; position < tour.size(); ++position){
-                choices.emplace_back(
-                    internal::insertion_delta(
-                        distance,
-                        tour,
-                        static_cast<int>(vertex),
-                        position
-                    ),
-                    position
-                );
+            const int candidate = static_cast<int>(vertex);
+            const Choice* ranked;
+            if(regret_k <= 3){
+                cache[vertex].update(distance, tour, candidate, split, regret_k);
+                ranked = cache[vertex].best.data();
+            }else{
+                choices.clear();
+                for(std::size_t pos = 0; pos < tour.size(); ++pos){
+                    choices.emplace_back(
+                        internal::insertion_delta(distance, tour, candidate, pos), pos
+                    );
+                }
+                // Only positions 0 and kth are needed. The prefix need not be sorted.
+                auto pivot = choices.begin() + kth;
+                std::nth_element(choices.begin(), pivot, choices.end());
+                if(kth != 0){
+                    std::iter_swap(choices.begin(), std::min_element(choices.begin(), pivot));
+                }
+                ranked = choices.data();
             }
-            std::sort(choices.begin(), choices.end());
-            const std::size_t kth = std::min(regret_k, choices.size()) - 1;
-            const auto regret = choices[kth].first - choices[0].first;
+            const auto regret = ranked[kth].first - ranked[0].first;
             if(
                 selected == n || selected_regret < regret
-                || (!(regret < selected_regret) && choices[0].first < selected_best)
+                || (!(regret < selected_regret) && ranked[0].first < selected_best)
             ){
                 selected = vertex;
-                selected_position = choices[0].second;
+                selected_position = ranked[0].second;
                 selected_regret = regret;
-                selected_best = choices[0].first;
+                selected_best = ranked[0].first;
             }
         }
         using Difference = std::vector<int>::difference_type;
@@ -347,6 +405,7 @@ std::vector<int> regret_insertion_tour(
             static_cast<int>(selected)
         );
         used[selected] = 1;
+        split = selected_position;
     }
     return tour;
 }

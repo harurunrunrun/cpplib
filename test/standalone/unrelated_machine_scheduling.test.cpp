@@ -75,7 +75,22 @@ bool boundary_tests(){
             {std::numeric_limits<long long>::max()}, {1},
         });
     }catch(const std::overflow_error&){ overflow = true; }
-    return overflow;
+    if(!overflow) return false;
+
+    // Overflow removes one machine at a time until none remain.
+    const auto maximum = std::numeric_limits<long long>::max();
+    std::vector<std::vector<long long>> full(8, std::vector<long long>(8, maximum));
+    if(sufferage_schedule(full).machine_of_job
+       != std::vector<std::size_t>{0, 1, 2, 3, 4, 5, 6, 7}) return false;
+    full.emplace_back(8, maximum);
+    for(const auto rule: {UnrelatedMachineRule::min_min, UnrelatedMachineRule::max_min,
+                          UnrelatedMachineRule::sufferage}){
+        try{
+            (void)unrelated_machine_schedule(full, rule);
+            return false;
+        }catch(const std::overflow_error&){}
+    }
+    return true;
 }
 
 void print_schedule(const approximate::scheduling::UnrelatedMachineSchedule<long long>& schedule){

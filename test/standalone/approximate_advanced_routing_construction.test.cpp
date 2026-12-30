@@ -86,9 +86,35 @@ bool throws(Function&& function) {
     return false;
 }
 
+void check_time_window_insertions() {
+    using namespace approximate::routing;
+    using Routes = std::vector<std::vector<int>>;
+    const std::vector<std::vector<int>> distance{
+        {0, 1, 8, 9, 4, 5}, {5, 0, 6, 5, 9, 7}, {9, 2, 0, 2, 5, 7},
+        {7, 5, 3, 0, 5, 9}, {8, 9, 6, 4, 0, 6}, {1, 2, 1, 9, 7, 0}
+    };
+    const std::vector<RoutingTimeWindow> windows{
+        {0, 35, 0}, {16, 22, 0}, {8, 23, 2}, {11, 28, 1}, {0, 32, 1}, {3, 25, 1}
+    };
+    const std::vector<long double> demand{0, 1, 1, 1, 1, 1};
+    assert((mole_jameson_routes(distance, demand, 5, windows) == Routes{{4, 5, 2, 1, 3}}));
+    assert((solomon_i1_routes(distance, demand, 5, windows) == Routes{{2, 3, 1, 5}, {4}}));
+    assert((solomon_i2_routes(distance, demand, 5, windows) == Routes{{5, 2, 3, 1}, {4}}));
+    assert((solomon_i3_routes(distance, demand, 5, windows) == Routes{{4, 3, 2, 1}, {5}}));
+
+    // Adding each half-ulp separately keeps the return time at the deadline.
+    const long double step = std::numeric_limits<long double>::epsilon() / 2;
+    std::vector<std::vector<long double>> small(4, std::vector<long double>(4, step));
+    small[0] = {0, 1, 1, 1};
+    std::vector<RoutingTimeWindow> tight(4);
+    tight[0].latest = 1;
+    assert((solomon_i1_routes(small, {0, 1, 1, 1}, 3, tight) == Routes{{3, 2, 1}}));
+}
+
 }  // namespace
 
 int main() {
+    check_time_window_insertions();
     std::uint64_t seed = 0;
     int rounds = 0;
     if(!(std::cin >> seed >> rounds)) return 0;

@@ -942,46 +942,73 @@ struct Conflict{
     bool edge;
 };
 
-inline std::vector<Conflict> all_conflicts(
-    const std::vector<std::vector<GridLocation>>& paths
+inline std::size_t scan_conflicts(
+    const std::vector<std::vector<GridLocation>>& paths,
+    std::vector<Conflict>* output,
+    bool first_only = false
 ){
-    std::vector<Conflict> result;
+    const int agents = static_cast<int>(paths.size());
+    if(agents < 2) return 0;
     int makespan = 0;
     for(const auto& path : paths){
         makespan = std::max(makespan, static_cast<int>(path.size()) - 1);
     }
+    std::size_t count = 0;
+    // Small groups are cheaper to scan directly. Otherwise link agents by
+    // current position, with hash collisions checked by the same exact tests.
+    const bool indexed = agents >= 32;
+    std::vector<int> head(indexed ? 2 * paths.size() : 0);
+    std::vector<int> next(indexed ? paths.size() : 0);
+    std::vector<int> opposite(indexed ? paths.size() : 0);
     for(int time = 0; time <= makespan; ++time){
-        for(int first = 0; first < static_cast<int>(paths.size()); ++first){
-            for(int second = first + 1;
-                second < static_cast<int>(paths.size());
-                ++second){
-                const GridLocation first_position =
-                    at_time(paths[static_cast<std::size_t>(first)], time);
-                const GridLocation second_position =
-                    at_time(paths[static_cast<std::size_t>(second)], time);
-                if(first_position == second_position){
-                    result.push_back(Conflict{
-                        first, second, time,
-                        first_position, first_position,
-                        second_position, second_position, false
+        if(indexed){
+            std::fill(head.begin(), head.end(), agents);
+            // Insert backwards so both lists contain only larger agent IDs,
+            // in increasing order. A swap must start at our destination.
+            for(int i = agents - 1; i >= 0; --i){
+                const auto& path = paths[static_cast<std::size_t>(i)];
+                const auto from = GridLocationHash{}(at_time(path, time)) % head.size();
+                const auto to = time < makespan
+                    ? GridLocationHash{}(at_time(path, time + 1)) % head.size() : from;
+                next[i] = head[from];
+                opposite[i] = from == to ? agents : head[to];
+                head[from] = i;
+            }
+        }
+        for(int first = 0; first < agents; ++first){
+            int current = indexed ? next[first] : first + 1;
+            int destination = indexed ? opposite[first] : agents;
+            // Merge the lists to preserve the (time, first, second) tie order.
+            while(current < agents || destination < agents){
+                const int second = std::min(current, destination);
+                if(!indexed) ++current;
+                else if(second == current) current = next[second];
+                else destination = next[second];
+                const auto& a = paths[static_cast<std::size_t>(first)];
+                const auto& b = paths[static_cast<std::size_t>(second)];
+                const GridLocation from = at_time(a, time);
+                const GridLocation other = at_time(b, time);
+                const bool edge = from != other;
+                if(edge && (time == makespan || from != at_time(b, time + 1)
+                            || other != at_time(a, time + 1))) continue;
+                ++count;
+                if(output){
+                    output->push_back(Conflict{
+                        first, second, time, from, other, other, from, edge
                     });
-                }else if(time < makespan){
-                    const GridLocation first_next =
-                        at_time(paths[static_cast<std::size_t>(first)], time + 1);
-                    const GridLocation second_next =
-                        at_time(paths[static_cast<std::size_t>(second)], time + 1);
-                    if(first_position == second_next
-                       && second_position == first_next){
-                        result.push_back(Conflict{
-                            first, second, time,
-                            first_position, first_next,
-                            second_position, second_next, true
-                        });
-                    }
+                    if(first_only) return count;
                 }
             }
         }
     }
+    return count;
+}
+
+inline std::vector<Conflict> all_conflicts(
+    const std::vector<std::vector<GridLocation>>& paths
+){
+    std::vector<Conflict> result;
+    scan_conflicts(paths, &result);
     return result;
 }
 
@@ -1043,7 +1070,7 @@ inline std::optional<HighLevelNode> make_root(
         root.paths[static_cast<std::size_t>(agent)] = std::move(path.path);
     }
     root.cost = path_cost(root.paths);
-    root.conflicts = all_conflicts(root.paths).size();
+    root.conflicts = scan_conflicts(root.paths, nullptr);
     return root;
 }
 
@@ -1068,7 +1095,7 @@ inline std::optional<HighLevelNode> make_child(
     if(path.path.empty()) return std::nullopt;
     child.paths[static_cast<std::size_t>(agent)] = std::move(path.path);
     child.cost = path_cost(child.paths);
-    child.conflicts = all_conflicts(child.paths).size();
+    child.conflicts = scan_conflicts(child.paths, nullptr);
     return child;
 }
 
@@ -1148,13 +1175,14 @@ inline MultiAgentPathResult cbs_impl(
         open[selected] = std::move(open.back());
         open.pop_back();
         ++high_expanded;
-        std::vector<Conflict> conflicts = all_conflicts(node.paths);
-        if(conflicts.empty()){
+        if(node.conflicts == 0){
             result.paths = std::move(node.paths);
             finalize_result(result);
             result.expanded = high_expanded + low_expanded;
             return result;
         }
+        std::vector<Conflict> conflicts;
+        scan_conflicts(node.paths, &conflicts, mode != CbsMode::enhanced);
         Conflict chosen = conflicts.front();
         if(mode == CbsMode::enhanced){
             int best_class = -1;
@@ -1162,13 +1190,18 @@ inline MultiAgentPathResult cbs_impl(
             for(const Conflict& candidate : conflicts){
                 int increases = 0;
                 for(const int agent : {candidate.first, candidate.second}){
-                    std::size_t ignored = 0;
-                    auto child = make_child(
-                        node, candidate, agent, map, starts, goals,
-                        max_time, ignored
+                    // Classification only needs the cost change of this path.
+                    // Keep both searches and their expansion counts unchanged.
+                    const auto index = static_cast<std::size_t>(agent);
+                    node.constraints.push_back(constraint_for(candidate, agent));
+                    const auto probe = constrained_a_star(
+                        map, starts[index], goals[index], agent, node.constraints, max_time
                     );
-                    low_expanded += ignored;
-                    if(!child || child->cost > node.cost) ++increases;
+                    node.constraints.pop_back();
+                    low_expanded += probe.expanded;
+                    if(probe.path.empty() || probe.path.size() > node.paths[index].size()){
+                        ++increases;
+                    }
                 }
                 if(best_class < increases
                    || (best_class == increases
