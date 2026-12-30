@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 template<class UInt = std::uint64_t,
          int BITS = std::numeric_limits<UInt>::digits>
@@ -51,6 +52,28 @@ class XFastTrie {
             ? node->child[1]->maximum_leaf : node->child[0]->maximum_leaf;
     }
 
+    // The trie is nonempty and key is absent. Keep the deepest matching
+    // prefix so we can return the next leaf without another hash lookup.
+    Node* successor_of_missing(UInt key) const {
+        int low = 0;
+        int high = BITS;
+        Node* node = root_.get();
+        while (high - low > 1) {
+            const int middle = (low + high) / 2;
+            const auto found = levels_[middle].find(prefix(key, middle));
+            if (found != levels_[middle].end()) {
+                low = middle;
+                node = found->second;
+            } else {
+                high = middle;
+            }
+        }
+        const int missing_bit =
+            static_cast<int>((key >> (BITS - low - 1)) & 1U);
+        return missing_bit == 0
+            ? node->minimum_leaf : node->maximum_leaf->next;
+    }
+
 public:
     XFastTrie() { levels_[0][0] = root_.get(); }
     [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
@@ -60,19 +83,13 @@ public:
         return levels_[BITS].contains(key);
     }
     bool insert(UInt key) {
-        check_key(key);
         if (contains(key)) return false;
         Node* predecessor_node = nullptr;
         Node* successor_node = nullptr;
         if (!empty()) {
-            const auto predecessor_key = predecessor(key);
-            const auto successor_key = lower_bound(key);
-            if (predecessor_key) {
-                predecessor_node = levels_[BITS].at(*predecessor_key);
-            }
-            if (successor_key) {
-                successor_node = levels_[BITS].at(*successor_key);
-            }
+            successor_node = successor_of_missing(key);
+            predecessor_node = successor_node
+                ? successor_node->previous : root_->maximum_leaf;
         }
         Node* node = root_.get();
         std::array<Node*, BITS + 1> path{};
@@ -93,7 +110,11 @@ public:
         node->next = successor_node;
         if (predecessor_node) predecessor_node->next = node;
         if (successor_node) successor_node->previous = node;
-        for (int depth = BITS; depth >= 0; --depth) refresh(path[depth]);
+        for (int depth = BITS; depth >= 0; --depth) {
+            refresh(path[depth]);
+            if (path[depth]->minimum_leaf != node
+                && path[depth]->maximum_leaf != node) break;
+        }
         ++size_;
         return true;
     }
@@ -104,17 +125,22 @@ public:
         Node* leaf = iterator->second;
         if (leaf->previous) leaf->previous->next = leaf->next;
         if (leaf->next) leaf->next->previous = leaf->previous;
+        levels_[BITS].erase(iterator);
         Node* node = leaf;
-        for (int depth = BITS; depth >= 1; --depth) {
-            Node* parent = node->parent;
-            const int bit = parent->child[1].get() == node;
+        int depth = BITS;
+        while (depth > 1 && !(node->parent->child[0] && node->parent->child[1])) {
+            node = node->parent;
+            --depth;
             levels_[depth].erase(prefix(key, depth));
-            parent->child[bit].reset();
-            refresh(parent);
-            node = parent;
-            if (parent->child[0] || parent->child[1]) break;
         }
-        for (Node* current = node; current; current = current->parent) {
+        // Detach the whole unary suffix. Keep the leaf alive while testing
+        // which ancestors still name it as an extremum.
+        Node* parent = node->parent;
+        const int bit = parent->child[1].get() == node;
+        auto removed = std::move(parent->child[bit]);
+        for (Node* current = parent; current; current = current->parent) {
+            if (current->minimum_leaf != leaf
+                && current->maximum_leaf != leaf) break;
             refresh(current);
         }
         --size_;
@@ -123,30 +149,18 @@ public:
     [[nodiscard]] std::optional<UInt> lower_bound(UInt key) const {
         check_key(key);
         if (empty()) return std::nullopt;
-        if (const auto found = levels_[BITS].find(key);
-            found != levels_[BITS].end()) return key;
-        int low = 0;
-        int high = BITS;
-        while (high - low > 1) {
-            const int middle = (low + high) / 2;
-            if (levels_[middle].contains(prefix(key, middle))) low = middle;
-            else high = middle;
-        }
-        Node* node = levels_[low].at(prefix(key, low));
-        const int missing_bit =
-            static_cast<int>((key >> (BITS - low - 1)) & 1U);
-        Node* candidate = missing_bit == 0
-            ? node->minimum_leaf : node->maximum_leaf->next;
-        if (!candidate) return std::nullopt;
-        return candidate->key;
+        if (levels_[BITS].contains(key)) return key;
+        const Node* leaf = successor_of_missing(key);
+        if (!leaf) return std::nullopt;
+        return leaf->key;
     }
     [[nodiscard]] std::optional<UInt> predecessor(UInt key) const {
         check_key(key);
         if (empty()) return std::nullopt;
-        const auto lower = lower_bound(key);
-        if (!lower) return root_->maximum_leaf->key;
-        Node* leaf = levels_[BITS].at(*lower);
-        if (*lower < key) return *lower;
+        const auto found = levels_[BITS].find(key);
+        const Node* leaf = found == levels_[BITS].end()
+            ? successor_of_missing(key) : found->second;
+        if (!leaf) return root_->maximum_leaf->key;
         if (!leaf->previous) return std::nullopt;
         return leaf->previous->key;
     }

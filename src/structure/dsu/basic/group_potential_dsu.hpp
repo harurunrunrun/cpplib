@@ -26,8 +26,10 @@ public:
     int size() const{ return static_cast<int>(parent.size()); }
     int leader(int v){
         check(v);
-        if(parent[v] < 0) return v;
         const int p = parent[v];
+        if(p < 0) return v;
+        // A direct child already has its weight relative to the root.
+        if(parent[p] < 0) return p;
         const int root = leader(p);
         potential[v] = Group::multiply(potential[p], potential[v]);
         return parent[v] = root;
@@ -40,9 +42,10 @@ public:
     // Impose A[u] = A[v] * relation. Reject an inconsistent relation.
     bool merge(int u, int v, const value_type& relation){
         int ru = leader(u), rv = leader(v);
+        // With a common root, consistency is exactly w[u] = w[v] * relation.
+        if(ru == rv) return Group::multiply(potential[v], relation) == potential[u];
         value_type delta = Group::multiply(
             Group::multiply(potential[v], relation), Group::inverse(potential[u]));
-        if(ru == rv) return delta == Group::identity();
         if(parent[ru] < parent[rv]){
             std::swap(ru, rv);
             delta = Group::inverse(delta);

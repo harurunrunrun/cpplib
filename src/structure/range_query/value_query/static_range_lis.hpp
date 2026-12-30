@@ -11,7 +11,9 @@
 // SPDX-License-Identifier: Apache-2.0; full license text appears below.
 // Changes: reuse the library wavelet matrix, accept repeated arbitrary keys,
 // provide both strict and weak increasing subsequences, validate intervals,
-// and construct rows directly for ordered inputs and permutation subproblems.
+// construct rows directly for ordered inputs and permutation subproblems,
+// reduce temporary allocations, and handle small products and identity
+// factors directly in unit-Monge multiplication.
 
 #include <algorithm>
 #include <bit>
@@ -42,6 +44,21 @@ inline vi inverse(const vi &p) {
 inline void unit_monge_dmul(const int n, iter stack, const iter a, const iter b) {
   if (n == 1) {
     stack[0] = 0;
+    return;
+  }
+  if (n == 2) {
+    // Of the two permutations, only identity times identity gives identity.
+    stack[0] = a[0] | b[0];
+    stack[1] = 1 - stack[0];
+    return;
+  }
+  // b stores the inverse permutation of the right factor.
+  if (b[0] == 0 && b[n - 1] == n - 1 && std::is_sorted(b, b + n)) {
+    std::copy_n(a, n, stack);
+    return;
+  }
+  if (a[0] == 0 && a[n - 1] == n - 1 && std::is_sorted(a, a + n)) {
+    for (int i = 0; i < n; ++i) stack[b[i]] = i;
     return;
   }
   const iter c_row = stack;
@@ -140,6 +157,8 @@ inline vi subunit_monge_dmul(vi a, vi b) {
   vi b_inv = inverse(b);
   std::swap(b, b_inv);
   vi a_map, b_map;
+  a_map.reserve(n);
+  b_map.reserve(n);
   for (int i = n - 1; i >= 0; i--) {
     if (a[i] != none) {
       a_map.push_back(i);
@@ -183,14 +202,14 @@ inline vi subunit_monge_dmul(vi a, vi b) {
   }(n));
   unit_monge_dmul(n, c.begin(), a.begin(), b.begin());
 
-  vi c_pad(n, none);
+  std::fill(a.begin(), a.end(), none);
   for (int i = 0; i < int(a_map.size()); i++) {
     const int t = c[n - a_map.size() + i];
     if (t < int(b_map.size())) {
-      c_pad[a_map[i]] = b_map[t];
+      a[a_map[i]] = b_map[t];
     }
   }
-  return c_pad;
+  return a;
 }
 
 inline vi seaweed_doubling(const vi &p) {
@@ -209,6 +228,10 @@ inline vi seaweed_doubling(const vi &p) {
   const int mid = n / 2;
   vi lo, hi;
   vi lo_map, hi_map;
+  lo.reserve(mid);
+  lo_map.reserve(mid);
+  hi.reserve(n - mid);
+  hi_map.reserve(n - mid);
   for (int i = 0; i < n; i++) {
     const int e = p[i];
     if (e < mid) {
@@ -271,6 +294,29 @@ class StaticRangeLIS{
         if(descending && (!nondecreasing || !tied)){
             std::vector<unsigned> result(n);
             std::iota(result.begin(), result.end(), 1U);
+            return result;
+        }
+        if(descending){
+            // A weakly increasing subsequence lies in one equal run. Removing
+            // the first of k remaining copies stops shortening the answer
+            // once a later run supplies its k-th copy.
+            std::vector<unsigned> result(n), next;
+            for(int end = n; end > 0; ){
+                int begin = end - 1;
+                while(begin > 0){
+                    if(a[begin] < a[begin - 1]) break;
+                    --begin;
+                }
+                const int length = end - begin;
+                if(next.size() < static_cast<std::size_t>(length)){
+                    next.resize(length, static_cast<unsigned>(n));
+                }
+                for(int offset = 0; offset < length; ++offset){
+                    result[end - 1 - offset] = next[offset];
+                    next[offset] = static_cast<unsigned>(begin + offset);
+                }
+                end = begin;
+            }
             return result;
         }
         std::vector<int> order(n), permutation(n);

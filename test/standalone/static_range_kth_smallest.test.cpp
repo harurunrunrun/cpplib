@@ -59,6 +59,29 @@ void self_test(){
         assert(thrown);
     }
     {
+        std::vector<long long> values(1024);
+        for(int i = 0; i < 1024; ++i) values[i] = (37 * i) % 1024 - 512;
+        StaticRangeKthSmallest<long long> dense(values);
+        for(int i = 0; i < 1024; ++i) assert(dense.kth_smallest(0, 1024, i) == i - 512);
+
+        values[0] = LLONG_MAX;
+        values[1] = values[2] = LLONG_MIN;
+        StaticRangeKthSmallest<long long, 1024> sparse(values);
+        assert(sparse.kth_smallest(0, 3, 0) == LLONG_MIN);
+        assert(sparse.kth_smallest(0, 3, 1) == LLONG_MIN);
+        assert(sparse.kth_smallest(0, 3, 2) == LLONG_MAX);
+        for(int i = 0; i < 1024; ++i) assert(sparse.kth_smallest(i, i + 1, 0) == values[i]);
+    }
+    {
+        std::vector<std::uint64_t> values(1024, UINT64_MAX);
+        StaticRangeKthSmallest<std::uint64_t> constant(values);
+        assert(constant.kth_smallest(1, 1024, 1) == UINT64_MAX);
+        values[100] -= 17;
+        StaticRangeKthSmallest<std::uint64_t> dense(values);
+        assert(dense.kth_smallest(99, 102, 0) == UINT64_MAX - 17);
+        assert(dense.kth_smallest(99, 102, 1) == UINT64_MAX);
+    }
+    {
         std::vector<int> dense(1100);
         for(int i = 0; i < static_cast<int>(dense.size()); ++i) dense[i] = INT_MIN + (37 * i) % 67;
         StaticRangeKthSmallest<int, 1100> statistics(dense);

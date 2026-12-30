@@ -9,7 +9,7 @@
 #include <vector>
 
 class StaticMissingSet{
-    std::vector<std::uint64_t> values_;
+    std::vector<std::uint64_t> missing_before_;
     std::uint64_t first_ = 0;
 
 public:
@@ -17,27 +17,49 @@ public:
         std::vector<std::uint64_t> values,
         std::uint64_t first = 0
     ): first_(first){
-        std::sort(values.begin(), values.end());
-        values.erase(std::unique(values.begin(), values.end()), values.end());
-        const auto begin = std::lower_bound(values.begin(), values.end(), first_);
-        values_.assign(begin, values.end());
+        if(first != 0){
+            values.erase(std::remove_if(values.begin(), values.end(),
+                [first](std::uint64_t x){ return x < first; }), values.end());
+        }
+        if(!std::is_sorted(values.begin(), values.end())){
+            std::sort(values.begin(), values.end());
+        }
+        std::size_t count = 0;
+        std::uint64_t previous = 0;
+        for(const auto x : values){
+            if(count && x == previous) continue;
+            previous = x;
+            // Distinct value x has exactly count stored values below it.
+            values[count] = x - first - count;
+            ++count;
+        }
+        values.resize(count);
+        // Avoid retaining an oversized buffer after filtering or deduplication.
+        if(count < values.capacity() - count){
+            missing_before_.assign(values.begin(), values.end());
+        }else{
+            missing_before_.swap(values);
+        }
     }
 
-    std::size_t stored_size() const noexcept{ return values_.size(); }
+    std::size_t stored_size() const noexcept{ return missing_before_.size(); }
     std::uint64_t first() const noexcept{ return first_; }
 
     std::uint64_t kth_missing(std::uint64_t index) const{
-        std::size_t low = 0;
-        std::size_t high = values_.size();
-        while(low < high){
-            const std::size_t middle = low + (high - low) / 2;
-            const unsigned __int128 missing_through =
-                static_cast<unsigned __int128>(values_[middle]) - first_ - middle;
-            if(missing_through > index) high = middle;
-            else low = middle + 1;
+        std::size_t skipped = missing_before_.size();
+        if(skipped && index < missing_before_.back()){
+            // Search for the first count greater than index. Both branches
+            // keep the same interval length, rounding up for odd lengths.
+            std::size_t length = skipped;
+            skipped = 0;
+            while(length > 1){
+                const std::size_t half = length / 2;
+                if(missing_before_[skipped + half - 1] <= index) skipped += half;
+                length -= half;
+            }
         }
         const unsigned __int128 answer =
-            static_cast<unsigned __int128>(first_) + index + low;
+            static_cast<unsigned __int128>(first_) + index + skipped;
         if(answer > std::numeric_limits<std::uint64_t>::max()){
             throw std::overflow_error("StaticMissingSet::kth_missing: result overflows uint64_t");
         }

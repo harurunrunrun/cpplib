@@ -53,6 +53,40 @@ std::vector<std::size_t> brute_subarray_mex_values(
     return {possible.begin(), possible.end()};
 }
 
+void test_mex_multiset_boundaries(){
+    for(std::size_t n: {0, 1, 63, 64, 65, 127, 128, 129, 321}){
+        MexMultiset values(n);
+        assert(values.empty() && values.mex() == 0);
+        assert(!values.kth_missing(n));
+        for(std::size_t i = 0; i < n; ++i){
+            assert(values.kth_missing(0) == i);
+            assert(values.kth_missing(n - i - 1) == n - 1);
+            values.insert(i);
+            assert(values.mex() == i + 1);
+        }
+        assert(!values.kth_missing(0));
+        for(std::size_t i = n; i > 0; --i){
+            values.erase(i - 1);
+            assert(values.mex() == i - 1);
+        }
+    }
+
+    MexMultiset values(193);
+    for(std::size_t i = 0; i < 193; ++i){
+        if(i != 63 && i != 64 && i != 192) values.insert(i);
+    }
+    assert(values.kth_missing(1) == 64);
+    assert(values.kth_missing(2) == 192);
+    assert(!values.kth_missing(3));
+    values.insert(63);
+    values.insert(63);
+    values.insert(64);
+    values.erase(63);
+    assert(values.mex() == 192);
+    values.erase(63);
+    assert(values.mex() == 63);
+}
+
 void test_mex_multiset(std::mt19937_64& rng){
     constexpr std::size_t universe = 19;
     MexMultiset values(universe);
@@ -132,6 +166,61 @@ void test_mex_array(std::mt19937_64& rng){
         assert(structure[index] == value);
         assert(structure.mex() == brute_mex(values));
     }
+}
+
+void test_static_missing_boundaries(){
+    const auto last = std::numeric_limits<std::uint64_t>::max();
+    const StaticMissingSet empty({0, 2, 2}, 3);
+    assert(empty.stored_size() == 0);
+    assert(empty.kth_missing(last - 3) == last);
+
+    // Repeated missing counts must skip the entire consecutive run.
+    const StaticMissingSet runs({9, 3, 7, 4, 8, 7, 0, 11}, 3);
+    assert(runs.first() == 3 && runs.stored_size() == 6);
+    assert(runs.kth_missing(0) == 5);
+    assert(runs.kth_missing(1) == 6);
+    assert(runs.kth_missing(2) == 10);
+    assert(runs.kth_missing(3) == 12);
+
+    const StaticMissingSet near_limit({last - 3, last - 2, last}, last - 3);
+    assert(near_limit.kth_missing(0) == last - 1);
+    bool overflow = false;
+    try{
+        near_limit.kth_missing(1);
+    }catch(const std::overflow_error&){
+        overflow = true;
+    }
+    assert(overflow);
+}
+
+void test_xor_mex_boundaries(){
+    XorMexSet<1> small;
+    small.insert(0);
+    small.insert(0);
+    assert(small.distinct_size() == 1 && small.mex() == 1);
+    small.insert(1);
+    assert(small.mex() == small.universe());
+    small.apply_xor(1);
+    small.erase(1);
+    assert(small.mex() == small.universe());
+    small.erase(1);
+    assert(small.mex() == 1);
+    small.erase(0);
+    assert(small.distinct_size() == 0 && small.mex() == 0);
+
+    XorMexSet<62> wide;
+    const std::uint64_t last = wide.universe() - 1;
+    wide.insert(last);
+    wide.insert(last);
+    wide.insert(last - 1);
+    wide.apply_xor(last);
+    assert(wide.mex() == 2);
+    wide.erase(0);
+    assert(wide.mex() == 2 && wide.distinct_size() == 2);
+    wide.erase(0);
+    assert(wide.mex() == 0 && wide.distinct_size() == 1);
+    wide.insert(0);
+    assert(wide.mex() == 2);
 }
 
 void test_missing_and_xor(std::mt19937_64& rng){
@@ -319,6 +408,9 @@ void test_minimum_excluded_boundaries(){
 }
 
 int main(){
+    test_mex_multiset_boundaries();
+    test_static_missing_boundaries();
+    test_xor_mex_boundaries();
     test_minimum_excluded_boundaries();
     std::uint64_t seed = 20260814;
     int rounds = 4;

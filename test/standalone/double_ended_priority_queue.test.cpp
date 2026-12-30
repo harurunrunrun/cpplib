@@ -1,5 +1,6 @@
 // competitive-verifier: STANDALONE
 
+#include <algorithm>
 #include <cassert>
 #include <functional>
 #include <iostream>
@@ -50,6 +51,25 @@ void self_test(){
     assert(reversed.max() == -2);
     assert(reversed.pop_min() == 7);
     assert(reversed.pop_max() == -2);
+
+    // Exercise both pairs of grandchildren, ties and incomplete bottom levels.
+    for(int n = 1; n <= 65; ++n){
+        std::vector<int> values;
+        for(int i = 0; i < n; ++i) values.push_back((i * 17) % 23 - 11);
+        DoubleEndedPriorityQueue<int> ascending(values);
+        DoubleEndedPriorityQueue<int, 65, std::greater<int>> descending(values);
+        std::sort(values.begin(), values.end());
+        int left = 0, right = n;
+        while(left < right){
+            assert(ascending.pop_min() == values[left]);
+            assert(descending.pop_max() == values[left]);
+            ++left;
+            if(left == right) break;
+            --right;
+            assert(ascending.pop_max() == values[right]);
+            assert(descending.pop_min() == values[right]);
+        }
+    }
 
     bool thrown = false;
     try{

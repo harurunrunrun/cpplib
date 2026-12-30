@@ -20,6 +20,33 @@ void print_vector(const std::vector<T>& values){
     std::cout << '\n';
 }
 
+struct QueueValue{
+    static inline int copies = 0;
+    int key;
+
+    explicit QueueValue(int key = 0): key(key){}
+    QueueValue(const QueueValue& other): key(other.key){ ++copies; }
+    QueueValue& operator=(const QueueValue& other){
+        assert(this != &other);
+        key = other.key;
+        return *this;
+    }
+    QueueValue& operator=(QueueValue&&) noexcept = default;
+    bool operator<(const QueueValue& other) const{ return key < other.key; }
+};
+
+void test_dynamic_push(){
+    MonotoneMinQueue<QueueValue> queue;
+    for(int i = 0; i < 4; ++i) queue.push(i, QueueValue(i));
+    queue.expire(2);
+    // 末尾が先頭に回り込んだ状態から拡張する。
+    for(int i = 4; i < 7; ++i) queue.push(i, QueueValue(i));
+    assert(queue.size() == 5 && queue.best().key == 2);
+    queue.push(7, queue.best());
+    assert(queue.size() == 1 && queue.best_index() == 7);
+    assert(queue.best().key == 2 && QueueValue::copies == 0);
+}
+
 void self_test(){
     std::vector<int> values{4, 2, 2, 5, 1};
     assert((sliding_window_min<int, 8>(values, 3) == std::vector<int>{2, 2, 1}));
@@ -84,6 +111,7 @@ void self_test(){
 }
 
 int main(){
+    test_dynamic_push();
     {
         MonotoneMinQueue<bool> values;
         values.push(0, true); values.push(1, false);

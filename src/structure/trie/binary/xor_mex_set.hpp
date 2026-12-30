@@ -2,8 +2,10 @@
 #define CPPLIB_SRC_STRUCTURE_TRIE_BINARY_XOR_MEX_SET_HPP_INCLUDED
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -11,9 +13,10 @@ template<unsigned BitWidth = 30>
 class XorMexSet{
     static_assert(1 <= BitWidth && BitWidth <= 62);
     struct Node{
-        std::array<int, 2> child{-1, -1};
-        std::uint64_t distinct = 0;
-        std::uint64_t multiplicity = 0;
+        // The root (index zero) is never a child, so zero denotes a missing edge.
+        std::array<std::uint32_t, 2> child{};
+        // Internal nodes count distinct values. Leaves count occurrences.
+        std::uint64_t count = 0;
     };
 
     static constexpr std::uint64_t limit_ = std::uint64_t{1} << BitWidth;
@@ -26,30 +29,46 @@ class XorMexSet{
 
 public:
     static constexpr std::uint64_t universe() noexcept{ return limit_; }
-    std::uint64_t distinct_size() const noexcept{ return nodes_[0].distinct; }
+    std::uint64_t distinct_size() const noexcept{ return nodes_[0].count; }
     std::uint64_t xor_mask() const noexcept{ return xor_mask_; }
 
     bool insert(std::uint64_t logical_value){
         validate(logical_value);
         const std::uint64_t value = logical_value ^ xor_mask_;
-        std::array<int, BitWidth + 1> path{};
-        int node = 0;
-        path[0] = node;
+        std::array<std::uint32_t, BitWidth> path;
+        std::uint32_t node = 0;
         for(unsigned depth = 0; depth < BitWidth; depth++){
             const unsigned bit_index = BitWidth - 1 - depth;
+            path[depth] = node;
             const unsigned bit = static_cast<unsigned>((value >> bit_index) & 1U);
-            if(nodes_[static_cast<std::size_t>(node)].child[bit] < 0){
-                nodes_[static_cast<std::size_t>(node)].child[bit] = static_cast<int>(nodes_.size());
-                nodes_.push_back(Node{});
+            const auto next = nodes_[node].child[bit];
+            if(next == 0){
+                // The rest of the path is new. Grow once and link consecutive nodes.
+                const auto start = nodes_.size();
+                const auto required = start + (BitWidth - depth);
+                if(required - 1 > std::numeric_limits<std::uint32_t>::max()){
+                    throw std::length_error("XorMexSet: node index overflow");
+                }
+                if(required > nodes_.capacity()) nodes_.reserve(std::bit_ceil(required));
+                nodes_.resize(required);
+                for(std::size_t i = start; i < required; ++i){
+                    const auto branch = (value >> (required - i - 1)) & 1U;
+                    nodes_[node].child[branch] = static_cast<std::uint32_t>(i);
+                    nodes_[i].count = 1;
+                    node = static_cast<std::uint32_t>(i);
+                }
+                for(unsigned i = 0; i <= depth; ++i){
+                    ++nodes_[path[i]].count;
+                }
+                return true;
             }
-            node = nodes_[static_cast<std::size_t>(node)].child[bit];
-            path[depth + 1] = node;
+            node = next;
         }
-        Node& leaf = nodes_[static_cast<std::size_t>(node)];
-        const bool was_absent = leaf.multiplicity == 0;
-        ++leaf.multiplicity;
+        Node& leaf = nodes_[node];
+        const bool was_absent = leaf.count == 0;
+        ++leaf.count;
         if(was_absent){
-            for(const int index: path) ++nodes_[static_cast<std::size_t>(index)].distinct;
+            for(const auto index: path) ++nodes_[index].count;
         }
         return was_absent;
     }
@@ -57,21 +76,20 @@ public:
     bool erase(std::uint64_t logical_value){
         validate(logical_value);
         const std::uint64_t value = logical_value ^ xor_mask_;
-        std::array<int, BitWidth + 1> path{};
-        int node = 0;
-        path[0] = node;
+        std::array<std::uint32_t, BitWidth> path;
+        std::uint32_t node = 0;
         for(unsigned depth = 0; depth < BitWidth; depth++){
             const unsigned bit_index = BitWidth - 1 - depth;
+            path[depth] = node;
             const unsigned bit = static_cast<unsigned>((value >> bit_index) & 1U);
-            node = nodes_[static_cast<std::size_t>(node)].child[bit];
-            if(node < 0) return false;
-            path[depth + 1] = node;
+            node = nodes_[node].child[bit];
+            if(node == 0) return false;
         }
-        Node& leaf = nodes_[static_cast<std::size_t>(node)];
-        if(leaf.multiplicity == 0) return false;
-        --leaf.multiplicity;
-        if(leaf.multiplicity == 0){
-            for(const int index: path) --nodes_[static_cast<std::size_t>(index)].distinct;
+        Node& leaf = nodes_[node];
+        if(leaf.count == 0) return false;
+        --leaf.count;
+        if(leaf.count == 0){
+            for(const auto index: path) --nodes_[index].count;
         }
         return true;
     }
@@ -82,23 +100,27 @@ public:
     }
 
     std::uint64_t mex() const noexcept{
-        if(nodes_[0].distinct == limit_) return limit_;
-        int node = 0;
+        const auto size = distinct_size();
+        // Only the empty and full sets have a count divisible by the universe.
+        if(size % limit_ == 0) return size;
+        std::uint32_t node = 0;
         std::uint64_t answer = 0;
         for(unsigned depth = 0; depth < BitWidth; depth++){
             const unsigned bit_index = BitWidth - 1 - depth;
             const unsigned mask_bit = static_cast<unsigned>((xor_mask_ >> bit_index) & 1U);
-            const int zero_child = nodes_[static_cast<std::size_t>(node)].child[mask_bit];
+            const auto zero_child = nodes_[node].child[mask_bit];
             const std::uint64_t capacity = std::uint64_t{1} << bit_index;
-            const std::uint64_t zero_count = zero_child < 0
-                ? 0 : nodes_[static_cast<std::size_t>(zero_child)].distinct;
+            if(zero_child == 0) return answer;
+            const std::uint64_t zero_count = nodes_[zero_child].count;
+            // At a leaf capacity is one, so any positive multiplicity fills it.
             if(zero_count < capacity){
-                if(zero_child < 0) return answer;
                 node = zero_child;
             }else{
-                answer |= std::uint64_t{1} << bit_index;
-                node = nodes_[static_cast<std::size_t>(node)].child[mask_bit ^ 1U];
-                if(node < 0) return answer;
+                answer |= capacity;
+                // If this full subtree contains every value, its sibling is empty.
+                if(size == capacity) return answer;
+                node = nodes_[node].child[mask_bit ^ 1U];
+                if(node == 0) return answer;
             }
         }
         return answer;

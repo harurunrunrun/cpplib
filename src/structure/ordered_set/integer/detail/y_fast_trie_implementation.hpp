@@ -29,18 +29,14 @@ class YFastTrieImplementation {
         buckets_.emplace(representative, std::move(values));
     }
     void split_bucket(UInt representative) {
-        auto handle = buckets_.extract(representative);
-        std::set<UInt> values = std::move(handle.mapped());
-        representatives_.erase(representative);
-        const std::size_t middle = values.size() / 2;
-        std::set<UInt> left, right;
-        auto iterator = values.begin();
-        for (std::size_t i = 0; i < middle; ++i, ++iterator) {
-            left.insert(*iterator);
+        // The right half keeps its maximum, so its representative stays put.
+        auto& right = buckets_.at(representative);
+        const std::size_t middle = right.size() / 2;
+        std::set<UInt> left;
+        for (std::size_t i = 0; i < middle; ++i) {
+            left.insert(left.end(), right.extract(right.begin()));
         }
-        right.insert(iterator, values.end());
         add_bucket(std::move(left));
-        add_bucket(std::move(right));
     }
     void rebalance_small(UInt representative) {
         if (buckets_.size() <= 1
@@ -48,18 +44,13 @@ class YFastTrieImplementation {
         auto neighbor = representatives_.successor(representative);
         if (!neighbor) neighbor = representatives_.predecessor(representative);
         if (!neighbor) return;
-        const UInt other = *neighbor;
-        auto first = buckets_.extract(representative);
-        auto second = buckets_.extract(other);
-        std::set<UInt> values = std::move(first.mapped());
-        values.merge(second.mapped());
-        representatives_.erase(representative);
-        representatives_.erase(other);
-        const UInt merged_representative = *values.rbegin();
-        add_bucket(std::move(values));
-        if (buckets_.at(merged_representative).size() > 2 * TARGET) {
-            split_bucket(merged_representative);
-        }
+        const UInt left = std::min(representative, *neighbor);
+        const UInt right = std::max(representative, *neighbor);
+        auto& values = buckets_.at(right);
+        values.merge(buckets_.at(left));
+        buckets_.erase(left);
+        representatives_.erase(left);
+        if (values.size() > 2 * TARGET) split_bucket(right);
     }
 
 public:
@@ -70,14 +61,17 @@ public:
         return !empty() && buckets_.at(bucket_for(key)).contains(key);
     }
     bool insert(UInt key) {
-        (void)representatives_.contains(key);
+        const auto lower = representatives_.lower_bound(key);
         if (empty()) {
             add_bucket(std::set<UInt>{key});
             size_ = 1;
             return true;
         }
-        UInt representative = bucket_for(key);
-        if (!buckets_.at(representative).insert(key).second) return false;
+        if (lower && *lower == key) return false;
+        UInt representative = lower ? *lower : representatives_.maximum();
+        auto& bucket = buckets_.at(representative);
+        if (!bucket.insert(key).second) return false;
+        const bool split = bucket.size() > 2 * TARGET;
         ++size_;
         if (key > representative) {
             auto handle = buckets_.extract(representative);
@@ -87,15 +81,13 @@ public:
             handle.key() = representative;
             buckets_.insert(std::move(handle));
         }
-        if (buckets_.at(representative).size() > 2 * TARGET) {
-            split_bucket(representative);
-        }
+        if (split) split_bucket(representative);
         return true;
     }
     bool erase(UInt key) {
-        (void)representatives_.contains(key);
-        if (empty()) return false;
-        UInt representative = bucket_for(key);
+        const auto lower = representatives_.lower_bound(key);
+        if (!lower) return false;
+        UInt representative = *lower;
         auto& bucket = buckets_.at(representative);
         if (bucket.erase(key) == 0) return false;
         --size_;

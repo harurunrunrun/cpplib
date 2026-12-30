@@ -18,13 +18,13 @@ private:
     int version_count = 1;
     PartiallyPersistentStorage<T, MAX_SIZE, MAX_UPDATE> data;
 
-    void check_size(int n){
+    static int checked_size(int n){
         if(n < 0 || (MAX_SIZE >= 0 && MAX_SIZE < n))[[unlikely]]{
             throw std::runtime_error(
                 "library assertion fault: range violation (constructor)."
             );
         }
-        _n = n;
+        return n;
     }
 
 public:
@@ -33,24 +33,24 @@ public:
     PartiallyPersistentArray(PartiallyPersistentArray&&) = delete;
     PartiallyPersistentArray& operator=(PartiallyPersistentArray&&) = delete;
 
-    explicit PartiallyPersistentArray(int n = (MAX_SIZE < 0 ? 0 : MAX_SIZE)){
-        check_size(n);
+    explicit PartiallyPersistentArray(int n = (MAX_SIZE < 0 ? 0 : MAX_SIZE)):
+        _n(checked_size(n)), data(_n){
         for(int k = 0; k < _n; k++) data.initialize(k, T{});
     }
-    PartiallyPersistentArray(int n, const T& value){
-        check_size(n);
+    PartiallyPersistentArray(int n, const T& value):
+        _n(checked_size(n)), data(_n){
         for(int k = 0; k < _n; k++) data.initialize(k, value);
     }
-    explicit PartiallyPersistentArray(const std::vector<T>& values){
-        check_size(cpplib_detail::checked_int_size(values.size()));
+    explicit PartiallyPersistentArray(const std::vector<T>& values):
+        _n(checked_size(cpplib_detail::checked_int_size(values.size()))), data(_n){
         for(int k = 0; k < _n; k++){
             data.initialize(k, values[static_cast<std::size_t>(k)]);
         }
     }
     template<std::size_t N>
-    explicit PartiallyPersistentArray(const std::array<T, N>& values){
+    explicit PartiallyPersistentArray(const std::array<T, N>& values):
+        _n(checked_size(cpplib_detail::checked_int_size(N))), data(_n){
         static_assert(MAX_SIZE < 0 || N <= static_cast<std::size_t>(MAX_SIZE));
-        check_size(cpplib_detail::checked_int_size(N));
         for(int k = 0; k < _n; k++){
             data.initialize(k, values[static_cast<std::size_t>(k)]);
         }

@@ -6,7 +6,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 #include "../../../algorithm/other/utility/coordinate_compression.hpp"
@@ -68,6 +70,49 @@ class StaticRangeKthSmallest{
                 for(std::uint64_t entry: ordered){
                     const auto index = static_cast<std::uint32_t>(entry);
                     const auto value = values[index];
+                    if(distinct.empty() || distinct.back() != value) distinct.push_back(value);
+                    encoded[index] = static_cast<unsigned>(distinct.size() - 1);
+                }
+                return encoded;
+            }
+        }else if constexpr(std::is_integral_v<Value> && sizeof(Value) > sizeof(std::uint32_t)){
+            if(values.size() >= 1024){
+                const auto [lo, hi] = std::minmax_element(values.begin(), values.end());
+                // Subtract in the unsigned type even when the range crosses zero.
+                using U = std::make_unsigned_t<Value>;
+                const U span = static_cast<U>(*hi) - static_cast<U>(*lo);
+                std::vector<unsigned> encoded(values.size());
+                if(span == 0){
+                    distinct.push_back(*lo);
+                    return encoded;
+                }
+                if(span < values.size()){
+                    std::vector<unsigned> offsets;
+                    offsets.reserve(values.size());
+                    for(Value value: values){
+                        offsets.push_back(static_cast<unsigned>(static_cast<U>(value) - static_cast<U>(*lo)));
+                    }
+                    std::vector<unsigned> unique_offsets;
+                    // The inclusive range fits in the input length, so the dense path applies.
+                    cpplib_detail::compress_dense_integral_coordinates(
+                        offsets, 0, static_cast<std::uint64_t>(span) + 1, unique_offsets, encoded
+                    );
+                    distinct.reserve(unique_offsets.size());
+                    for(unsigned offset: unique_offsets) distinct.push_back(*lo + static_cast<Value>(offset));
+                    return encoded;
+                }
+
+                // Sort positions so that ranks can be written back without binary searches.
+                std::vector<unsigned> order(values.size());
+                std::iota(order.begin(), order.end(), 0u);
+                if(!std::is_sorted(values.begin(), values.end())){
+                    std::sort(order.begin(), order.end(), [&](unsigned i, unsigned j){
+                        return values[i] < values[j];
+                    });
+                }
+                distinct.reserve(values.size());
+                for(unsigned index: order){
+                    const Value value = values[index];
                     if(distinct.empty() || distinct.back() != value) distinct.push_back(value);
                     encoded[index] = static_cast<unsigned>(distinct.size() - 1);
                 }

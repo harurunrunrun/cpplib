@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 template<class T, int MAX_SIZE = -1, int MAX_UPDATE = -1>
@@ -136,7 +137,10 @@ public:
         if constexpr(MAX_UPDATE < 0) copied.emplace(value);
         updated_values.ensure(static_cast<std::size_t>(_history_size) + 1);
         history.ensure(static_cast<std::size_t>(_history_size) + 1);
-        updated_values[_history_size].emplace(copied ? *copied : value);
+        if constexpr(MAX_UPDATE < 0){
+            // get() の参照を再確保前に退避した後は、可能なら再コピーを避ける。
+            updated_values[_history_size].emplace(std::move_if_noexcept(*copied));
+        }else updated_values[_history_size].emplace(value);
         history[_history_size] = {k, current_value_ref[k]};
         current_value_ref[k] = _history_size;
         _history_size++;

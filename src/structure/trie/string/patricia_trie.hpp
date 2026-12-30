@@ -1,6 +1,7 @@
 #ifndef CPPLIB_SRC_STRUCTURE_TRIE_STRING_PATRICIA_TRIE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_TRIE_STRING_PATRICIA_TRIE_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -25,9 +26,13 @@ class PatriciaTrie {
     static std::size_t common_prefix(
         std::string_view first, std::string_view second
     ) {
-        std::size_t length = 0;
-        while (length < first.size() && length < second.size()
-               && first[length] == second[length]) ++length;
+        // The map lookup already matched the first byte.
+        const std::size_t limit = std::min(first.size(), second.size());
+        if (limit == 1 || first[1] != second[1]) return 1;
+        // Only a split needs the exact position of a mismatch.
+        if (first.substr(0, limit) == second.substr(0, limit)) return limit;
+        std::size_t length = 2;
+        while (length < limit && first[length] == second[length]) ++length;
         return length;
     }
 
@@ -90,12 +95,12 @@ public:
         Node* node = &root_;
         while (!key.empty()) {
             const unsigned char first = static_cast<unsigned char>(key[0]);
-            auto iterator = node->edges.find(first);
-            if (iterator == node->edges.end()) {
+            auto iterator = node->edges.lower_bound(first);
+            if (iterator == node->edges.end() || iterator->first != first) {
                 auto leaf = std::make_unique<Node>();
                 leaf->terminal = true;
-                node->edges.emplace(
-                    first, Edge{std::string(key), std::move(leaf)}
+                node->edges.emplace_hint(
+                    iterator, first, Edge{std::string(key), std::move(leaf)}
                 );
                 ++size_;
                 return true;
@@ -108,12 +113,19 @@ public:
                 continue;
             }
             auto middle = std::make_unique<Node>();
-            const std::string old_suffix = edge.label.substr(shared);
-            middle->edges.emplace(
-                static_cast<unsigned char>(old_suffix[0]),
-                Edge{old_suffix, std::move(edge.child)}
-            );
-            edge.label.resize(shared);
+            const auto next = static_cast<unsigned char>(edge.label[shared]);
+            auto& tail = middle->edges[next];
+            // Keep the original buffer for the longer part of the split.
+            if (shared < edge.label.size() - shared) {
+                std::string prefix = edge.label.substr(0, shared);
+                tail.label = std::move(edge.label);
+                tail.label.erase(0, shared);
+                edge.label = std::move(prefix);
+            } else {
+                tail.label.assign(edge.label, shared);
+                edge.label.resize(shared);
+            }
+            tail.child = std::move(edge.child);
             edge.child = std::move(middle);
             key.remove_prefix(shared);
             node = edge.child.get();
