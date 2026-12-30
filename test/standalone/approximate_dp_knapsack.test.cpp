@@ -177,6 +177,26 @@ int main(){
     }
     if(!rejected) return 12;
 
+    // A full-capacity sum can disappear in the next trimming step.
+    const std::vector<int> near_capacity{100, 99};
+    if(sparse_subset_sum(near_capacity, 100).selected_indices !=
+       std::vector<std::size_t>{0}) return 13;
+    if(subset_sum_trimming_fptas(near_capacity, 100, 0.5L).selected_indices !=
+       std::vector<std::size_t>{1}) return 14;
+    if(sparse_subset_sum(std::vector<int>{0, 6, 4, 10, 15}, 11).selected_indices !=
+       std::vector<std::size_t>{1, 2}) return 15;
+    if(sparse_subset_sum(std::vector<int>{0, 6, 4, 0, 15}, 11).selected_indices !=
+       std::vector<std::size_t>{1, 2}) return 16;
+
+    // Crossing a reconstruction word boundary must preserve the earlier trace.
+    constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
+    const auto full = value_scaling_knapsack_fptas(
+        std::vector<std::uint64_t>{maximum - 1, 1, maximum},
+        std::vector<int>{63, 1, 64}, maximum, 0.01L
+    );
+    if(full.total_weight != maximum || full.total_value != 64 ||
+       full.selected_indices != std::vector<std::size_t>{0, 1}) return 17;
+
     std::size_t knapsack_cases = 0;
     std::cin >> knapsack_cases;
     for(std::size_t case_index = 0; case_index < knapsack_cases; ++case_index){

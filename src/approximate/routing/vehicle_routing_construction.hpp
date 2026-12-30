@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -20,23 +21,6 @@ struct RoutingTimeWindow {
 };
 
 namespace construction_detail {
-
-inline std::vector<int> route_with_insertion(
-    const std::vector<int>& route,
-    int vertex,
-    std::size_t position
-) {
-    std::vector<int> result;
-    result.reserve(route.size() + 1);
-    for(std::size_t index = 0; index < position; ++index){
-        result.push_back(route[index]);
-    }
-    result.push_back(vertex);
-    for(std::size_t index = position; index < route.size(); ++index){
-        result.push_back(route[index]);
-    }
-    return result;
-}
 
 template<class DistanceMatrix>
 long double insertion_distance_delta(
@@ -55,40 +39,146 @@ long double insertion_distance_delta(
          - static_cast<long double>(distance[previous][next]);
 }
 
+struct RouteTiming {
+    long double time;
+    long double waiting;
+
+    bool visit(long double travel, const RoutingTimeWindow& window) {
+        time += travel;
+        if(time < window.earliest){
+            waiting += window.earliest - time;
+            time = window.earliest;
+        }
+        if(time > window.latest) return false;
+        time += window.service_time;
+        return true;
+    }
+};
+
+inline constexpr long double infeasible_time = std::numeric_limits<long double>::infinity();
+
+// Do not cache reads of a user-defined matrix or conversions of custom costs.
+template<class Matrix>
+inline constexpr bool cache_route_times = false;
+
+template<class Cost>
+inline constexpr bool cache_route_times<std::vector<std::vector<Cost>>> =
+    std::is_arithmetic_v<Cost>;
+
 template<class DistanceMatrix>
-std::pair<long double, long double> route_schedule(
+bool exact_route_times(
+    const DistanceMatrix& distance,
+    const std::vector<RoutingTimeWindow>& windows
+) {
+    // At most N travel times, N service times and one earliest time
+    // determine a clock. Leave headroom for differences and waiting totals.
+    const long double limit =
+        std::ldexp(1.0L, std::numeric_limits<long double>::digits - 4) / distance.size();
+    const auto exact = [limit](long double x){
+        return x >= 0 && x <= limit && std::trunc(x) == x;
+    };
+    for(const auto& window : windows){
+        if(!exact(window.earliest) || !exact(window.service_time)
+           || (window.latest != infeasible_time && !exact(window.latest))) return false;
+    }
+    for(const auto& row : distance){
+        for(const auto value : row){
+            if(!exact(static_cast<long double>(value))) return false;
+        }
+    }
+    return true;
+}
+
+struct RouteSuffix {
+    long double duration;
+    long double earliest_return;
+    long double latest_arrival;
+
+    // The route before insertion is feasible, so waiting for an opening
+    // never violates a later deadline if arrival is within this bound.
+    RouteTiming finish(long double arrival, long double waiting) const {
+        if(arrival > latest_arrival) return {infeasible_time, infeasible_time};
+        const long double direct = arrival + duration;
+        const long double end = std::max(direct, earliest_return);
+        return {end, waiting + (end - direct)};
+    }
+};
+
+template<class DistanceMatrix>
+void build_route_suffixes(
+    const DistanceMatrix& distance,
+    const std::vector<int>& route,
+    const std::vector<RoutingTimeWindow>& windows,
+    std::size_t depot,
+    std::vector<RouteSuffix>& suffix
+) {
+    suffix.resize(route.size() + 1);
+    suffix.back() = {0, -infeasible_time, windows[depot].latest};
+    std::size_t next = depot;
+    for(std::size_t i = route.size(); i > 0; --i){
+        const std::size_t v = static_cast<std::size_t>(route[i - 1]);
+        const long double step = windows[v].service_time
+            + static_cast<long double>(distance[v][next]);
+        const long double duration = step + suffix[i].duration;
+        suffix[i - 1] = {
+            duration,
+            std::max(windows[v].earliest + duration, suffix[i].earliest_return),
+            std::min(windows[v].latest, suffix[i].latest_arrival - step)
+        };
+        next = v;
+    }
+}
+
+template<class DistanceMatrix>
+RouteTiming route_schedule(
     const DistanceMatrix& distance,
     const std::vector<int>& route,
     const std::vector<RoutingTimeWindow>& time_window,
-    std::size_t depot
+    std::size_t depot,
+    std::vector<RouteTiming>& prefix,
+    const std::vector<RouteSuffix>& suffix,
+    std::size_t position = std::numeric_limits<std::size_t>::max(),
+    std::size_t inserted = 0
 ) {
-    long double time = time_window[depot].earliest;
-    long double waiting = 0;
+    RouteTiming state{time_window[depot].earliest, 0};
     std::size_t previous = depot;
-    for(const int raw_vertex : route){
-        const std::size_t vertex = static_cast<std::size_t>(raw_vertex);
-        time += static_cast<long double>(distance[previous][vertex]);
-        if(time < time_window[vertex].earliest){
-            waiting += time_window[vertex].earliest - time;
-            time = time_window[vertex].earliest;
+    // Without an insertion, record the state just before each position.
+    // Otherwise simulate the inserted stop without constructing a new route.
+    const bool inserting = position <= route.size();
+    std::size_t start = 0;
+    if constexpr(cache_route_times<DistanceMatrix>){
+        if(inserting){
+            state = prefix[position];
+            start = position;
+            if(position != 0) previous = static_cast<std::size_t>(route[position - 1]);
+        }else{
+            prefix.resize(route.size() + 1);
+            prefix[0] = state;
         }
-        if(time > time_window[vertex].latest) {
-            return {
-                std::numeric_limits<long double>::infinity(),
-                std::numeric_limits<long double>::infinity()
-            };
+    }
+    for(std::size_t i = start; i <= route.size(); ++i){
+        if(i == position){
+            if(!state.visit(static_cast<long double>(distance[previous][inserted]),
+                            time_window[inserted])) return {infeasible_time, infeasible_time};
+            previous = inserted;
         }
-        time += time_window[vertex].service_time;
+        const std::size_t vertex = i == route.size() ? depot : static_cast<std::size_t>(route[i]);
+        const long double travel = static_cast<long double>(distance[previous][vertex]);
+        if(i == position && !suffix.empty()){
+            return suffix[i].finish(state.time + travel, state.waiting);
+        }
+        if(i == route.size()){
+            state.time += travel;
+            if(state.time > time_window[depot].latest) return {infeasible_time, infeasible_time};
+            break;
+        }
+        if(!state.visit(travel, time_window[vertex])) return {infeasible_time, infeasible_time};
+        if constexpr(cache_route_times<DistanceMatrix>){
+            if(!inserting) prefix[i + 1] = state;
+        }
         previous = vertex;
     }
-    time += static_cast<long double>(distance[previous][depot]);
-    if(time > time_window[depot].latest){
-        return {
-            std::numeric_limits<long double>::infinity(),
-            std::numeric_limits<long double>::infinity()
-        };
-    }
-    return {time, waiting};
+    return state;
 }
 
 template<class DistanceMatrix>
@@ -149,6 +239,12 @@ std::vector<std::vector<int>> time_window_insertion_routes(
             throw std::invalid_argument("invalid time window");
         }
     }
+    std::vector<RouteTiming> prefix;
+    std::vector<RouteSuffix> suffix;
+    bool exact = false;
+    if constexpr(cache_route_times<DistanceMatrix>){
+        exact = exact_route_times(distance, time_window);
+    }
     std::vector<unsigned char> served(n, 0);
     served[depot] = 1;
     std::size_t remaining = n - 1;
@@ -158,10 +254,11 @@ std::vector<std::vector<int>> time_window_insertion_routes(
         std::size_t seed = n;
         for(std::size_t vertex = 0; vertex < n; ++vertex){
             if(served[vertex]) continue;
-            std::vector<int> singleton{static_cast<int>(vertex)};
-            if(!std::isfinite(
-                route_schedule(distance, singleton, time_window, depot).first
-            )) continue;
+            RouteTiming trip{time_window[depot].earliest, 0};
+            if(!trip.visit(static_cast<long double>(distance[depot][vertex]),
+                           time_window[vertex])) continue;
+            trip.time += static_cast<long double>(distance[vertex][depot]);
+            if(!std::isfinite(trip.time) || trip.time > time_window[depot].latest) continue;
             if(seed == n
                || time_window[vertex].latest < time_window[seed].latest
                || (time_window[vertex].latest == time_window[seed].latest
@@ -180,8 +277,10 @@ std::vector<std::vector<int>> time_window_insertion_routes(
         --remaining;
 
         for(;;){
-            const auto old_schedule =
-                route_schedule(distance, route, time_window, depot);
+            const auto old_schedule = route_schedule(
+                distance, route, time_window, depot, prefix, suffix
+            );
+            if(exact) build_route_suffixes(distance, route, time_window, depot, suffix);
             std::size_t selected = n;
             std::size_t selected_position = 0;
             long double selected_primary =
@@ -192,20 +291,18 @@ std::vector<std::vector<int>> time_window_insertion_routes(
                 if(served[vertex] || load + demand[vertex] > capacity) continue;
                 for(std::size_t position = 0;
                     position <= route.size(); ++position){
-                    const std::vector<int> candidate = route_with_insertion(
-                        route, static_cast<int>(vertex), position
+                    const auto schedule = route_schedule(
+                        distance, route, time_window, depot, prefix, suffix, position, vertex
                     );
-                    const auto schedule =
-                        route_schedule(distance, candidate, time_window, depot);
-                    if(!std::isfinite(schedule.first)) continue;
+                    if(!std::isfinite(schedule.time)) continue;
                     const long double distance_delta =
                         insertion_distance_delta(
                             distance, route, depot, vertex, position
                         );
                     const long double time_delta =
-                        schedule.first - old_schedule.first;
+                        schedule.time - old_schedule.time;
                     const long double waiting_delta =
-                        schedule.second - old_schedule.second;
+                        schedule.waiting - old_schedule.waiting;
                     long double primary = 0;
                     long double secondary = 0;
                     if(rule == TimeInsertionRule::mole_jameson){

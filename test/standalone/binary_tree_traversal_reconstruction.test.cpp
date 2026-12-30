@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -126,6 +127,28 @@ void test_empty_and_strings(){
     ));
 }
 
+void test_key_ranges(){
+    constexpr int low = std::numeric_limits<int>::min();
+    constexpr int high = std::numeric_limits<int>::max();
+    for(const int base: {low, -1, high - 2}){
+        const std::vector<int> inorder{base, base + 1, base + 2};
+        const std::vector<int> preorder{base + 1, base, base + 2};
+        const std::vector<int> postorder{base, base + 2, base + 1};
+        const auto result = reconstruct_binary_tree_traversals(preorder, inorder, postorder);
+        assert(result.valid && result.root == 1);
+        assert(result.left_child[1] == 0 && result.right_child[1] == 2);
+        assert(binary_tree_traversals_compatible(preorder, inorder, postorder));
+    }
+    const std::vector<int> mixed{low, 0, high};
+    assert(binary_tree_traversals_compatible(
+        std::vector<int>{0, low, high}, mixed, std::vector<int>{low, high, 0}
+    ));
+    // Matching roots and lengths do not suffice if a child key is repeated.
+    assert(!binary_tree_traversals_compatible(
+        std::vector<int>{2, 1, 1}, std::vector<int>{1, 2, 3}, std::vector<int>{1, 1, 2}
+    ));
+}
+
 void test_iterative_chain(){
     constexpr int size = 100000;
     std::vector<int> preorder(size), inorder(size), postorder(size);
@@ -158,6 +181,15 @@ void test_capacity_exception(){
         thrown = true;
     }
     assert(thrown);
+    thrown = false;
+    try{
+        (void)binary_tree_traversals_compatible<1>(
+            std::vector<int>{}, std::vector<int>{1, 2}, std::vector<int>{}
+        );
+    }catch(const std::runtime_error&){
+        thrown = true;
+    }
+    assert(thrown);
 }
 
 void self_test(){
@@ -165,6 +197,7 @@ void self_test(){
     test_result_copy_and_move();
     test_invalid_inputs();
     test_empty_and_strings();
+    test_key_ranges();
     test_iterative_chain();
     test_capacity_exception();
 }

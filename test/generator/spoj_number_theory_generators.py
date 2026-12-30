@@ -253,6 +253,10 @@ def fibonacci_pair(n, modulus=MOD1):
 def generate_fibosum(out_dir):
     ranges = [(0, 3), (3, 5), (10, 19), (0, 1_000_000_000),
               (999_999_999, 1_000_000_000)]
+    ranges.extend([(0, 0), (1, 1), (1_000_000_000, 1_000_000_000)])
+    for bit in (3, 8, 16, 29):
+        split = 1 << bit
+        ranges.extend([(split - 3, split - 2), (split, split + 1), (0, split)])
     answers = [(fibonacci_pair(right + 2)[0] - fibonacci_pair(left + 1)[0]) % MOD1
                for left, right in ranges]
     write_case(out_dir, "boundary", f"{len(ranges)}\n" +

@@ -169,6 +169,7 @@ template<class Weight, class Value, class Capacity>
         std::size_t weight = 0;
     };
     std::vector<ScaledItem> scaled;
+    __uint128_t total_weight = 0;
     for(const detail::KnapsackItem& item : items){
         if(item.weight == 0 || item.value == 0) continue;
         const std::uint64_t rounded =
@@ -176,47 +177,45 @@ template<class Weight, class Value, class Capacity>
             + static_cast<std::uint64_t>(item.weight % divisor != 0);
         if(rounded <= scaled_capacity){
             scaled.push_back({item.index, static_cast<std::size_t>(rounded)});
+            total_weight += rounded;
         }
     }
-    if(scaled_capacity
-       == std::numeric_limits<std::size_t>::max())[[unlikely]]{
+    if(scaled_capacity == std::numeric_limits<std::size_t>::max())[[unlikely]]{
         throw std::length_error(
             "the scaled capacity does not fit in a state array"
         );
     }
-    const std::size_t state_count = scaled_capacity + 1;
-    const std::size_t words = state_count / 64U
-        + static_cast<std::size_t>(state_count % 64U != 0);
-    if(words != 0
-       && scaled.size() > std::numeric_limits<std::size_t>::max() / words){
-        throw std::length_error("weight-scaling reconstruction table is too large");
+    if(total_weight <= scaled_capacity){
+        for(const auto& item : scaled) selected[item.index] = true;
+        return detail::make_knapsack_result(items, std::move(selected));
     }
+    const std::size_t state_count = scaled_capacity + 1;
+    // All scaled items have positive value, so zero marks unreachable positive weights.
     std::vector<std::uint64_t> best_value(state_count, 0);
-    std::vector<unsigned char> reachable(state_count, 0);
-    reachable[0] = 1;
-    std::vector<std::vector<std::uint64_t>> take(
-        scaled.size(), std::vector<std::uint64_t>(words, 0)
-    );
+    std::vector<std::vector<std::uint64_t>> take(scaled.size());
+    std::size_t upper = 0;
     for(std::size_t row = 0; row < scaled.size(); ++row){
         const auto scaled_item = scaled[row];
         const auto& item = items[scaled_item.index];
-        for(std::size_t used = state_count; used-- > scaled_item.weight;){
+        // Bound the row by the total weight of the prefix, without overflowing.
+        upper += std::min(scaled_capacity - upper, scaled_item.weight);
+        take[row].resize(upper / 64U + 1, 0);
+        for(std::size_t used = upper + 1; used-- > scaled_item.weight;){
             const std::size_t previous = used - scaled_item.weight;
-            if(reachable[previous] == 0) continue;
+            if(previous != 0 && best_value[previous] == 0) continue;
             const std::uint64_t candidate = detail::checked_add(
                 best_value[previous],
                 item.value,
                 "the DP value does not fit in uint64_t"
             );
-            if(reachable[used] != 0 && best_value[used] >= candidate) continue;
-            reachable[used] = 1;
+            if(best_value[used] >= candidate) continue;
             best_value[used] = candidate;
             take[row][used / 64U] |= std::uint64_t{1} << (used % 64U);
         }
     }
     std::size_t best_state = 0;
     for(std::size_t state = 1; state < state_count; ++state){
-        if(reachable[state] != 0 && best_value[state] > best_value[best_state]){
+        if(best_value[state] > best_value[best_state]){
             best_state = state;
         }
     }

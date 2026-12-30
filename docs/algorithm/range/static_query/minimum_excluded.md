@@ -12,7 +12,9 @@ template<integral Integer>
 size_t minimum_excluded(const vector<Integer>& values)
 ```
 
-負の値と `values.size()` より大きい値は答えに影響しないため無視する。重複を許す。
+重複を許す。要素数を $N$ とすると答えは高々 $N$ なので、$0$ 以上 $N$ 未満の値だけを記録する。
+
+出現した値に対応するビットを立て、全ビットが 1 のワードを飛ばす。最初に 0 を含むワードの下位から連続する 1 の個数を `std::countr_one` で求める。$N$ が `unsigned long long` のビット数以下なら、1 ワードだけで計算でき、動的なメモリ確保は不要である。
 
 ## 時間計算量
 

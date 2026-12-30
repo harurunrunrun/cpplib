@@ -1,8 +1,8 @@
 #ifndef CPPLIB_SRC_APPROXIMATE_GRAPH_KERNIGHAN_LIN_HPP_INCLUDED
 #define CPPLIB_SRC_APPROXIMATE_GRAPH_KERNIGHAN_LIN_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
-#include <limits>
 #include <utility>
 #include <vector>
 
@@ -23,6 +23,11 @@ namespace approximate::graph {
         return detail::make_bipartition_result(graph, std::move(side));
     }
 
+    const std::size_t left_count = std::count(side.begin(), side.end(), 0);
+    const std::size_t pair_count = std::min(left_count, vertex_count - left_count);
+    std::vector<std::size_t> left_vertices, right_vertices;
+    left_vertices.reserve(left_count);
+    right_vertices.reserve(vertex_count - left_count);
     for(std::size_t pass = 0; pass < maximum_passes; ++pass){
         std::vector<long double> difference(vertex_count, 0.0L);
         for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
@@ -35,33 +40,61 @@ namespace approximate::graph {
         std::vector<bool> locked(vertex_count, false);
         std::vector<std::pair<std::size_t, std::size_t>> swaps;
         std::vector<long double> gains;
-        const std::size_t pair_count = [&side]{
-            std::size_t zeros = 0;
-            for(const unsigned char value : side) zeros += value == 0 ? 1U : 0U;
-            return std::min(zeros, side.size() - zeros);
-        }();
+        left_vertices.clear();
+        right_vertices.clear();
+        for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
+            (side[vertex] == 0 ? left_vertices : right_vertices).push_back(vertex);
+        }
         swaps.reserve(pair_count);
         gains.reserve(pair_count);
+        const auto less_difference = [&](std::size_t a, std::size_t b){
+            return difference[a] < difference[b];
+        };
 
         for(std::size_t step = 0; step < pair_count; ++step){
-            std::size_t best_left = vertex_count;
-            std::size_t best_right = vertex_count;
-            long double best_gain = -std::numeric_limits<long double>::infinity();
-            for(std::size_t left = 0; left < vertex_count; ++left){
-                if(locked[left] || side[left] != 0) continue;
-                for(std::size_t right = 0; right < vertex_count; ++right){
-                    if(locked[right] || side[right] != 1) continue;
-                    const long double gain = difference[left] + difference[right]
-                        - 2.0L * detail::normalized_pair_weight(graph, left, right);
+            // Seed the search with the largest differences. Edge weights are
+            // nonnegative, so ignoring the edge penalty gives an upper bound.
+            std::size_t best_left = *std::max_element(
+                left_vertices.begin(), left_vertices.end(), less_difference
+            );
+            std::size_t best_right = *std::max_element(
+                right_vertices.begin(), right_vertices.end(), less_difference
+            );
+            const long double max_right = difference[best_right];
+            long double best_gain = difference[best_left] + max_right
+                - 2.0L * detail::normalized_pair_weight(graph, best_left, best_right);
+            for(const std::size_t left : left_vertices){
+                const long double bound = difference[left] + max_right;
+                // A smaller difference can still tie after rounding the sum.
+                if(bound < best_gain || (bound == best_gain && left > best_left)) continue;
+
+                // Both lists are sorted by vertex id. Advance the adjacency
+                // cursor only for pairs that could still improve the result.
+                const auto& neighbors = graph.adjacency[left];
+                auto edge = neighbors.begin();
+                for(const std::size_t right : right_vertices){
+                    const long double sum = difference[left] + difference[right];
+                    if(sum < best_gain) continue;
+                    while(edge != neighbors.end() && edge->vertex < right) ++edge;
+                    const long double weight = edge != neighbors.end() && edge->vertex == right
+                        ? edge->normalized_weight : 0.0L;
+                    const long double gain = sum - 2.0L * weight;
                     if(gain > best_gain ||
                        (gain == best_gain && std::pair{left, right} < std::pair{best_left, best_right})){
                         best_gain = gain;
                         best_left = left;
                         best_right = right;
                     }
+                    // No later right vertex can win a tie in this row.
+                    if(gain == bound) break;
                 }
             }
-            if(best_left == vertex_count) break;
+            left_vertices.erase(std::lower_bound(
+                left_vertices.begin(), left_vertices.end(), best_left
+            ));
+            right_vertices.erase(std::lower_bound(
+                right_vertices.begin(), right_vertices.end(), best_right
+            ));
             locked[best_left] = true;
             locked[best_right] = true;
             swaps.emplace_back(best_left, best_right);

@@ -12,21 +12,29 @@ inline std::vector<std::size_t> offline_range_mex(
     const std::vector<std::int64_t>& values,
     const std::vector<std::pair<std::size_t, std::size_t>>& ranges
 ){
-    struct Query{ std::size_t left; std::size_t right; std::size_t index; };
-    std::vector<Query> queries;
-    queries.reserve(ranges.size());
-    for(std::size_t index = 0; index < ranges.size(); index++){
-        const auto [left, right] = ranges[index];
+    std::size_t begin = values.size(), end = 0, max_length = 0;
+    for(const auto& [left, right]: ranges){
         if(left > right || right > values.size()){
             throw std::out_of_range("offline_range_mex: invalid half-open range");
         }
-        queries.push_back(Query{left, right, index});
+        if(left == right) continue;
+        begin = std::min(begin, left);
+        end = std::max(end, right);
+        max_length = std::max(max_length, right - left);
     }
-    std::sort(queries.begin(), queries.end(), [](const Query& lhs, const Query& rhs){
-        return lhs.right < rhs.right;
-    });
+    std::vector<std::size_t> answer(ranges.size());
+    if(max_length == 0) return answer;
 
-    const std::size_t universe = values.size() + 1;
+    // Bucket nonempty ranges by their last element. Until a query is
+    // answered, its output slot stores the next query in the same bucket.
+    std::vector<std::size_t> head(end - begin, ranges.size());
+    for(std::size_t i = 0; i < ranges.size(); ++i){
+        const auto [left, right] = ranges[i];
+        if(left != right) answer[i] = std::exchange(head[right - 1 - begin], i);
+    }
+
+    // No range can contain every value from 0 through max_length.
+    const std::size_t universe = max_length + 1;
     std::size_t leaf_count = 1;
     while(leaf_count < universe) leaf_count <<= 1;
     std::vector<std::size_t> minimum_last_plus_one(leaf_count << 1, 0);
@@ -35,7 +43,11 @@ inline std::vector<std::size_t> offline_range_mex(
         minimum_last_plus_one[node] = last_plus_one;
         while(node > 1){
             node >>= 1;
-            minimum_last_plus_one[node] = std::min(minimum_last_plus_one[node << 1], minimum_last_plus_one[node << 1 | 1]);
+            const std::size_t next = std::min(
+                minimum_last_plus_one[node << 1], minimum_last_plus_one[node << 1 | 1]
+            );
+            if(minimum_last_plus_one[node] == next) break;
+            minimum_last_plus_one[node] = next;
         }
     };
     const auto first_before = [&](std::size_t boundary_plus_one){
@@ -47,17 +59,18 @@ inline std::vector<std::size_t> offline_range_mex(
         return node - leaf_count;
     };
 
-    std::vector<std::size_t> answer(ranges.size());
-    std::size_t processed = 0;
-    for(const Query& query: queries){
-        while(processed < query.right){
-            const std::int64_t value = values[processed];
-            if(value >= 0 && static_cast<std::uint64_t>(value) < universe){
-                set_last(static_cast<std::size_t>(value), processed + 1);
-            }
-            ++processed;
+    for(std::size_t i = begin; i < end; ++i){
+        const std::int64_t value = values[i];
+        if(value >= 0 && static_cast<std::uint64_t>(value) < max_length){
+            set_last(static_cast<std::size_t>(value), i + 1);
         }
-        answer[query.index] = first_before(query.left + 1);
+        std::size_t query = head[i - begin];
+        while(query != ranges.size()){
+            const std::size_t left = ranges[query].first;
+            const std::size_t mex = minimum_last_plus_one[leaf_count] <= left
+                ? 0 : first_before(left + 1);
+            query = std::exchange(answer[query], mex);
+        }
     }
     return answer;
 }

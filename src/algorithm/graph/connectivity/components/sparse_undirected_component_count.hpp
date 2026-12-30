@@ -2,7 +2,7 @@
 #define CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_SPARSE_UNDIRECTED_COMPONENT_COUNT_HPP_INCLUDED
 
 #include <algorithm>
-#include <numeric>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -16,8 +16,13 @@ inline long long sparse_undirected_component_count(
             "library assertion fault: range violation (sparse_undirected_component_count)."
         );
     }
-    std::vector<long long> vertices;
-    vertices.reserve(edges.size() * 2);
+    struct Endpoint{
+        long long vertex;
+        std::size_t edge;
+    };
+    std::vector<Endpoint> endpoints;
+    endpoints.reserve(edges.size() * 2);
+    long long previous_left = -1, previous_right = -1;
     for(const auto& [left, right]: edges){
         if(left < 0 || vertex_count <= left || right < 0 ||
            vertex_count <= right)[[unlikely]]{
@@ -26,47 +31,50 @@ inline long long sparse_undirected_component_count(
                 "(sparse_undirected_component_count)."
             );
         }
-        vertices.push_back(left);
-        vertices.push_back(right);
-    }
-    std::sort(vertices.begin(), vertices.end());
-    vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
-    std::vector<int> parent(vertices.size());
-    std::vector<int> size(vertices.size(), 1);
-    std::iota(parent.begin(), parent.end(), 0);
-    auto leader = [&](int vertex){
-        int root = vertex;
-        while(parent[static_cast<std::size_t>(root)] != root){
-            root = parent[static_cast<std::size_t>(root)];
-        }
-        while(parent[static_cast<std::size_t>(vertex)] != vertex){
-            const int next = parent[static_cast<std::size_t>(vertex)];
-            parent[static_cast<std::size_t>(vertex)] = root;
-            vertex = next;
-        }
-        return root;
-    };
-    long long component_count = vertex_count;
-    for(const auto& [left_value, right_value]: edges){
-        int left = static_cast<int>(
-            std::lower_bound(vertices.begin(), vertices.end(), left_value) -
-            vertices.begin()
-        );
-        int right = static_cast<int>(
-            std::lower_bound(vertices.begin(), vertices.end(), right_value) -
-            vertices.begin()
-        );
-        left = leader(left);
-        right = leader(right);
         if(left == right) continue;
-        if(size[static_cast<std::size_t>(left)] < size[static_cast<std::size_t>(right)]){
-            std::swap(left, right);
-        }
-        parent[static_cast<std::size_t>(right)] = left;
-        size[static_cast<std::size_t>(left)] += size[static_cast<std::size_t>(right)];
-        component_count--;
+        const auto [low, high] = std::minmax(left, right);
+        if(low == previous_left && high == previous_right) continue;
+        previous_left = low;
+        previous_right = high;
+        const std::size_t edge = endpoints.size() / 2;
+        endpoints.push_back({left, edge});
+        endpoints.push_back({right, edge});
     }
-    return component_count;
+    if(endpoints.empty()) return vertex_count;
+    std::sort(endpoints.begin(), endpoints.end(), [](const Endpoint& a, const Endpoint& b){
+        return a.vertex < b.vertex;
+    });
+
+    // Edges belong to the same component if connected through shared endpoints.
+    // A negative entry stores the number of edges in the set, negated.
+    std::vector<std::ptrdiff_t> parent(endpoints.size() / 2, -1);
+    const auto leader = [&](std::size_t edge){
+        while(parent[edge] >= 0){
+            const auto next = static_cast<std::size_t>(parent[edge]);
+            if(parent[next] >= 0) parent[edge] = parent[next];
+            edge = next;
+        }
+        return edge;
+    };
+    long long isolated = vertex_count;
+    long long components = static_cast<long long>(parent.size());
+    long long last = -1;
+    std::size_t root = 0;
+    for(const auto& [vertex, edge]: endpoints){
+        if(vertex != last){
+            --isolated;
+            last = vertex;
+            root = leader(edge);
+            continue;
+        }
+        std::size_t other = leader(edge);
+        if(root == other) continue;
+        if(parent[root] > parent[other]) std::swap(root, other);
+        parent[root] += parent[other];
+        parent[other] = static_cast<std::ptrdiff_t>(root);
+        --components;
+    }
+    return isolated + components;
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_CONNECTIVITY_COMPONENTS_SPARSE_UNDIRECTED_COMPONENT_COUNT_HPP_INCLUDED

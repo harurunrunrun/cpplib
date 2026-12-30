@@ -24,6 +24,7 @@ def main():
     for east_count, west_count, road_count in ((7, 8, 25), (12, 10, 55)):
         roads = [(rng.randint(1, east_count), rng.randint(1, west_count)) for _ in range(road_count)]
         cases.append((east_count, west_count, roads))
+    cases.append((8, 8, [(i % 8 + 1, (5 * i) % 8 + 1) for i in range(2048)]))
     lines = [str(len(cases))]
     answers = []
     for index, (east_count, west_count, roads) in enumerate(cases, 1):

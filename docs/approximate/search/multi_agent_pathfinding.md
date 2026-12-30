@@ -120,6 +120,14 @@ whca_star_search(map, starts, goals, window, max_steps,
 
 正式名と略称は同一実装。長さ `window` の時空間 A* を固定優先順位で再計画し、先頭 1 手だけを実行する Windowed Hierarchical Cooperative A*。1 回の窓内の状態数を $S_w$、エージェント数を $k$、`max_steps` を $T$ とすると、最悪時間計算量は $O(T k S_w\log S_w)$、空間計算量は $O(kS_w+\sum L_i)$。制限内に全員が到着しなければ `cutoff` が真となる。
 
+## CBS 系の衝突判定
+
+エージェント数を $k$、経路の最大要素数を $L$ とする。各時刻に、同じ位置にいる組と、次の時刻に位置を交換する組を調べる。到着したエージェントはゴールで待機する。衝突の順序は時刻、番号の小さい側のエージェント、もう一方のエージェントの順である。
+
+$k \ge 32$ の場合、現在位置のハッシュ値でエージェントを分類し、各エージェントの現在位置と移動先に対応する 2 つのリストを番号順に併合する。ハッシュ値が同じでも実際の位置を確認する。小規模な場合はすべての組を直接比較する。全時刻で調べた候補の組数を $P$ とすると、衝突判定 1 回の時間は $O(kL+P)$、最悪 $O(k^2L)$ である。衝突数だけを求めるときは一覧を作らず、追加空間は $O(k)$。衝突を全件列挙するときは衝突数 $F$ に対してさらに $O(F)$ を使う。
+
+以下、OPEN の最大サイズを $Q_H$、1 ノードの制約数の上限を $D$、低レベルの時空間 A* 1 回の状態数の上限を $S$ とする。ハッシュ表の操作は平均定数時間とする。
+
 ## `bounded_conflict_based_search`
 
 ```cpp
@@ -127,7 +135,7 @@ bounded_conflict_based_search(
     map, starts, goals, max_high_level_nodes, max_time);
 ```
 
-最小コストの衝突木ノードを展開し、最初の頂点衝突または辺交換衝突を二分する打ち切り付き CBS。上限に達して OPEN が残れば `cutoff` が真。高レベル展開数を $H$、1 回の時空間 A* 状態数を $S$ とすると $O(H(kL^2+S\log S))$ 時間、$O(H(kL+S))$ 空間が上界の目安である。打ち切られず成功した解はコスト和最適。
+最小コストの衝突木ノードを展開し、最初の頂点衝突または辺交換衝突を二分する打ち切り付き CBS。上限に達して OPEN が残れば `cutoff` が真。初期経路の探索と衝突判定に $O(kS\log(S+1)+kL+P)$、高レベル 1 展開当たり OPEN の走査と子の作成を含め $O(Q_H+kL+P+D+S\log(S+1))$ 時間を要する。空間は $O((Q_H+1)(kL+D)+S)$ である。打ち切られず成功した解はコスト和最適。
 
 ## `enhanced_conflict_based_search`, `enhanced_cbs_search`
 
@@ -138,7 +146,7 @@ enhanced_cbs_search(
     map, starts, goals, max_high_level_nodes, max_time);
 ```
 
-正式名と略称は同一実装。各候補衝突の両制約を試して cardinal / semi-cardinal / non-cardinal を判定し、より強い衝突を優先する。また同コストで衝突数を減らす子への bypass を行う Enhanced CBS。衝突候補数を $F$ とすると、分類により高レベル 1 展開当たり最大 $O(FS\log S)$ が加わる。空間量と最適性は打ち切り付き CBS と同じ。
+正式名と略称は同一実装。各候補衝突の両制約を試して cardinal / semi-cardinal / non-cardinal を判定し、より強い衝突を優先する。また同コストで衝突数を減らす子への bypass を行う Enhanced CBS。分類時は制約を一時的に加え、対象エージェントだけを再探索して経路長の変化を調べる。分類のために全経路をコピーしたり衝突数を再計算したりしない。打ち切り付き CBS に比べ、高レベル 1 展開当たり $O(F(D+S\log(S+1)))$ 時間、一覧の保持に $O(F)$ 空間が加わる。最適性は打ち切り付き CBS と同じ。
 
 ## `ecbs_search`
 
@@ -147,7 +155,7 @@ ecbs_search(map, starts, goals, weight,
             max_high_level_nodes, max_time);
 ```
 
-OPEN の最小コストの `weight` 倍以内を FOCAL とし、その中から衝突数が最小のノードを選ぶ、有界準最適な ECBS（Enhanced CBS）である。`weight >= 1` が必要。低レベルは最適 A* なので、許された時刻範囲内で成功した解のコスト和は最適値の `weight` 倍以下。高レベル OPEN サイズを $Q_H$ とすると、FOCAL 選択の走査を含め $O(H(Q_H+kL^2+S\log S))$ 時間、$O(H(kL+S))$ 空間。
+OPEN の最小コストの `weight` 倍以内を FOCAL とし、その中から衝突数が最小のノードを選ぶ、有界準最適な ECBS（Enhanced CBS）である。`weight >= 1` が必要。低レベルは最適 A* なので、許された時刻範囲内で成功した解のコスト和は最適値の `weight` 倍以下。FOCAL 選択の走査を含め、時間・空間計算量の上界は打ち切り付き CBS と同じ。
 
 ## 時間計算量
 

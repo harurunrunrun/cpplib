@@ -38,6 +38,16 @@ inline void validate_order(
     }
 }
 
+template<class Time>
+std::vector<std::size_t> lpt_order(const std::vector<Time>& processing_time){
+    std::vector<std::size_t> order(processing_time.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t first, std::size_t second){
+        return processing_time[second] < processing_time[first];
+    });
+    return order;
+}
+
 }  // namespace internal
 
 template<class Time>
@@ -104,11 +114,7 @@ ParallelMachineSchedule<Time> lpt_schedule(
     const std::vector<Time>& processing_time,
     std::size_t machine_count
 ){
-    std::vector<std::size_t> order(processing_time.size());
-    std::iota(order.begin(), order.end(), std::size_t{0});
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t first, std::size_t second){
-        return processing_time[second] < processing_time[first];
-    });
+    const auto order = internal::lpt_order(processing_time);
     return list_schedule(processing_time, machine_count, order);
 }
 

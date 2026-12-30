@@ -47,11 +47,13 @@ template<class Distance>
         throw std::length_error("too many points for a dendrogram");
     }
     const std::size_t node_count = point_count * 2 - 1;
-    const long double infinity = std::numeric_limits<long double>::infinity();
+    // Node IDs are permanent, but a merge can reuse one of the two old slots.
+    std::vector<std::size_t> slot(node_count);
     std::vector<std::vector<long double>> cluster_distance(
-        node_count, std::vector<long double>(node_count, infinity)
+        point_count, std::vector<long double>(point_count)
     );
     for(std::size_t left = 0; left < point_count; ++left){
+        slot[left] = left;
         for(std::size_t right = left + 1; right < point_count; ++right){
             const long double value = detail::checked_distance(
                 static_cast<long double>(std::invoke(distance, left, right))
@@ -67,28 +69,16 @@ template<class Distance>
     std::fill(sizes.begin(), sizes.begin() +
               static_cast<std::ptrdiff_t>(point_count), std::size_t{1});
 
+    std::vector<detail::LinkagePair> rows(node_count);
     HierarchicalClusteringResult result;
     result.merges.reserve(point_count - 1);
     for(std::size_t step = 0; step + 1 < point_count; ++step){
-        std::size_t best_left = node_count;
-        std::size_t best_right = node_count;
-        long double best_distance = infinity;
-        const std::size_t existing_nodes = point_count + step;
-        for(std::size_t left = 0; left < existing_nodes; ++left){
-            if(!active[left]) continue;
-            for(std::size_t right = left + 1; right < existing_nodes; ++right){
-                if(!active[right]) continue;
-                const long double value = cluster_distance[left][right];
-                if(value < best_distance ||
-                   (value == best_distance &&
-                    std::pair{left, right} < std::pair{best_left, best_right})){
-                    best_distance = value;
-                    best_left = left;
-                    best_right = right;
-                }
-            }
-        }
         const std::size_t merged = point_count + step;
+        const auto [best_left, best_right, best_distance] = detail::closest_linkage_pair(
+            active, merged - 1, rows, [&](std::size_t left, std::size_t right){
+                return cluster_distance[slot[left]][slot[right]];
+            }
+        );
         const std::size_t merged_size = sizes[best_left] + sizes[best_right];
         result.merges.push_back({
             best_left, best_right, best_distance, merged_size
@@ -97,31 +87,25 @@ template<class Distance>
         active[best_right] = false;
         active[merged] = true;
         sizes[merged] = merged_size;
-        for(std::size_t other = 0; other < existing_nodes; ++other){
+        slot[merged] = slot[best_left];
+        auto& left_row = cluster_distance[slot[best_left]];
+        const auto& right_row = cluster_distance[slot[best_right]];
+        for(std::size_t other = 0; other < merged; ++other){
             if(!active[other]) continue;
+            const std::size_t index = slot[other];
             long double value = 0.0L;
             if(linkage == Linkage::single){
-                value = std::min(
-                    cluster_distance[best_left][other],
-                    cluster_distance[best_right][other]
-                );
+                value = std::min(left_row[index], right_row[index]);
             }else if(linkage == Linkage::complete){
-                value = std::max(
-                    cluster_distance[best_left][other],
-                    cluster_distance[best_right][other]
-                );
+                value = std::max(left_row[index], right_row[index]);
             }else{
                 const long double right_weight =
                     static_cast<long double>(sizes[best_right]) /
                     static_cast<long double>(merged_size);
-                value = std::lerp(
-                    cluster_distance[best_left][other],
-                    cluster_distance[best_right][other],
-                    right_weight
-                );
+                value = std::lerp(left_row[index], right_row[index], right_weight);
             }
-            cluster_distance[merged][other] = value;
-            cluster_distance[other][merged] = value;
+            left_row[index] = value;
+            cluster_distance[index][slot[merged]] = value;
         }
     }
     return result;

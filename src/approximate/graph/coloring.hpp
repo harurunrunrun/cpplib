@@ -143,46 +143,118 @@ inline void require_colorable_simple_graph(const UndirectedGraph& graph){
     return greedy_coloring(vertex_count, edges, smallest_last_order(vertex_count, edges));
 }
 
+namespace detail {
+
+// Only uncolored vertices are in the heap. Their saturation can only increase.
+class SaturationHeap {
+    const UndirectedGraph& graph;
+    std::vector<std::size_t> saturation, heap, position;
+
+    bool lower(std::size_t a, std::size_t b) const {
+        if(saturation[a] != saturation[b]) return saturation[a] < saturation[b];
+        if(graph.adjacency[a].size() != graph.adjacency[b].size()){
+            return graph.adjacency[a].size() < graph.adjacency[b].size();
+        }
+        return a > b;
+    }
+
+    void place(std::size_t index, std::size_t vertex){
+        heap[index] = vertex;
+        position[vertex] = index;
+    }
+
+public:
+    explicit SaturationHeap(const UndirectedGraph& input)
+        : graph(input), saturation(input.adjacency.size()), heap(saturation.size()),
+          position(saturation.size()){
+        std::iota(heap.begin(), heap.end(), std::size_t{0});
+        std::make_heap(heap.begin(), heap.end(), [&](std::size_t a, std::size_t b){
+            return lower(a, b);
+        });
+        for(std::size_t i = 0; i < heap.size(); ++i) position[heap[i]] = i;
+    }
+
+    void increase(std::size_t vertex){
+        ++saturation[vertex];
+        std::size_t i = position[vertex];
+        while(i != 0){
+            const std::size_t parent = (i - 1) / 2;
+            if(!lower(heap[parent], vertex)) break;
+            place(i, heap[parent]);
+            i = parent;
+        }
+        place(i, vertex);
+    }
+
+    std::size_t pop(){
+        const std::size_t first = heap.front();
+        const std::size_t last = heap.back();
+        heap.pop_back();
+        if(heap.empty()) return first;
+        std::size_t i = 0;
+        while(i < heap.size() / 2){
+            std::size_t child = i * 2 + 1;
+            if(child + 1 < heap.size() && lower(heap[child], heap[child + 1])) ++child;
+            if(!lower(last, heap[child])) break;
+            place(i, heap[child]);
+            i = child;
+        }
+        place(i, last);
+        return first;
+    }
+};
+
+inline ColoringResult dsatur_from_graph(
+    const UndirectedGraph& graph,
+    std::vector<std::size_t>* order
+){
+    const std::size_t n = graph.adjacency.size();
+    ColoringResult result;
+    result.colors.assign(n, n);
+    SaturationHeap candidates(graph);
+    // The first free color cannot exceed the degree. Pack this range into
+    // words, but count larger colors too when updating saturation.
+    std::vector<std::size_t> offsets(n + 1);
+    for(std::size_t v = 0; v < n; ++v){
+        offsets[v + 1] = offsets[v] + graph.adjacency[v].size() / 64 + 1;
+    }
+    std::vector<std::uint64_t> masks(offsets.back());
+    std::set<std::pair<std::size_t, std::size_t>> extra;
+    for(std::size_t step = 0; step < n; ++step){
+        const std::size_t selected = candidates.pop();
+        if(order) order->push_back(selected);
+        std::size_t word = offsets[selected];
+        while(masks[word] == std::numeric_limits<std::uint64_t>::max()) ++word;
+        std::size_t bit = 0;
+        while(masks[word] & (std::uint64_t{1} << bit)) ++bit;
+        const std::size_t color = (word - offsets[selected]) * 64 + bit;
+        result.colors[selected] = color;
+        result.color_count = std::max(result.color_count, color + 1);
+        for(const std::size_t neighbor : graph.adjacency[selected]){
+            if(result.colors[neighbor] != n) continue;
+            if(color / 64 < offsets[neighbor + 1] - offsets[neighbor]){
+                auto& mask = masks[offsets[neighbor] + color / 64];
+                const auto flag = std::uint64_t{1} << (color % 64);
+                if(mask & flag) continue;
+                mask |= flag;
+            }else if(!extra.emplace(neighbor, color).second){
+                continue;
+            }
+            candidates.increase(neighbor);
+        }
+    }
+    return result;
+}
+
+}  // namespace detail
+
 [[nodiscard]] inline ColoringResult dsatur_coloring(
     std::size_t vertex_count,
     const std::vector<std::pair<std::size_t, std::size_t>>& edges
 ){
     const detail::UndirectedGraph graph = detail::make_undirected_graph(vertex_count, edges);
     detail::require_colorable_simple_graph(graph);
-    ColoringResult result;
-    result.colors.assign(vertex_count, vertex_count);
-    std::vector<std::set<std::size_t>> neighbor_colors(vertex_count);
-    std::vector<std::size_t> forbidden(vertex_count, vertex_count);
-    for(std::size_t step = 0; step < vertex_count; ++step){
-        std::size_t selected = vertex_count;
-        for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-            if(result.colors[vertex] != vertex_count) continue;
-            if(selected == vertex_count ||
-               neighbor_colors[vertex].size() > neighbor_colors[selected].size() ||
-               (neighbor_colors[vertex].size() == neighbor_colors[selected].size() &&
-                graph.adjacency[vertex].size() > graph.adjacency[selected].size()) ||
-               (neighbor_colors[vertex].size() == neighbor_colors[selected].size() &&
-                graph.adjacency[vertex].size() == graph.adjacency[selected].size() &&
-                vertex < selected)){
-                selected = vertex;
-            }
-        }
-        for(const std::size_t neighbor : graph.adjacency[selected]){
-            if(result.colors[neighbor] != vertex_count){
-                forbidden[result.colors[neighbor]] = selected;
-            }
-        }
-        std::size_t color = 0;
-        while(color < vertex_count && forbidden[color] == selected) ++color;
-        result.colors[selected] = color;
-        result.color_count = std::max(result.color_count, color + 1);
-        for(const std::size_t neighbor : graph.adjacency[selected]){
-            if(result.colors[neighbor] == vertex_count){
-                neighbor_colors[neighbor].insert(color);
-            }
-        }
-    }
-    return result;
+    return detail::dsatur_from_graph(graph, nullptr);
 }
 
 namespace detail {
@@ -239,59 +311,57 @@ inline void validate_proper_coloring(
     const std::size_t vertex_count = graph.adjacency.size();
     ColoringResult result;
     result.colors.assign(vertex_count, vertex_count);
-    std::vector<bool> uncolored(vertex_count, true);
+    std::vector<std::size_t> degree(vertex_count), blocked_neighbors(vertex_count);
+    for(std::size_t v = 0; v < vertex_count; ++v) degree[v] = graph.adjacency[v].size();
+    std::vector<unsigned char> blocked(vertex_count);
+    std::vector<std::size_t> candidates, newly_blocked;
+    candidates.reserve(vertex_count);
     std::size_t remaining = vertex_count;
     while(remaining != 0){
-        std::size_t seed = vertex_count;
-        std::size_t best_degree = 0;
-        for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-            if(!uncolored[vertex]) continue;
-            std::size_t degree = 0;
-            for(const std::size_t neighbor : graph.adjacency[vertex]){
-                if(uncolored[neighbor]) ++degree;
+        std::fill(blocked.begin(), blocked.end(), 0);
+        std::fill(blocked_neighbors.begin(), blocked_neighbors.end(), 0);
+        candidates.clear();
+        for(std::size_t v = 0; v < vertex_count; ++v){
+            if(result.colors[v] != vertex_count) continue;
+            // No choice in this class can block an isolated vertex.
+            if(degree[v] == 0){
+                result.colors[v] = result.color_count;
+                --remaining;
+            }else{
+                candidates.push_back(v);
             }
-            if(seed == vertex_count || degree > best_degree
-               || (degree == best_degree && vertex < seed)){
-                seed = vertex;
-                best_degree = degree;
-            }
-        }
-        std::vector<bool> blocked(vertex_count, false);
-        result.colors[seed] = result.color_count;
-        uncolored[seed] = false;
-        --remaining;
-        for(const std::size_t neighbor : graph.adjacency[seed]){
-            if(uncolored[neighbor]) blocked[neighbor] = true;
         }
         while(true){
             std::size_t selected = vertex_count;
-            std::size_t best_blocked_neighbors = 0;
-            std::size_t best_candidate_degree = 0;
-            for(std::size_t vertex = 0; vertex < vertex_count; ++vertex){
-                if(!uncolored[vertex] || blocked[vertex]) continue;
-                std::size_t blocked_neighbors = 0;
-                std::size_t candidate_degree = 0;
-                for(const std::size_t neighbor : graph.adjacency[vertex]){
-                    if(!uncolored[neighbor]) continue;
-                    if(blocked[neighbor]) ++blocked_neighbors;
-                    else ++candidate_degree;
-                }
-                if(selected == vertex_count || blocked_neighbors > best_blocked_neighbors
-                   || (blocked_neighbors == best_blocked_neighbors
-                       && candidate_degree > best_candidate_degree)
-                   || (blocked_neighbors == best_blocked_neighbors
-                       && candidate_degree == best_candidate_degree && vertex < selected)){
-                    selected = vertex;
-                    best_blocked_neighbors = blocked_neighbors;
-                    best_candidate_degree = candidate_degree;
+            std::size_t count = 0;
+            for(const std::size_t v : candidates){
+                if(blocked[v] || result.colors[v] != vertex_count) continue;
+                candidates[count++] = v;
+                // All counts start at zero, so the seed has maximum degree.
+                // For equal counts, candidate degree = degree - blocked_neighbors.
+                // Stable filtering keeps the smallest vertex first on exact ties.
+                if(selected == vertex_count || blocked_neighbors[v] > blocked_neighbors[selected]
+                   || (blocked_neighbors[v] == blocked_neighbors[selected]
+                       && degree[v] > degree[selected])){
+                    selected = v;
                 }
             }
             if(selected == vertex_count) break;
+            candidates.resize(count);
             result.colors[selected] = result.color_count;
-            uncolored[selected] = false;
             --remaining;
-            for(const std::size_t neighbor : graph.adjacency[selected]){
-                if(uncolored[neighbor]) blocked[neighbor] = true;
+            newly_blocked.clear();
+            for(const std::size_t u : graph.adjacency[selected]){
+                if(result.colors[u] != vertex_count) continue;
+                --degree[u];
+                if(blocked[u]) continue;
+                blocked[u] = 1;
+                newly_blocked.push_back(u);
+            }
+            if(newly_blocked.size() == count - 1) break;
+            // Each blocked vertex contributes once. Only candidates read the counts.
+            for(const std::size_t u : newly_blocked){
+                for(const std::size_t v : graph.adjacency[u]) ++blocked_neighbors[v];
             }
         }
         ++result.color_count;

@@ -48,6 +48,17 @@ def main() -> None:
         pattern = "".join(source.choice("01") for _ in range(pattern_length))
         cases.append((text, pattern))
 
+    # Exercise the word-size and direct-scan thresholds on both sides.
+    text = "".join(source.choice("01") for _ in range(256))
+    for length in (63, 64, 65, 192, 193):
+        cases.append((text, "".join(source.choice("01") for _ in range(length))))
+    cases.extend([
+        (text, text[-129:]),
+        (text + "1", text[-128:] + "1"),
+        ("0" * 256, "1" * 127 + "0"),
+        ("01" * 128, "0" * 65),
+    ])
+
     for case_index, case in enumerate(cases):
         write_case(out_dir, case_index, *case)
 

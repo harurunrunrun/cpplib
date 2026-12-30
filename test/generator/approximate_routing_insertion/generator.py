@@ -127,6 +127,15 @@ def main() -> None:
         ("REGRET", n, 0, 3, distance),
     ])
 
+    # Check ties on the split edge, shifted positions, and both sides of k = 3.
+    n = 9
+    tied = [[int(i != j) for j in range(n)] for i in range(n)]
+    directed = [[0 if i == j else (3 * i + i * j + j) % 5 for j in range(n)] for i in range(n)]
+    for matrix in (tied, directed):
+        specifications.append(("CHEAPEST", n, 4, 1, matrix))
+        for k in (1, 2, 3, 4, n + 1):
+            specifications.append(("REGRET", n, 4, k, matrix))
+
     for kind, n, start, regret_k, distance in specifications:
         flat = " ".join(str(value) for row in distance for value in row)
         if kind == "RNN":

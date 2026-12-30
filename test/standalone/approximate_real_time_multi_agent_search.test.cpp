@@ -90,7 +90,44 @@ void verify_multi_agent(
     }
 }
 
+void indexed_conflict_cases(){
+    // At time 1, agent 0 swaps with 1 and shares its cell with 2.
+    // Agents 1 and 2 then share their goal until the last path ends.
+    std::vector<std::vector<GridLocation>> paths{
+        {{1, 0}, {1, 1}, {1, 2}},
+        {{1, 3}, {1, 2}, {1, 1}},
+        {{0, 1}, {1, 1}},
+        {{3, 0}, {3, 1}, {3, 2}, {3, 3}}
+    };
+    for(int i = 4; i < 32; ++i) paths.push_back({{i, 0}});
+    const auto conflicts = multi_agent_pathfinding_internal::all_conflicts(paths);
+    assert(conflicts.size() == 4);
+    assert(conflicts[0].time == 1 && conflicts[0].first == 0
+           && conflicts[0].second == 1 && conflicts[0].edge);
+    assert(conflicts[1].time == 1 && conflicts[1].first == 0
+           && conflicts[1].second == 2 && !conflicts[1].edge);
+    for(int t : {2, 3}){
+        assert(conflicts[t].time == t && conflicts[t].first == 1
+               && conflicts[t].second == 2 && !conflicts[t].edge);
+    }
+
+    const MultiAgentGridMap map(33, 2);
+    std::vector<GridLocation> starts{{0, 0}, {0, 1}};
+    for(int i = 2; i < 32; ++i) starts.push_back({i, 0});
+    auto goals = starts;
+    std::swap(goals[0], goals[1]);
+    for(const auto& result : {
+        bounded_conflict_based_search(map, starts, goals, 100, 6),
+        enhanced_cbs_search(map, starts, goals, 100, 6),
+        ecbs_search(map, starts, goals, 1.0L, 100, 6)
+    }){
+        assert(result && result.sum_of_costs == 4 && !result.cutoff);
+        verify_multi_agent(map, result.paths, starts, goals);
+    }
+}
+
 void fixed_cases(){
+    indexed_conflict_cases();
     const MultiAgentGridMap line(1, 3);
     ReservationTable reservations;
     reservations.reserve_vertex(GridLocation{0, 1}, 1);

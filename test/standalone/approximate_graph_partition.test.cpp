@@ -115,6 +115,39 @@ void boundary_tests(){
         0
     ).side) == 0);
 
+    // The two largest differences select adjacent vertices (0, 2).
+    // Their edge penalty makes (0, 3) the lexicographically first best swap.
+    const auto matching = kernighan_lin(4, {{0, 2, 1.0L}, {1, 3, 1.0L}}, 1);
+    require(matching.side == std::vector<unsigned char>{1, 0, 1, 0});
+    require(matching.cut_weight == 0.0L);
+
+    // Vertex 1 has a larger difference than 0, but adding the difference
+    // of vertex 3 rounds both gains to the same value. Vertex 0 must win.
+    const long double tiny = std::numeric_limits<long double>::epsilon() / 8;
+    const auto rounded = kernighan_lin(
+        6, {{1, 4, tiny}, {2, 3, 1.0L}, {2, 5, 1.0L}}, {0, 0, 0, 1, 1, 0}, 1
+    );
+    require(rounded.side == std::vector<unsigned char>{1, 0, 0, 0, 1, 0});
+    require(rounded.cut_weight == tiny);
+
+    // Moving 4 lowers the gains of 3 and 5. The tie on side 1 goes to 1,
+    // raising the gain of 2. The first best prefix is 4, 1, 2, 6, 7.
+    std::vector<WeightedUndirectedEdge> path;
+    for(std::size_t i = 1; i < 8; ++i) path.push_back({i - 1, i, 1.0L});
+    const auto fm = fiduccia_mattheyses(8, path, {0, 1, 1, 1, 0, 1, 0, 0}, 2, 1);
+    require(fm.side == std::vector<unsigned char>{0, 0, 0, 1, 1, 1, 1, 1});
+    require(fm.cut_weight == 1.0L);
+
+    // The last projection gives a cut of 3. A separate final pass reduces it to 2.
+    const std::vector<WeightedUndirectedEdge> layered{
+        {3, 0, 1.0L}, {3, 1, 1.0L}, {4, 1, 1.0L}, {5, 1, 1.0L},
+        {5, 3, 1.0L}, {6, 0, 1.0L}, {6, 1, 1.0L}, {6, 2, 1.0L}
+    };
+    const auto refined = multilevel_graph_partitioning(7, layered, 2, 2, 32, 1);
+    require(refined.coarsening_levels == 3);
+    require(refined.cut_weight == 2.0L);
+    require(weighted_cut_weight(7, layered, refined.side) == refined.cut_weight);
+
     const std::vector<unsigned char> unbalanced{0, 0, 0, 1};
     const auto preserved = kernighan_lin(4, {{0, 3, 1.0L}}, unbalanced, 3);
     require(imbalance(preserved.side) == imbalance(unbalanced));

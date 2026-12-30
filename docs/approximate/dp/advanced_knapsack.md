@@ -31,7 +31,7 @@ DantzigBoundResult dantzig_bound_knapsack(weights, values, capacity);
 
 `core_problem_knapsack` は `modified_greedy_knapsack` の解より悪い解を返さないため、その $1/2$ 近似保証を保つ。core の全探索で解が改善することはあるが、関係する品物が全て core 内にある場合を除き、大域的な厳密解は保証しない。
 
-`weight_scaling_knapsack_dp` は重さを切り上げるため、復元した解は元の問題でも実行可能である。ただし重さの縮小だけでは一般の価値の近似比を持たない。FPTAS の保証が必要なら `value_scaling_knapsack_fptas` を使う。
+`weight_scaling_knapsack_dp` は重さを切り上げるため、復元した解は元の問題でも実行可能である。縮小後の候補がすべて収まる場合は DP を省略する。各行の探索範囲と復元表は、それまでの候補の縮小後の重さの総和と縮小後の容量の小さい方までに制限する。重さの縮小だけでは一般の価値の近似比を持たない。FPTAS の保証が必要なら `value_scaling_knapsack_fptas` を使う。
 
 代理緩和とラグランジュ緩和の各関数は、品物を選ぶ前に必ず元の容量制約を確認するので実行可能解を返すが、一般の近似比は持たない主問題側のヒューリスティックである。`dantzig_bound_knapsack` の `fractional_upper_bound` は LP 緩和（分数ナップサック）による上界であり、浮動小数点の丸め誤差を除いて整数最適値以上である。
 
