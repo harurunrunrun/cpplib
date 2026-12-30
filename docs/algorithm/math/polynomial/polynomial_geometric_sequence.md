@@ -3,7 +3,7 @@ title: Polynomial Geometric Samples (等比点での多項式計算) [multipoint
 documentation_of: ../../../../src/algorithm/math/polynomial/polynomial_geometric_sequence.hpp
 ---
 
-素数 `MOD` を法とする `math::Polynomial<MOD>` を扱う。NTT の長さが法で許容されることが必要である。
+素数 `MOD` を法とする `math::Polynomial<MOD>` を扱う。等比点での評価と補間には、必要な長さの NTT を行える法を用いる。
 
 ## API
 
@@ -15,7 +15,7 @@ $n$ を入力の長さ（多項式の係数の個数または標本の個数）�
 | `polynomial_interpolate_geometric(values, a, r)` | 点 $a r^i$ で値 `values[i]` をとる、次数 $n$ 未満の多項式 | $O(M(n))$ |
 | `polynomial_shift_samples(values, c, m)` | $f(0), \ldots, f(n-1)$ から $f(c), \ldots, f(c+m-1)$ を求める | $O(M(n+m))$ |
 
-標本点シフトでは、必要な係数範囲を保てる場合に短い周期畳み込みを使う。少数の照会には積和を直接求める。
+標本点シフトでは、法と標本数に応じて短い周期畳み込みや任意法畳み込みを使う。少数の照会には積和を直接求める。
 
 いずれも追加領域は $O(n+m)$。
 
