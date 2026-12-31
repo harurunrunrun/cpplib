@@ -14,6 +14,28 @@
 
 #include "../../src/structure/heap/meldable/persistent_leftist_heap.hpp"
 
+void check_meld_rollback(){
+    PersistentLeftistHeap<int, 8, 5> heap;
+    const auto one = heap.push(0, 1);
+    const auto two = heap.meld(one, one);
+    const auto four = heap.meld(two, two);
+    assert(heap.nodes_used() == 3);
+
+    // Only one slot remains, but this meld needs two path copies.
+    bool failed = false;
+    try{
+        (void)heap.meld(four, four);
+    }catch(const std::runtime_error&){
+        failed = true;
+    }
+    assert(failed);
+    assert(heap.versions() == 4 && heap.nodes_used() == 3);
+    const auto three = heap.pop(four);
+    assert(heap.nodes_used() == 4);
+    assert(heap.size(three) == 3 && heap.top(three) == 1);
+    assert(heap.size(four) == 4 && heap.top(four) == 1);
+}
+
 void self_test(){
     {
         PersistentLeftistHeap<int, 32, 128> heap;
@@ -173,6 +195,7 @@ void self_test(){
 }
 
 int main(){
+    check_meld_rollback();
     // Dynamic storage: verify growth and retained values.
     {
         PersistentLeftistHeap<int> heap; std::size_t version = 0;

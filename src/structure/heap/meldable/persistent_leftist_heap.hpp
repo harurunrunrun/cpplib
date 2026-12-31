@@ -62,9 +62,8 @@ private:
                 "(persistent leftist heap)."
             );
         }
-        const Node copy = nodes[static_cast<std::size_t>(source)];
         nodes.ensure(node_count + 1);
-        nodes[node_count] = copy;
+        nodes[node_count] = nodes[static_cast<std::size_t>(source)];
         return static_cast<int>(node_count++);
     }
 
@@ -82,26 +81,30 @@ private:
     }
 
     int meld_roots(int left, int right){
-        if(left == 0) return right;
-        if(right == 0) return left;
-        if(compare(
-            nodes[static_cast<std::size_t>(right)].value,
-            nodes[static_cast<std::size_t>(left)].value
-        )){
-            std::swap(left, right);
+        const std::size_t first = node_count;
+        while(left != 0 && right != 0){
+            if(compare(
+                nodes[static_cast<std::size_t>(right)].value,
+                nodes[static_cast<std::size_t>(left)].value
+            )){
+                std::swap(left, right);
+            }
+            const int copy = copy_node(left);
+            left = nodes[static_cast<std::size_t>(copy)].right;
         }
 
-        const int result = copy_node(left);
-        const int merged_right = meld_roots(nodes[static_cast<std::size_t>(result)].right, right);
-        Node& node = nodes[static_cast<std::size_t>(result)];
-        node.right = merged_right;
-        if(
-            nodes[static_cast<std::size_t>(node.left)].rank <
-            nodes[static_cast<std::size_t>(node.right)].rank
-        ){
-            std::swap(node.left, node.right);
+        // Path copies are consecutive. Rebuild from the deepest copy back to the root.
+        int result = left == 0 ? right : left;
+        for(std::size_t i = node_count; i > first; ){
+            Node& node = nodes[--i];
+            node.right = result;
+            if(nodes[static_cast<std::size_t>(node.left)].rank <
+               nodes[static_cast<std::size_t>(node.right)].rank){
+                std::swap(node.left, node.right);
+            }
+            node.rank = nodes[static_cast<std::size_t>(node.right)].rank + 1;
+            result = static_cast<int>(i);
         }
-        node.rank = nodes[static_cast<std::size_t>(node.right)].rank + 1;
         return result;
     }
 
