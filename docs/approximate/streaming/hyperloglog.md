@@ -28,6 +28,8 @@ HyperLogLog<12> fixed(123);    // precision をテンプレート引数で固定
 - `register_count()`: $M$ を返す。
 - `relative_standard_error()`: $1.04/\sqrt{M}$ を返す。
 
+レジスタの値 $r$ は、未使用時の 0 から最大の $65-P$ までである。`long double` の基数が 2 の環境では、固定長版と可変長版で $2^{-r}$ の表（0 ～ 61 の 62 要素）を共有する。`estimate()` はレジスタ順に表の値を加算する。
+
 ## 時間計算量
 
 - コンストラクタ・`estimate`・`merge`・`clear`: $O(M)$
