@@ -58,6 +58,30 @@ int main(){
         }
         const std::vector<std::vector<int>> star{{1, 2, 3}, {0}, {0}, {0}};
         assert(tree_automorphism_count<unsigned long long>(star) == 6ULL);
+
+        // Only isomorphic halves can swap across the central edge.
+        const std::vector<std::vector<int>> twins{
+            {1, 2, 3}, {0, 4, 5}, {0}, {0}, {1}, {1}
+        };
+        assert(tree_automorphism_count<long long>(twins) == 8);
+        assert(rooted_tree_automorphism_count<long long>(twins, 0) == 4);
+        const std::vector<std::vector<int>> unequal{
+            {1, 2, 3}, {0, 4}, {0}, {0}, {1}
+        };
+        assert(tree_automorphism_count<long long>(unequal) == 2);
+
+        const std::vector<std::vector<int>> path{
+            {1}, {0, 2}, {1, 3}, {2, 4}, {3, 5}, {4}
+        };
+        assert(tree_automorphism_count<long long>(path) == 2);
+        assert(rooted_tree_automorphism_count<long long>(path, 0) == 1);
+        bool invalid_vertex = false;
+        try{
+            (void)rooted_tree_automorphism_count<long long>({{1}, {2}}, 0);
+        }catch(const std::out_of_range&){
+            invalid_vertex = true;
+        }
+        assert(invalid_vertex);
     }
     TreePathXorBasis basis(tree, {1, 2, 4, 8, 16});
     assert(basis.maximum_xor(3, 2) == 15);
