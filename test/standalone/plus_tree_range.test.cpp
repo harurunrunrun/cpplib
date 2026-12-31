@@ -408,6 +408,28 @@ int main(){
     assert(wavelet.kth_smallest(1, 5, 2) == 5);
     assert(wavelet.count(0, 5, 2, 6) == 3);
 
+    assert(WaveletTree<int>().count_less(0, 0, 0) == 0);
+    const WaveletTree<int> uniform({3, 3, 3});
+    assert(uniform.count_less(0, 3, 3) == 0);
+    assert(uniform.count_less(1, 3, 4) == 2);
+    assert(uniform.kth_smallest(0, 3, 2) == 3);
+
+    // Five distinct ranks with gaps and duplicates on both sides of the root.
+    const std::vector<int> sequence{8, -4, 5, 1, 8, 2, 5, -4};
+    const WaveletTree<int> ranks(sequence);
+    for(int l = 0; l <= ranks.size(); ++l){
+        for(int r = l; r <= ranks.size(); ++r){
+            std::vector<int> sorted(sequence.begin() + l, sequence.begin() + r);
+            std::sort(sorted.begin(), sorted.end());
+            for(int x = -5; x <= 9; ++x){
+                const auto pos = std::lower_bound(sorted.begin(), sorted.end(), x);
+                assert(ranks.count_less(l, r, x) == pos - sorted.begin());
+            }
+            for(int k = 0; k < r - l; ++k) assert(ranks.kth_smallest(l, r, k) == sorted[k]);
+        }
+    }
+    assert(ranks.count(0, 8, 8, 2) == -3);
+
     using RT = RangeTree<int, int>;
     const std::vector<RT::Point> points{{0, 2, 0}, {1, 1, 1}, {2, 3, 2}, {3, 0, 3}};
     RT range_tree(points);
