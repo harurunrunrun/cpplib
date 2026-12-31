@@ -226,6 +226,14 @@ def main() -> None:
         "maximum_test_count",
         [make_random_case(rng, 3 + index % 5, 4 + index % 4) for index in range(10)],
     )
+    # Several terminal suffixes end at the same cell. Include duplicate words
+    # and both orientations of a single line.
+    line = "ABCDEFGH"
+    words = ["ABCDEFGH", "DEFGH", "GH", "GH", "HGFED", "BA"]
+    grids = [[line], list(line)]
+    write_suite(out_dir, "terminal_suffixes", [
+        (grid, words, solve_small_case(grid, words)) for grid in grids
+    ])
     write_suite(out_dir, "maximum_grid_words_and_length", [maximum_case()])
 
 
