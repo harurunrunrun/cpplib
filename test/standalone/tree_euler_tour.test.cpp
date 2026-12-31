@@ -74,6 +74,24 @@ void self_test(){
 #include "../../src/algorithm/range/offline_query/count_unblocked_height_queries.hpp"
 #include "../../src/algorithm/range/offline_query/maximum_distinct_subarray_sums.hpp"
 
+void lca_subtree_color_test(){
+    LcaSubtreeDistinctColors<std::string, 6> tree({"A", "B", "B", "A", "C", "A"});
+    tree.add_edge(0, 1);
+    tree.add_edge(0, 2);
+    tree.add_edge(1, 3);
+    tree.add_edge(1, 4);
+    tree.add_edge(2, 5);
+    tree.build(0);
+    assert(tree.count_at_lca_subtree(3, 4) == 3);
+    assert(tree.count_at_lca_subtree(5, 2) == 2);
+    assert(tree.count_at_lca_subtree(3, 5) == 3);
+    assert(tree.count_at_lca_subtree(4, 4) == 1);
+    tree.build(4);
+    assert(tree.count_at_lca_subtree(3, 5) == 2);
+    assert(tree.count_at_lca_subtree(0, 0) == 2);
+    assert(tree.count_at_lca_subtree(4, 4) == 3);
+}
+
 void dynamic_capacity_graph_test(){
     TreeEulerTour<> dynamic_tour(3); dynamic_tour.add_edge(0,1); dynamic_tour.add_edge(1,2); dynamic_tour.build(); assert(dynamic_tour.depth(2)==2);
     DsuOnTree<> dynamic_dsu_tree(3); dynamic_dsu_tree.add_edge(0,1); dynamic_dsu_tree.add_edge(1,2); dynamic_dsu_tree.build(); assert(dynamic_dsu_tree.subtree_size(1)==2);
@@ -108,6 +126,7 @@ IncrementalMinimumSpanningForest<long long> forest(3);assert(forest.add_edge(0,1
 }
 
 int main(){
+    lca_subtree_color_test();
     dynamic_capacity_graph_test();
     int n, root;
     if(!(std::cin >> n >> root)){
