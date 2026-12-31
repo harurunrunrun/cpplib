@@ -115,6 +115,32 @@ bool fixed_tests() {
         return false;
     }
 
+    // Every PQ code is identical. The top two must retain point order.
+    const std::vector<std::vector<double>> line{
+        {0}, {2}, {4}, {6}, {8}, {10}, {12}, {14}
+    };
+    const std::vector<double> middle{7};
+    const ProductQuantizer<double> tied(line, 1, 1, 1, random);
+    const auto two = tied.nearest(middle, 2);
+    if(two.size() != 2 || two[0].index != 0 || two[1].index != 1){
+        return false;
+    }
+
+    // One point per list. Probing one tied list uses the smaller centroid
+    // index, while asking for two neighbors forces an exact search.
+    const IvfAdcIndex<double> singletons(line, 8, 1, 1, 1, random);
+    const auto first = singletons.nearest(middle, 1, 1);
+    const auto expected = singletons.coarse_assignment(3)
+        < singletons.coarse_assignment(4) ? 3U : 4U;
+    if(first.size() != 1 || first[0].index != expected){
+        return false;
+    }
+    const auto exact = singletons.nearest(middle, 2, 1);
+    if(exact.size() != 2 || exact[0].index != 3 || exact[1].index != 4
+       || exact[0].squared_distance != 1 || exact[1].squared_distance != 1){
+        return false;
+    }
+
     CountingBloomFilter<4096, 4> counting(17);
     counting.add(42);
     counting.add(42);

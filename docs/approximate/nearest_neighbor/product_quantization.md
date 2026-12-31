@@ -17,7 +17,7 @@ documentation_of: ../../../src/approximate/nearest_neighbor/product_quantization
 
 `asymmetric_distance(query, code)` はクエリを量子化せず、復号したセントロイドとの二乗距離を `long double` で返す（非対称距離計算、ADC）。時間 $O(D)$、追加空間 $O(1)$ である。
 
-`nearest(query, k)` は全符号を ADC で順位付けして `AnnNeighbor` を返す。`1 <= k <= N` でなければならない。時間計算量は $O(ND+N \log N)$、追加空間計算量は $O(N)$ である。返す距離は量子化後の距離であり、元のベクトルへの真の距離ではない。
+`nearest(query, k)` は全符号の ADC を計算し、距離、次に点の添字が小さい順に上位 `k` 件を `AnnNeighbor` として返す。`1 <= k <= N` でなければならない。時間計算量は $O(ND+N \log(k+1))$、追加空間計算量は $O(N)$ である。返す距離は量子化後の距離であり、元のベクトルへの真の距離ではない。
 
 `size()`, `empty()`, `dimension()`, `subquantizer_count()`, `centroid_count()` は $O(1)$ である。`code(index)` と `codebook(part)` は内部表現を定数時間で参照する。
 
@@ -27,9 +27,13 @@ documentation_of: ../../../src/approximate/nearest_neighbor/product_quantization
 
 `IvfAdcIndex(points, coarse_centroid_count, subquantizer_count, pq_centroid_count, iterations, random)` と `reset(...)` で構築する。点集合は空であってはならない。粗いセントロイド数を $C_c$、直積量子化のセントロイド数を $C_p$ とすると、学習の時間計算量は $O(IN(C_c+C_p)D)$、空間計算量は $O(ND+NM+(C_c+C_p)D)$ である。
 
-`nearest(query, k, probe_count)` は、クエリに近い `probe_count` 個の転置リストだけを走査し、残差の ADC で順位付けする。`1 <= k <= N` かつ `1 <= probe_count <= coarse_centroid_count` でなければならない。走査した候補数を $S$ として、時間 $O(C_cD+C_c \log C_c+SD+S \log S)$、追加空間 $O(D+C_c+S)$ である。候補が `k` 個未満の場合に限り、全点の真の距離による探索に切り替える。`probe_count` を増やすと通常は再現率が上がるが、近似の保証はない。
+`nearest(query, k, probe_count)` は、クエリに近い `probe_count` 個の転置リストだけを走査し、残差の ADC で順位付けする。`1 <= k <= N` かつ `1 <= probe_count <= coarse_centroid_count` でなければならない。走査した候補数を $S$、選んだリスト数を $P$ として、時間 $O(C_cD+C_c \log(P+1)+SD+S \log(k+1))$、追加空間 $O(D+C_c+S)$ である。候補が `k` 個未満の場合に限り、全点の真の距離による探索に切り替え、さらに $O(ND+N\log(k+1))$ 時間と $O(N)$ の領域を使う。`probe_count` を増やすと通常は再現率が上がるが、近似の保証はない。
 
 `point`, `coarse_assignment`, `inverted_list`, `quantizer` で構築結果を参照できる。
+
+## 上位候補の選択
+
+両方の検索で、必要な件数が候補数の 4 分の 1 以下なら部分ソートし、それ以外は全体をソートする。IVFADC の転置リスト選択にも同じ規則を使う。距離が等しい場合は、リスト選択では粗いセントロイドの添字、検索結果では点の添字が小さいものを優先する。
 
 ## 注意点
 

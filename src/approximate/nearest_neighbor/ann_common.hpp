@@ -25,6 +25,20 @@ inline bool neighbor_less(const AnnNeighbor& first, const AnnNeighbor& second) {
         || (first.squared_distance == second.squared_distance && first.index < second.index);
 }
 
+// The caller has checked that k is at most the candidate count.
+// Avoid maintaining a large heap when most candidates will be returned.
+inline void retain_nearest(std::vector<AnnNeighbor>& candidates, std::size_t k) {
+    if(k <= candidates.size() / 4){
+        std::partial_sort(
+            candidates.begin(), candidates.begin() + k,
+            candidates.end(), neighbor_less
+        );
+    }else{
+        std::sort(candidates.begin(), candidates.end(), neighbor_less);
+    }
+    candidates.resize(k);
+}
+
 template<class T, std::size_t Dimension>
 void validate_ann_point(const std::array<T, Dimension>& point) {
     static_assert(Dimension > 0, "Dimension must be positive");

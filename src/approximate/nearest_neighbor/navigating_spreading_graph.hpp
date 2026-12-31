@@ -157,20 +157,7 @@ private:
                     )
                 });
             }
-            // Only the first candidates_per_point entries are used. For
-            // large prefixes, sorting directly avoids maintaining a large heap.
-            if(candidates_per_point <= candidates.size() / 4){
-                std::partial_sort(
-                    candidates.begin(), candidates.begin() + candidates_per_point,
-                    candidates.end(), detail::neighbor_less
-                );
-            }else{
-                std::sort(
-                    candidates.begin(), candidates.end(),
-                    detail::neighbor_less
-                );
-            }
-            candidates.resize(candidates_per_point);
+            detail::retain_nearest(candidates, candidates_per_point);
             for(const AnnNeighbor& candidate : candidates){
                 bool occluded = false;
                 for(const std::size_t selected : graph_[source]){
