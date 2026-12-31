@@ -7,23 +7,74 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
 template<int BITS>
 class VanEmdeBoasTree {
     static_assert(1 <= BITS && BITS <= 63);
+    // Up to six key bits fit in one word. A leaf needs no child map or
+    // cached extrema, and can be stored directly in its parent's map.
+    class Leaf {
+        std::uint64_t mask_ = 0;
+
+    public:
+        Leaf() = default;
+        Leaf(const Leaf&) = delete;
+        Leaf& operator=(const Leaf&) = delete;
+        Leaf(Leaf&&) = default;
+        Leaf& operator=(Leaf&&) = default;
+
+        [[nodiscard]] bool empty() const noexcept { return mask_ == 0; }
+        [[nodiscard]] std::uint64_t minimum() const {
+            return static_cast<std::uint64_t>(__builtin_ctzll(mask_));
+        }
+        [[nodiscard]] std::uint64_t maximum() const {
+            return 63U - static_cast<std::uint64_t>(__builtin_clzll(mask_));
+        }
+        [[nodiscard]] bool contains(std::uint64_t value) const {
+            return (mask_ >> value) & 1U;
+        }
+        void insert(std::uint64_t value) {
+            mask_ |= std::uint64_t{1} << value;
+        }
+        void erase(std::uint64_t value) {
+            mask_ &= ~(std::uint64_t{1} << value);
+        }
+        [[nodiscard]] std::optional<std::uint64_t> successor(
+            std::uint64_t value
+        ) const {
+            // Shift by at most 63 even when the query is the last key.
+            const auto above = mask_ & (~std::uint64_t{1} << value);
+            if (!above) return std::nullopt;
+            return static_cast<std::uint64_t>(__builtin_ctzll(above));
+        }
+        [[nodiscard]] std::optional<std::uint64_t> predecessor(
+            std::uint64_t value
+        ) const {
+            const auto below = mask_ & ((std::uint64_t{1} << value) - 1);
+            if (!below) return std::nullopt;
+            return 63U - static_cast<std::uint64_t>(__builtin_clzll(below));
+        }
+    };
+
+    template<int Bits>
+    class Node;
+    template<int Bits>
+    using Subtree = std::conditional_t<(Bits <= 6), Leaf, Node<Bits>>;
+
+    template<int Bits>
     class Node {
-        int bits_;
-        int low_bits_;
+        static constexpr int low_bits_ = Bits / 2;
+        using Summary = Subtree<Bits - low_bits_>;
+        using Cluster = Subtree<low_bits_>;
         std::uint64_t minimum_ = 0;
         std::uint64_t maximum_ = 0;
         bool empty_ = true;
-        std::uint64_t mask_ = 0;
-        std::unique_ptr<Node> summary_;
-        std::unordered_map<std::uint64_t, std::unique_ptr<Node>> clusters_;
+        std::unique_ptr<Summary> summary_;
+        std::unordered_map<std::uint64_t, Cluster> clusters_;
 
-        [[nodiscard]] bool small() const noexcept { return bits_ <= 6; }
         [[nodiscard]] std::uint64_t high(std::uint64_t value) const {
             return value >> low_bits_;
         }
@@ -37,88 +88,53 @@ class VanEmdeBoasTree {
         }
 
     public:
-        explicit Node(int bits)
-            : bits_(bits), low_bits_(bits / 2) {}
-
         [[nodiscard]] bool empty() const noexcept { return empty_; }
         [[nodiscard]] std::uint64_t minimum() const { return minimum_; }
         [[nodiscard]] std::uint64_t maximum() const { return maximum_; }
 
         [[nodiscard]] bool contains(std::uint64_t value) const {
             if (empty_) return false;
-            if (small()) return (mask_ >> value) & 1U;
             if (value == minimum_ || value == maximum_) return true;
             const auto iterator = clusters_.find(high(value));
             return iterator != clusters_.end()
-                && iterator->second->contains(low(value));
+                && iterator->second.contains(low(value));
         }
 
+        // Callers insert only missing keys and erase only present keys.
         void insert(std::uint64_t value) {
-            if (small()) {
-                const std::uint64_t bit = std::uint64_t{1} << value;
-                mask_ |= bit;
-                empty_ = false;
-                minimum_ = static_cast<std::uint64_t>(
-                    __builtin_ctzll(mask_)
-                );
-                maximum_ = 63U - static_cast<std::uint64_t>(
-                    __builtin_clzll(mask_)
-                );
-                return;
-            }
             if (empty_) {
                 minimum_ = maximum_ = value;
                 empty_ = false;
                 return;
             }
-            if (value == minimum_ || value == maximum_) return;
             if (value < minimum_) std::swap(value, minimum_);
             const std::uint64_t cluster_index = high(value);
             const std::uint64_t offset = low(value);
-            auto& cluster = clusters_[cluster_index];
-            if (!cluster) cluster = std::make_unique<Node>(low_bits_);
-            if (cluster->empty()) {
-                if (!summary_) {
-                    summary_ = std::make_unique<Node>(bits_ - low_bits_);
-                }
+            auto [iterator, created] = clusters_.try_emplace(cluster_index);
+            if (created) {
+                if (!summary_) summary_ = std::make_unique<Summary>();
                 summary_->insert(cluster_index);
             }
-            cluster->insert(offset);
+            iterator->second.insert(offset);
             if (value > maximum_) maximum_ = value;
         }
 
         void erase(std::uint64_t value) {
-            if (empty_) return;
-            if (small()) {
-                mask_ &= ~(std::uint64_t{1} << value);
-                if (mask_ == 0) {
-                    empty_ = true;
-                } else {
-                    minimum_ = static_cast<std::uint64_t>(
-                        __builtin_ctzll(mask_)
-                    );
-                    maximum_ = 63U - static_cast<std::uint64_t>(
-                        __builtin_clzll(mask_)
-                    );
-                }
-                return;
-            }
             if (minimum_ == maximum_) {
-                if (value == minimum_) empty_ = true;
+                empty_ = true;
                 return;
             }
-            if (value == minimum_) {
-                const std::uint64_t first_cluster = summary_->minimum();
-                value = combine(
-                    first_cluster, clusters_[first_cluster]->minimum()
-                );
+            // The minimum is stored outside the clusters. Promote the next key
+            // and remove it using the same cluster lookup.
+            const bool promote = value == minimum_;
+            const auto cluster_index = promote ? summary_->minimum() : high(value);
+            auto iterator = clusters_.find(cluster_index);
+            if (promote) {
+                value = combine(cluster_index, iterator->second.minimum());
                 minimum_ = value;
             }
-            const std::uint64_t cluster_index = high(value);
-            auto iterator = clusters_.find(cluster_index);
-            if (iterator == clusters_.end()) return;
-            iterator->second->erase(low(value));
-            if (iterator->second->empty()) {
+            iterator->second.erase(low(value));
+            if (iterator->second.empty()) {
                 summary_->erase(cluster_index);
                 clusters_.erase(iterator);
                 if (summary_->empty()) {
@@ -127,12 +143,12 @@ class VanEmdeBoasTree {
                 } else if (value == maximum_) {
                     const std::uint64_t last_cluster = summary_->maximum();
                     maximum_ = combine(
-                        last_cluster, clusters_[last_cluster]->maximum()
+                        last_cluster, clusters_.at(last_cluster).maximum()
                     );
                 }
             } else if (value == maximum_) {
                 maximum_ = combine(
-                    cluster_index, iterator->second->maximum()
+                    cluster_index, iterator->second.maximum()
                 );
             }
         }
@@ -142,28 +158,21 @@ class VanEmdeBoasTree {
         ) const {
             if (empty_ || value >= maximum_) return std::nullopt;
             if (value < minimum_) return minimum_;
-            if (small()) {
-                const std::uint64_t above =
-                    mask_ & (~std::uint64_t{0} << (value + 1));
-                if (above == 0) return std::nullopt;
-                return static_cast<std::uint64_t>(__builtin_ctzll(above));
-            }
             const std::uint64_t cluster_index = high(value);
             const std::uint64_t offset = low(value);
             const auto iterator = clusters_.find(cluster_index);
             if (iterator != clusters_.end()
-                && !iterator->second->empty()
-                && offset < iterator->second->maximum()) {
+                && offset < iterator->second.maximum()) {
                 return combine(
                     cluster_index,
-                    *iterator->second->successor(offset)
+                    *iterator->second.successor(offset)
                 );
             }
             const auto next_cluster = summary_
                 ? summary_->successor(cluster_index) : std::nullopt;
             if (!next_cluster) return std::nullopt;
             return combine(
-                *next_cluster, clusters_.at(*next_cluster)->minimum()
+                *next_cluster, clusters_.at(*next_cluster).minimum()
             );
         }
 
@@ -172,35 +181,26 @@ class VanEmdeBoasTree {
         ) const {
             if (empty_ || value <= minimum_) return std::nullopt;
             if (value > maximum_) return maximum_;
-            if (small()) {
-                const std::uint64_t below =
-                    mask_ & ((std::uint64_t{1} << value) - 1);
-                if (below == 0) return std::nullopt;
-                return 63U - static_cast<std::uint64_t>(
-                    __builtin_clzll(below)
-                );
-            }
             const std::uint64_t cluster_index = high(value);
             const std::uint64_t offset = low(value);
             const auto iterator = clusters_.find(cluster_index);
             if (iterator != clusters_.end()
-                && !iterator->second->empty()
-                && offset > iterator->second->minimum()) {
+                && offset > iterator->second.minimum()) {
                 return combine(
                     cluster_index,
-                    *iterator->second->predecessor(offset)
+                    *iterator->second.predecessor(offset)
                 );
             }
             const auto previous_cluster = summary_
                 ? summary_->predecessor(cluster_index) : std::nullopt;
             if (!previous_cluster) return minimum_;
             return combine(
-                *previous_cluster, clusters_.at(*previous_cluster)->maximum()
+                *previous_cluster, clusters_.at(*previous_cluster).maximum()
             );
         }
     };
 
-    Node root_{BITS};
+    Subtree<BITS> root_;
     std::size_t size_ = 0;
     static constexpr std::uint64_t LIMIT =
         std::uint64_t{1} << BITS;
