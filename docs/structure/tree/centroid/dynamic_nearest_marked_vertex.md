@@ -87,8 +87,8 @@ auto distance = nearest.nearest_distance(u);
 - コンストラクタ: オブジェクト本体に固定長版は $O(\texttt{MAX_SIZE}\log \texttt{MAX_SIZE})$ を確保する。
 - `size`, `marked_count`, `is_marked`, `nearest_distance`: $O(1)$
 - `add_edge`: 本体に $O(1)$ の辺領域を追加する。
-- `build`: 作業用の `std::vector` に $O(n)$ を使う。`initially_marked` が `true` なら `std::multiset` のノードを合計 $O(n \log n)$ 個保存する。
-- `set_marked`, `mark`, `unmark`, `toggle`: 状態が変わる場合に本体の `std::multiset` のノードを $O(\log n)$ 個増減する。一時領域は $O(1)$ である。
+- `build`: 作業用の `std::vector` に $O(n)$ を使う。初回はマークの有無にかかわらず、頂点とその重心祖先の組ごとに最小ヒープの要素とその位置を保存する領域を合計 $O(n\log(n+1))$ 確保する。再構築時には重心分解と確保済みの領域を再利用する。
+- `set_marked`, `mark`, `unmark`, `toggle`: 状態が変わる場合は重心祖先ごとの最小ヒープを更新する。要素の移動に合わせて位置を記録するため、同じ距離の頂点が複数あっても対象を直接削除できる。更新時の追加領域は $O(1)$ である。
 
 ## 注意点
 

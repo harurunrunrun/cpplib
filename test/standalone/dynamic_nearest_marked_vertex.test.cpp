@@ -69,6 +69,25 @@ void test_contract(){
     }
     assert(thrown);
 
+    // Several vertices share the same distance to the center. Removing
+    // one must preserve the others, including after repeated builds.
+    DynamicNearestMarkedVertex<unsigned, 6> star;
+    for(int i = 1; i < 6; ++i) star.add_edge(0, i, i == 5 ? 0U : 3U);
+    star.build(true);
+    star.unmark(0);
+    star.unmark(5);
+    for(int i = 1; i < 5; ++i){
+        assert(star.nearest_distance(5) == 3U);
+        star.unmark(i);
+    }
+    assert(!star.nearest_distance(0));
+    star.build(true);
+    assert(star.marked_count() == 6 && star.nearest_distance(5) == 0U);
+    star.build();
+    assert(star.marked_count() == 0 && !star.nearest_distance(3));
+    star.toggle(2);
+    assert(star.nearest_distance(1) == 6U);
+
     Nearest overflow(3);
     constexpr long long half = std::numeric_limits<long long>::max() / 2 + 1;
     overflow.add_edge(0, 1, half);
