@@ -32,6 +32,8 @@ size_t mex(size_t version) const
 
 バージョン `version` における `value` の出現数、含まれる相異なる値の個数、MEX を返す。領域内の値がすべて含まれていれば `mex` は $U$ を返す。
 
+各バージョンの根と一緒に MEX を記録する。現在の MEX を挿入したときだけ木をたどって次の欠損値を求める。削除によって現在の MEX より小さい値の出現数が 0 になったときは、その値が新しい MEX になる。
+
 ## universe / version_count / node_count
 
 ```cpp
@@ -51,8 +53,8 @@ $U$ を領域の長さとする。
 | コンストラクタ | $O(U)$ | $O(U)$ |
 | `insert`, 含まれる値の `erase` | $O(\log U)$ | $O(\log U)$ |
 | 含まれない値の `erase` | $O(\log U)$ | $O(1)$ |
-| `count`, `mex` | $O(\log U)$ | $O(1)$ |
-| `distinct_size`, getter | $O(1)$ | $O(1)$ |
+| `count` | $O(\log U)$ | $O(1)$ |
+| `mex`, `distinct_size`, getter | $O(1)$ | $O(1)$ |
 
 ## 注意点
 
