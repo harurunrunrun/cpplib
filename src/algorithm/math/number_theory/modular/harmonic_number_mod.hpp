@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstdlib>
+#include <map>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -293,6 +294,27 @@ struct LiftedField{
 };
 
 template<int P>
+std::pair<Polynomial<P>, Polynomial<P>> block_samples(int first, int block, int count){
+    // F_k(x) = x(x+1)...(x+k-1), sampled at x = first + i*k.
+    // Each pair of adjacent samples gives one sample for length 2*k.
+    Polynomial<P> f{first, first + 1}, df{1, 1};
+    for(int k = 1; k < block; k *= 2){
+        const int size = 2 * k == block ? count : 2 * k + 1;
+        for(auto* samples: {&f, &df}){
+            const auto extra = polynomial_shift_samples<P>(*samples, k + 1, 2 * size - k - 1);
+            samples->insert(samples->end(), extra.begin(), extra.end());
+        }
+        for(int i = 0; i < size; ++i){
+            df[i] = df[2 * i] * f[2 * i + 1] + f[2 * i] * df[2 * i + 1];
+            f[i] = f[2 * i] * f[2 * i + 1];
+        }
+        f.resize(size);
+        df.resize(size);
+    }
+    return {std::move(f), std::move(df)};
+}
+
+template<int P>
 Modint<P> interval_sum(int first, int length){
     using Mint = Modint<P>;
     Mint product = 1, derivative = 0;
@@ -302,22 +324,7 @@ Modint<P> interval_sum(int first, int length){
         while(4 * block * block < length) block *= 2;
         const int count = length / block;
 
-        // F_k(x) = x(x+1)...(x+k-1), sampled at x = first + i*k.
-        // Each pair of adjacent samples gives one sample for length 2*k.
-        Polynomial<P> f{first, first + 1}, df{1, 1};
-        for(int k = 1; k < block; k *= 2){
-            const int size = 2 * k == block ? count : 2 * k + 1;
-            for(auto* samples: {&f, &df}){
-                const auto extra = polynomial_shift_samples<P>(*samples, k + 1, 2 * size - k - 1);
-                samples->insert(samples->end(), extra.begin(), extra.end());
-            }
-            for(int i = 0; i < size; ++i){
-                df[i] = df[2 * i] * f[2 * i + 1] + f[2 * i] * df[2 * i + 1];
-                f[i] = f[2 * i] * f[2 * i + 1];
-            }
-            f.resize(size);
-            df.resize(size);
-        }
+        auto [f, df] = block_samples<P>(first, block, count);
         for(int i = 0; i < count; ++i){
             derivative = derivative * f[i] + product * df[i];
             product *= f[i];
@@ -330,16 +337,25 @@ Modint<P> interval_sum(int first, int length){
     const int last = first + length - 1;
     std::uint64_t f[2]{1, 1}, df[2]{};
     std::uint64_t x = std::uint64_t(first) * last;
-    for(int i = 0; i < length / 2; i += 2){
-        // x < P + 4096 * 1048576, so both products fit in 64 bits.
-        if((i & 4095) == 0) x %= P;
+    int i = 0;
+    for(; i + 4 <= length / 2; i += 4){
+        // Combine two consecutive products a,b as (a+b)/(a*b).
+        // a,b < P + 1024 * 2^20, so df*(a*b mod P) + f*(a+b) fits in 64 bits.
+        if((i & 1023) == 0) x %= P;
+        for(int j = 0; j < 2; ++j){
+            const auto a = x + 2 * j * (length - 1 - 2 * i - 2 * j);
+            const auto b = a + (length - 2 - 2 * i - 4 * j);
+            const auto y = a * b % P;
+            df[j] = (df[j] * y + f[j] * (a + b)) % P;
+            f[j] = f[j] * y % P;
+        }
+        x += 4 * (length - 5 - 2 * i);
+    }
+    for(; i < length / 2; ++i){
+        x %= P;
         df[0] = (df[0] * x + f[0]) % P;
         f[0] = f[0] * x % P;
-        if(i + 1 == length / 2) break;
         x += length - 2 - 2 * i;
-        df[1] = (df[1] * x + f[1]) % P;
-        f[1] = f[1] * x % P;
-        x += length - 4 - 2 * i;
     }
     const Mint sum = Mint(first) + Mint(last);
     for(int j = 0; j < 2; ++j){
@@ -355,25 +371,82 @@ Modint<P> interval_sum(int first, int length){
     return derivative / product;
 }
 
+// Reuse the same F_B and F'_B samples in every interval. A shift by
+// left/B gives all complete blocks starting at left+1, left+1+B, ...
+template<int P, int Block>
+Polynomial<P> refine(int left, int right, Modint<P> initial){
+    using Mint = Modint<P>;
+    static const auto samples = block_samples<P>(1, Block, Block + 1);
+    const Mint start = Mint(left) / Mint(Block);
+    const int count = (right - left) / Block;
+    const auto f = polynomial_shift_samples<P>(samples.first, start, count);
+    const auto df = polynomial_shift_samples<P>(samples.second, start, count);
+    const auto inv = polynomial_internal::batch_inverse<P>(f);
+    Polynomial<P> table(count + 1);
+    table[0] = initial;
+    for(int i = 0; i < count; ++i) table[i + 1] = table[i] + df[i] * inv[i];
+    return table;
+}
+
+template<int P>
+Modint<P> correct(Modint<P> result, int boundary, int n){
+    if(n > boundary) result += interval_sum<P>(boundary + 1, n - boundary);
+    if(n < boundary) result -= interval_sum<P>(n + 1, boundary - n);
+    return result;
+}
+
 template<int MOD>
 Modint<MOD> evaluate(int n){
-    constexpr int weight = (std::bit_width(static_cast<unsigned>(MOD)) + 11) / 12;
     constexpr auto size = transform_size(MOD);
     constexpr int grid = size.first;
     constexpr int degree = size.second;
+    // Each coarse interval contains at most 2*block complete blocks.
+    constexpr int block = []{
+        int b = 1;
+        while(2LL * b * b * grid < MOD) b *= 2;
+        return b;
+    }();
+    using Mint = Modint<MOD>;
+    if(n <= block) return interval_sum<MOD>(1, n);
 
-    if(2LL * n * grid < MOD) return interval_sum<MOD>(1, n);
-
-    // For m^2 <= 64*grid, both the direct symmetric square and storage
-    // for all tables up to m take O(grid). In particular m <= 256.
+    // Bound the work of a single symmetric square and the total size
+    // of the small denominator tables by O(grid).
     constexpr int limit = []{
         int m = 1;
-        while(m < grid - 1 && (m + 1) * (m + 1) <= 64 * grid) ++m;
+        while(m < std::min(grid - 1, 256) && (m + 1) * (m + 1) <= 144 * grid) ++m;
         return m;
     }();
-    static_assert(limit <= 256);
     static thread_local std::array<Polynomial<MOD>, limit + 1> cached;
     static thread_local Polynomial<MOD> prefix;
+
+    auto coarse = [](int index){
+        if(prefix.empty()){
+            if constexpr(degree == 1 && std::has_single_bit(static_cast<unsigned>(grid))){
+                prefix = bucket_prefix<MOD>(grid);
+            }else{
+                constexpr LiftedField<MOD, degree> field;
+                prefix = field.prefix(grid);
+            }
+        }
+        return prefix[index];
+    };
+
+    // Region j covers floor(j*p/grid) <= n < floor((j+1)*p/grid).
+    // Keep a bounded number of answers until its finer table pays off.
+    struct Region{
+        std::vector<std::pair<int, Mint>> points;
+        Polynomial<MOD> table;
+    };
+    static thread_local std::map<int, Region> regions;
+    const int region = (1LL * (n + 1) * grid - 1) / MOD;
+    auto& local = regions[region];
+    const int left = 1LL * region * MOD / grid;
+    auto lookup = [&]{
+        const int last = static_cast<int>(local.table.size()) - 1;
+        const int k = std::min((n - left + block / 2) / block, last);
+        return correct<MOD>(local.table[k], left + k * block, n);
+    };
+    if(!local.table.empty()) return lookup();
 
     // Approximate n/P by j/m. A cached prefix only costs the correction.
     long long best = n;
@@ -389,31 +462,49 @@ Modint<MOD> evaluate(int n){
             boundary = end;
         }
     };
+    Mint result = 0;
+    for(const auto& [point, value]: local.points){
+        const int distance = std::abs(n - point);
+        if(distance < best){
+            best = distance;
+            boundary = point;
+            result = value;
+        }
+    }
+    if(best <= block) return correct<MOD>(result, boundary, n);
+
+    // Prefer cheaper small denominators until the tables start to see reuse.
+    static thread_local int searches = 0;
+    const int weight = searches < 16 ? (std::bit_width(static_cast<unsigned>(MOD)) + 11) / 12 : 2;
+    if(searches < 16) ++searches;
     consider(grid, prefix.empty() ? 1LL * grid * grid : 0);
-    for(int m = 2; m <= limit; ++m){
+    // Smaller denominators would round n*m/p to zero.
+    const int first = (MOD + 2LL * n - 1) / (2LL * n);
+    for(int m = first; m <= limit; ++m){
         const long long penalty = cached[m].empty() ? 1LL * m * m * weight * weight : 0;
         if(penalty < best) consider(m, penalty);
     }
 
-    if(denominator == 1) return interval_sum<MOD>(1, n);
-    Modint<MOD> result;
-    if(denominator == grid){
-        if(prefix.empty()){
-            if constexpr(degree == 1 && std::has_single_bit(static_cast<unsigned>(grid))){
-                prefix = bucket_prefix<MOD>(grid);
-            }else{
-                constexpr LiftedField<MOD, degree> field;
-                prefix = field.prefix(grid);
-            }
-        }
-        result = prefix[index];
-    }else{
+    // Charge only expensive corrections or new tables to this region.
+    // After at most 64 such answers a single shift covers the whole region.
+    const bool build = denominator == grid ? prefix.empty()
+                                           : denominator > 1 && cached[denominator].empty();
+    const bool store = best > block || build;
+    if(store && local.points.size() == 64){
+        const int right = 1LL * (region + 1) * MOD / grid;
+        local.table = refine<MOD, block>(left, right, coarse(region));
+        return lookup();
+    }
+
+    if(denominator == grid && grid > 1){
+        result = coarse(index);
+    }else if(denominator > 1){
         auto& table = cached[denominator];
         if(table.empty()) table = bucket_prefix<MOD>(denominator);
         result = table[index];
     }
-    if(n > boundary) result += interval_sum<MOD>(boundary + 1, n - boundary);
-    if(n < boundary) result -= interval_sum<MOD>(n + 1, boundary - n);
+    result = correct<MOD>(result, boundary, n);
+    if(store) local.points.emplace_back(n, result);
     return result;
 }
 

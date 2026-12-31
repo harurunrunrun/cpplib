@@ -24,20 +24,33 @@ def main() -> None:
         for n in fixed + rng.sample(range(p), 64):
             cases.append((p, n, sums[n]))
 
-    for p in (998244353, 1000000007, 2147483647):
+    for p, m, block, limit in (
+        (998244353, 512, 1024, 262144),
+        (1000000007, 504, 1024, 1048576),
+        (2147483647, 768, 2048, 1048576),
+    ):
         # Eisenstein's congruence gives H_{(p-1)/2} = -2 q_p(2) modulo p.
         half = p // 2
         quotient = (pow(2, p - 1, p * p) - 1) // p
-        limit = 262144 if p == 998244353 else 1048576
         value = -2 * quotient % p
         start = half
         offsets = [0, 1, 2, 3, 4, 5, 1023, 8191, 8192, 8193, 8194, 10007]
-        for offset in offsets + [limit - 1, limit, limit + 1, limit + 2, limit + 3]:
+        # Revisit one region at distinct points, then check both sides of a block boundary.
+        offsets += [limit - 1, limit, limit + 1, limit + 2, limit + 3]
+        offsets += [limit + 3001 * i for i in range(1, 81)]
+        left = (m // 2 - 1) * p // m
+        edge = half - left - block
+        offsets += [edge - 1, edge, edge + 1]
+        for offset in offsets:
             end = half - offset
-            value = (value - sum(pow(i, -1, p) for i in range(end + 1, start + 1))) % p
+            num, den = 0, 1
+            for i in range(end + 1, start + 1):
+                num = (num * i + den) % p
+                den = den * i % p
+            value = (value - num * pow(den, -1, p)) % p
             cases.append((p, end, value))
             start = end
-        cases.extend([(p, p - 2, 1), (p, p - 1, 0)])
+        cases.extend([(p, p - 1 - end, value), (p, p - 2, 1), (p, p - 1, 0)])
 
     # Reference values from the linear recurrence A_i = i*A_(i-1) + (i-1)!, H_i = A_i/i!.
     cases.extend([
