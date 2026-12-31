@@ -46,7 +46,9 @@ struct DisjointSparseTable{
             std::fill(row + _n, row + MAX_SIZE, identity);
         }
         std::copy(v.begin(), v.end(), data.begin());
-        for(int k = 1; k < LOG; k++){
+        // Both halves of a length-two block are singletons.
+        if constexpr(LOG > 1) std::copy(v.begin(), v.end(), data.begin() + MAX_SIZE);
+        for(int k = 2; k < LOG; k++){
             const std::size_t half = std::size_t(1) << (k - 1);
             const std::size_t block = half * 2;
             for(std::size_t offset = 0; offset < static_cast<std::size_t>(_n); offset += block){
@@ -141,10 +143,9 @@ struct DisjointSparseTable<Monoid, -1>{
         }
         LOG = 1 + static_cast<int>(std::bit_width(static_cast<unsigned>(_n > 0 ? _n - 1 : 0)));
         data.assign(static_cast<std::size_t>(LOG) * _n, Monoid.e());
-        for(int i = 0; i < _n; i++){
-            table(0, i) = v[i];
-        }
-        for(int k = 1; k < LOG; k++){
+        std::copy(v.begin(), v.end(), data.begin());
+        if(LOG > 1) std::copy(v.begin(), v.end(), data.begin() + _n);
+        for(int k = 2; k < LOG; ++k){
             const std::size_t half = std::size_t(1) << (k - 1);
             const std::size_t block = half * 2;
             for(std::size_t offset = 0; offset < static_cast<std::size_t>(_n); offset += block){
