@@ -31,11 +31,18 @@ namespace detail {
 ){
     const std::size_t size = left.size();
     std::vector<std::vector<long double>> result(size, std::vector<long double>(size, 0.0L));
-    for(std::size_t row = 0; row < size; ++row){
-        for(std::size_t middle = 0; middle < size; ++middle){
+    // Each entry still accumulates in increasing middle-index order.
+    // Reuse the nonzero columns of one right-hand row for all left rows.
+    std::vector<std::size_t> columns;
+    columns.reserve(size);
+    for(std::size_t middle = 0; middle < size; ++middle){
+        columns.clear();
+        for(std::size_t column = 0; column < size; ++column){
+            if(right[middle][column] != 0.0L) columns.push_back(column);
+        }
+        for(std::size_t row = 0; row < size; ++row){
             if(left[row][middle] == 0.0L) continue;
-            for(std::size_t column = 0; column < size; ++column){
-                if(right[middle][column] == 0.0L) continue;
+            for(const std::size_t column : columns){
                 const long double term = left[row][middle] * right[middle][column];
                 result[row][column] = checked_nonnegative_weight_sum(result[row][column], term);
             }
@@ -123,14 +130,15 @@ public:
     normalize_columns(matrix);
 
     for(std::size_t iteration = 0; iteration < maximum_iterations; ++iteration){
-        std::vector<std::vector<long double>> expanded = matrix;
-        for(std::size_t power = 1; power < expansion_power; ++power){
+        auto expanded = detail::multiply_stochastic_matrices(matrix, matrix);
+        for(std::size_t power = 2; power < expansion_power; ++power){
             expanded = detail::multiply_stochastic_matrices(expanded, matrix);
         }
         for(std::size_t column = 0; column < vertex_count; ++column){
             std::size_t maximum_row = 0;
-            long double maximum_value = -1.0L;
+            long double maximum_value = 0.0L;
             for(std::size_t row = 0; row < vertex_count; ++row){
+                if(expanded[row][column] == 0.0L) continue;
                 const long double value = std::pow(expanded[row][column], inflation);
                 if(!std::isfinite(value)){
                     throw std::overflow_error("Markov inflation overflowed");
@@ -179,7 +187,7 @@ public:
         if(root_label[root] == vertex_count) root_label[root] = result.community_count++;
         result.labels[vertex] = root_label[root];
     }
-    result.modularity = community_modularity(vertex_count, edges, result.labels);
+    result.modularity = detail::canonical_modularity(graph, result.labels, result.community_count);
     result.transition_matrix = std::move(matrix);
     return result;
 }

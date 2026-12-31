@@ -137,6 +137,17 @@ void boundary_tests(){
     require(normalized.labels == aggregated.labels);
     require(normalized.transition_matrix == aggregated.transition_matrix);
 
+    // At power three, the middle vertex reaches either endpoint with
+    // probability 1/2. Both inflated values are below the threshold,
+    // so only the first maximum survives. Vertex 3 stays isolated.
+    const auto sparse = markov_clustering(
+        4, {{0, 1, 1.0L}, {1, 2, 1.0L}}, 3, 2.0L, 0.0L, 0.5L, 1
+    );
+    require(sparse.transition_matrix == std::vector<std::vector<long double>>{
+        {0, 1, 0, 0}, {1, 0, 1, 0}, {0, 0, 0, 0}, {0, 0, 0, 1}
+    });
+    require(sparse.labels == std::vector<std::size_t>({0, 0, 0, 1}));
+
     const auto large = markov_clustering(2, {{0, 1, maximum / 4.0L}}, 2, 2.0L, 1.0L, 0.0L, 2);
     check_result(2, {{0, 1, maximum / 4.0L}}, large, 2);
 }
