@@ -27,7 +27,27 @@ int count_naive(const std::vector<int>& values, int x){
     return static_cast<int>(std::count(values.begin(), values.end(), x));
 }
 
+void check_count_less_after_erase(){
+    PersistentBinaryTrie<unsigned, 3, 25, 7> trie;
+    int v = trie.insert(0, 0);
+    v = trie.insert(v, 4);
+    v = trie.insert(v, 7);
+    const int saved = trie.insert(v, 7);
+    const int once = trie.erase(saved, 7);
+    const int twice = trie.erase(once, 7);
+    for(unsigned mask = 0; mask < 8; ++mask){
+        for(unsigned x = 0; x < 8; ++x){
+            const int base = (mask < x) + ((4U ^ mask) < x);
+            const int extra = (7U ^ mask) < x;
+            assert(trie.count_less(twice, x, mask) == base);
+            assert(trie.count_less(once, x, mask) == base + extra);
+            assert(trie.count_less(saved, x, mask) == base + 2 * extra);
+        }
+    }
+}
+
 int main(){
+    check_count_less_after_erase();
     int input_q;
     if(std::cin >> input_q){
         PersistentBinaryTrie<int, 20> trie;
