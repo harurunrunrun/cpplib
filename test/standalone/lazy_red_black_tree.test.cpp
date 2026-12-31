@@ -56,7 +56,34 @@ void check_all(LazyRedBlackTree<int, range_add_sum>& tree, const std::map<int, l
     }
 }
 
+long long mapping_assign(long long f, long long x, long long len){
+    return f == -1 ? x : f * len;
+}
+long long composition_assign(long long f, long long g){ return f == -1 ? g : f; }
+long long id_assign(){ return -1; }
+constexpr Monoid_Act_Len<op_sum, e_sum, mapping_assign, composition_assign, id_assign> range_assign_sum;
+
+void check_pending_assignments(){
+    LazyRedBlackTree<int, range_assign_sum> tree;
+    for(int i = 0; i < 16; ++i) tree.insert(2 * i, i);
+    tree.apply(4, 26, 3);
+    tree.all_apply(7);
+    assert(tree.prod(6, 18) == 42);
+    assert(tree.prod(7, 8) == 0);
+    tree.apply(8, 16, 2);
+    assert(tree.prod(5, 19) == 29);
+    assert(tree.prod(5, 19) == 29);
+    assert(tree.all_prod() == 92);
+    tree.erase(10);
+    tree.insert(11, 5);
+    tree.set(6, 0);
+    assert(tree.prod(5, 19) == 25);
+    assert(tree.get(14) == 2);
+    assert(tree.all_prod() == 88);
+}
+
 int main(){
+    check_pending_assignments();
     int input_q;
     if(std::cin >> input_q){
         LazyRedBlackTree<int, range_add_sum> tree;
