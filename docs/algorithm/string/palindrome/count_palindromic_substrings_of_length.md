@@ -3,7 +3,7 @@ title: Count Fixed-Length Palindromic Substrings (固定長回文部分文字列
 documentation_of: ../../../../src/algorithm/string/palindrome/count_palindromic_substrings_of_length.hpp
 ---
 
-指定した長さの回文部分文字列を、開始位置ごとに数える。Manacher 法の半径が必要な長さに達する中心を数える。
+指定した長さの回文部分文字列を、開始位置ごとに数える。
 
 ## API
 
@@ -27,6 +27,12 @@ $N$ を `text` の長さとする。
 | API | 時間計算量 | 追加空間計算量 |
 | --- | --- | --- |
 | `count_palindromic_substrings_of_length(text, length)` | $O(N)$ | $O(N)$ |
+
+長さ 1 なら文字列長を返す。長さ 2〜5 は両端から最大 2 組を比較する。開始位置の候補が 4 個以下の場合も、各候補を両端から直接調べる。
+
+それ以外で文字列を 2 文字ずらして重なる部分が一致する場合、偶数位置同士と奇数位置同士の文字はそれぞれ等しい。このため奇数長の部分文字列はすべて回文となり、偶数長では先頭 2 文字が等しい場合に限りすべて回文となる。ここまでの処理に必要な追加空間は $O(1)$ である。
+
+残りの場合は Manacher 法を用いる。長さ $K$ の部分文字列が収まる中心だけを調べ、半径が $K - \lfloor K / 2 \rfloor$ 以上のものを数える。
 
 ## 注意点
 
