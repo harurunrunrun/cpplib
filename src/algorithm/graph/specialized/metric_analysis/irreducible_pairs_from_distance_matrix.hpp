@@ -31,7 +31,7 @@ irreducible_pairs_from_distance_matrix(
                 "irreducible_pairs_from_distance_matrix nonzero diagonal"
             );
         }
-        for(int other = 0; other < vertex_count; ++other){
+        for(int other = vertex + 1; other < vertex_count; ++other){
             if(distances[static_cast<std::size_t>(vertex)]
                         [static_cast<std::size_t>(other)] < 0 ||
                distances[static_cast<std::size_t>(vertex)]
@@ -45,30 +45,33 @@ irreducible_pairs_from_distance_matrix(
         }
     }
 
+    // The sum of two nonnegative long long values fits in unsigned long long.
+    using Distance = unsigned long long;
     std::vector<std::pair<int, int>> result;
     for(int left = 0; left < vertex_count; ++left){
+        const auto& a = distances[left];
         for(int right = left + 1; right < vertex_count; ++right){
+            const auto& b = distances[right];
+            const Distance direct = static_cast<Distance>(a[right]);
+            // Symmetry lets us scan two contiguous rows. Exclude the endpoints
+            // outside the inner loop, since both would give equality.
             bool irreducible = true;
-            for(int middle = 0; middle < vertex_count; ++middle){
-                if(middle == left || middle == right) continue;
-                const __int128_t through_middle =
-                    static_cast<__int128_t>(
-                        distances[static_cast<std::size_t>(left)]
-                                 [static_cast<std::size_t>(middle)]
-                    ) +
-                    distances[static_cast<std::size_t>(middle)]
-                             [static_cast<std::size_t>(right)];
-                const long long direct =
-                    distances[static_cast<std::size_t>(left)]
-                             [static_cast<std::size_t>(right)];
-                if(through_middle < direct)[[unlikely]]{
-                    throw std::invalid_argument(
-                        "irreducible_pairs_from_distance_matrix "
-                        "triangle inequality violation"
-                    );
+            const auto scan = [&](int begin, int end){
+                for(int middle = begin; middle < end; ++middle){
+                    const Distance through =
+                        static_cast<Distance>(a[middle]) + static_cast<Distance>(b[middle]);
+                    if(through < direct)[[unlikely]]{
+                        throw std::invalid_argument(
+                            "irreducible_pairs_from_distance_matrix "
+                            "triangle inequality violation"
+                        );
+                    }
+                    irreducible &= through != direct;
                 }
-                if(through_middle == direct) irreducible = false;
-            }
+            };
+            scan(0, left);
+            scan(left + 1, right);
+            scan(right + 1, vertex_count);
             if(irreducible) result.emplace_back(left, right);
         }
     }
