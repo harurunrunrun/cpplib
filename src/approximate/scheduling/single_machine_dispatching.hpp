@@ -228,12 +228,58 @@ SingleMachineSchedule<Time> least_work_remaining_schedule(
     using namespace scheduling_internal;
     const auto release = normalized_release_time(release_time, processing_time.size());
     validate_processing_and_release(processing_time, release);
-    return nonpreemptive_dispatch(processing_time, release,
-        [&](std::size_t first, std::size_t second, const Time&){
-            return std::tie(processing_time[first], first)
-                < std::tie(processing_time[second], second);
+    const auto earlier = [&](std::size_t first, std::size_t second){
+        return std::tie(processing_time[first], first)
+            < std::tie(processing_time[second], second);
+    };
+    const std::size_t job_count = processing_time.size();
+    if(job_count < 16){
+        return nonpreemptive_dispatch(processing_time, release,
+            [&](std::size_t first, std::size_t second, const Time&){
+                return earlier(first, second);
+            }
+        );
+    }
+
+    SingleMachineSchedule<Time> result;
+    result.order.reserve(job_count);
+    result.start_time.resize(job_count);
+    result.completion_time.resize(job_count);
+    Time current{};
+    const auto run = [&](std::size_t job){
+        result.order.push_back(job);
+        result.start_time[job] = current;
+        current = checked_time_add(current, processing_time[job]);
+        result.completion_time[job] = current;
+    };
+
+    std::vector<std::size_t> arrivals(job_count);
+    std::iota(arrivals.begin(), arrivals.end(), std::size_t{0});
+    if(release_time.empty()){
+        std::sort(arrivals.begin(), arrivals.end(), earlier);
+        for(const std::size_t job: arrivals) run(job);
+    }else{
+        std::sort(arrivals.begin(), arrivals.end(), [&](std::size_t a, std::size_t b){
+            return std::tie(release[a], a) < std::tie(release[b], b);
+        });
+        // Unlike time-dependent dispatch rules, waiting jobs keep their priority.
+        const auto later = [&](std::size_t a, std::size_t b){ return earlier(b, a); };
+        std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(later)> ready(later);
+        std::size_t next = 0;
+        while(next < job_count || !ready.empty()){
+            if(ready.empty() && current < release[arrivals[next]]){
+                current = release[arrivals[next]];
+            }
+            while(next < job_count && !(current < release[arrivals[next]])){
+                ready.push(arrivals[next++]);
+            }
+            const std::size_t job = ready.top();
+            ready.pop();
+            run(job);
         }
-    );
+    }
+    result.makespan = current;
+    return result;
 }
 
 template<class Time>

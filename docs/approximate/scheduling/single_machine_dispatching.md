@@ -47,7 +47,7 @@ auto schedule = shortest_remaining_processing_time_schedule(
 least_work_remaining_schedule(processing_time, release_time = {});
 ```
 
-利用可能なジョブの処理時間が最小のものを選ぶ Least Work Remaining。時間計算量は $O(N^2)$、追加空間計算量は $O(N)$。リリース時刻付きの割込みなし問題に対するヒューリスティックである。
+利用可能なジョブの処理時間が最小のものを選ぶ Least Work Remaining。処理時間が同じなら、リリース時刻によらずジョブ番号が小さい方を選ぶ。リリース時刻が指定された場合は到着順にジョブを優先度付きキューに追加する。待機中のジョブがなければ次のリリース時刻まで進める。リリース時刻が省略された場合は処理時間とジョブ番号の順に一度だけ整列する。16 件未満では直接走査する。時間計算量は $O(N\log N)$、追加空間計算量は $O(N)$。リリース時刻付きの割込みなし問題に対するヒューリスティックである。
 
 ## `minimum_slack_time_schedule`
 
