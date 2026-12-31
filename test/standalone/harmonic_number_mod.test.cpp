@@ -3,6 +3,7 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
 
 #include "../../src/algorithm/math/number_theory/modular/harmonic_number_mod.hpp"
 
@@ -13,6 +14,9 @@ void test_small(){
         if(n) sum += Modint<MOD>(n).inv();
         assert(math::harmonic_number_mod<MOD>(n) == sum);
     }
+    assert(math::harmonic_numbers_mod<MOD>({}).empty());
+    const auto batch = math::harmonic_numbers_mod<MOD>({MOD - 1, 1, 0, 1});
+    assert(batch[0] == sum && batch[1] == 1 && batch[2] == 0 && batch[3] == 1);
     for(int n: {-1, MOD}){
         bool thrown = false;
         try{
@@ -21,6 +25,35 @@ void test_small(){
             thrown = true;
         }
         assert(thrown);
+        thrown = false;
+        try{
+            (void)math::harmonic_numbers_mod<MOD>({0, n});
+        }catch(const std::out_of_range&){
+            thrown = true;
+        }
+        assert(thrown);
+    }
+}
+
+template<int P>
+void test_repeated_and_batch(){
+    using Mint = Modint<P>;
+    std::vector<Mint> sums(60001);
+    for(int i = 1; i <= 60000; ++i) sums[i] = sums[i - 1] + Mint(i).inv();
+
+    // Repeated queries in one small interval exercise both levels of tables.
+    for(int i = 0; i <= 60000; ++i){
+        assert(math::harmonic_number_mod<P>(i) == sums[i]);
+    }
+    for(int count: {1, 2048, 10000}){
+        std::vector<long long> queries;
+        std::vector<Mint> expected;
+        for(int i = 0; i < count; ++i){
+            const int n = 349 + (i * 7919) % 59000;
+            queries.push_back(i % 2 ? P - 1 - n : n);
+            expected.push_back(sums[n]);
+        }
+        assert(math::harmonic_numbers_mod<P>(queries) == expected);
     }
 }
 
@@ -30,6 +63,9 @@ int main(){
     test_small<17>();
     test_small<101>();
     test_small<1427>(); // Odd transform length in the quadratic extension.
+
+    test_repeated_and_batch<998244353>();
+    test_repeated_and_batch<1000000007>();
 
     int q;
     if(!(std::cin >> q)) return 0;
