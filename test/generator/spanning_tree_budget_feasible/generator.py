@@ -57,6 +57,20 @@ def main() -> None:
         (3, [(0, 1, -7), (1, 2, 3), (0, 2, 20)], -5),
         (4, [(0, 1, 1), (2, 3, 1)], 100),
     ]
+    low, high = -(1 << 63), (1 << 63) - 1
+    cases.extend([
+        (3, [(0, 1, high), (1, 2, high)], high),
+        (3, [(0, 1, low), (1, 2, low)], low),
+        (4, [(0, 1, low), (1, 2, low), (2, 3, high)], low),
+        (4, [(0, 1, 1), (1, 2, 1)], high),
+        (3, [(0, 0, low), (0, 1, 1), (0, 1, -1)], high),
+    ])
+    # Cross the radix-sort boundary with parallel edges spanning the signed range.
+    parallel = [(0, 1, high), (1, 2, high)] * 2048 + [(0, 1, low)]
+    cases.extend([(3, parallel, -1), (3, parallel, -2)])
+    descending = [(0, 2, high), (1, 2, 5), (0, 1, 5), (0, 1, -4)]
+    cases.extend([(3, descending, 1), (3, descending, 0)])
+
     source = random.Random(31001)
     for _ in range(120):
         vertex_count = source.randint(1, 12)
