@@ -5,6 +5,7 @@
 #include "../../array/static_or_vector.hpp"
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -150,18 +151,6 @@ private:
         return root;
     }
 
-    int insert_rec(int root, const Key& key){
-        if(root == -1) return new_node(key);
-        root = make_mutable(root);
-        const auto current_node_index_3 = static_cast<std::size_t>(root);
-        if(comp(key, nodes[current_node_index_3].key)){
-            nodes[current_node_index_3].left = insert_rec(nodes[current_node_index_3].left, key);
-        }else{
-            nodes[current_node_index_3].right = insert_rec(nodes[current_node_index_3].right, key);
-        }
-        return fix_up(root);
-    }
-
     int min_node(int root) const{
         while(nodes[static_cast<std::size_t>(root)].left != -1){
             root = nodes[static_cast<std::size_t>(root)].left;
@@ -258,9 +247,10 @@ public:
         check_version(version);
         int node = roots[static_cast<std::size_t>(version)];
         while(node != -1){
-            const auto current_node_index_4 = static_cast<std::size_t>(node);
-            if(equal_key(nodes[current_node_index_4].key, key)) return true;
-            node = comp(key, nodes[current_node_index_4].key) ? nodes[current_node_index_4].left : nodes[current_node_index_4].right;
+            const auto& current = nodes[static_cast<std::size_t>(node)];
+            if(comp(current.key, key)) node = current.right;
+            else if(comp(key, current.key)) node = current.left;
+            else return true;
         }
         return false;
     }
@@ -269,11 +259,35 @@ public:
         check_version(version);
         check_version_capacity();
         int root = roots[static_cast<std::size_t>(version)];
-        if(contains(key, version)) return register_root(root);
+        // A red-black tree has height at most twice the bit width of its size.
+        struct Step{ int node; bool left; };
+        std::array<Step, 2 * std::numeric_limits<int>::digits> path;
+        std::size_t depth = 0;
+        for(int node = root; node != -1; ){
+            const auto& current = nodes[static_cast<std::size_t>(node)];
+            if(comp(current.key, key)){
+                path[depth++] = {node, false};
+                node = current.right;
+            }else if(comp(key, current.key)){
+                path[depth++] = {node, true};
+                node = current.left;
+            }else{
+                return register_root(root);
+            }
+        }
+
         int checkpoint = used;
         mutation_begin = checkpoint;
         try{
-            root = insert_rec(root, key);
+            // Copy only after ruling out a duplicate. Store indices across reallocations.
+            root = new_node(key);
+            while(depth > 0){
+                const auto [node, left] = path[--depth];
+                const int parent = copy_node(node);
+                if(left) nodes[static_cast<std::size_t>(parent)].left = root;
+                else nodes[static_cast<std::size_t>(parent)].right = root;
+                root = fix_up(parent);
+            }
             nodes[static_cast<std::size_t>(root)].red = false;
             return register_root(root);
         }catch(...){

@@ -73,6 +73,25 @@ void capacity_self_test(){
     assert(tree.empty(v3));
     assert((tree.to_vector(v2) == std::vector<int>{1, 2}));
 
+    // A duplicate in a full tree must only consume a version, even after a failed insert.
+    PersistentRedBlackSet<int, 3, 6> full;
+    const int first = full.insert(4);
+    const int second = full.insert(2, first);
+    const int duplicate = full.insert(2, second);
+    assert(duplicate == 3);
+    assert((full.to_vector(duplicate) == std::vector<int>{2, 4}));
+    thrown = false;
+    try{
+        full.insert(3, second);
+    }catch(const std::runtime_error&){
+        thrown = true;
+    }
+    assert(thrown);
+    const int branch = full.insert(4, first);
+    assert(branch == 4);
+    assert((full.to_vector(branch) == std::vector<int>{4}));
+    assert((full.to_vector(second) == std::vector<int>{2, 4}));
+
     PersistentRedBlackSet<int, 8, 2> version_limited;
     int only = version_limited.insert(7);
     thrown = false;
