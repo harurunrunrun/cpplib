@@ -53,6 +53,26 @@ bool fixed_tests() {
         return false;
     }
 
+    // The middle pair is reached first. Four bridges tie at distance 9.
+    // After adding 2 -> 0, the next bridge still starts at 2, not at 0 or 1.
+    const NsgIndex<int, 2> pairs(
+        {{1, 9}, {0, 9}, {1, 0}, {0, 0}, {0, -9}, {1, -9}}, 1, 1
+    );
+    if(pairs.navigation_point() != 2
+       || pairs.outgoing(2) != std::vector<std::size_t>{3, 0, 5}
+       || pairs.outgoing(3) != std::vector<std::size_t>{2}){
+        return false;
+    }
+
+    // Equal distances at the candidate cutoff and during repeated repairs.
+    const NsgIndex<int, 2> duplicates(
+        std::vector<std::array<int, 2>>(9, {0, 0}), 2, 2
+    );
+    if(duplicates.outgoing(0) != std::vector<std::size_t>{1, 2, 3, 4, 5, 6, 7, 8}
+       || duplicates.outgoing(8) != std::vector<std::size_t>{0, 1}){
+        return false;
+    }
+
     const std::vector<std::vector<double>> dynamic_points{
         {0.0, 0.0, 0.0, 0.0},
         {0.0, 1.0, 0.0, 1.0},
