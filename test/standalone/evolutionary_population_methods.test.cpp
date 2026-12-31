@@ -142,6 +142,33 @@ std::vector<long long> run_case(std::size_t dimension, Engine& random){
     };
 }
 
+void test_cma_covariance(){
+    Engine random(42);
+    std::size_t calls = 0;
+    Point first_best;
+    // The top three include a tie and are not in sampling order.
+    const auto evaluate = [&](const Point& point){
+        const int scores[] = {3, 1, 2, 0, 4, 0, 5};
+        if(calls == 3) first_best = point;
+        return scores[calls++ % 7];
+    };
+    const auto result = approximate::evolutionary::cma_es(
+        Point(3, 0.0), Point{-1.0, 0.0, -1.0}, Point{1.0, 0.0, 1.0},
+        evaluate, 5, 7, 0.2, random
+    );
+    assert(calls == 35);
+    assert(result.individual == first_best);
+    const auto& covariance = result.covariance;
+    for(std::size_t i = 0; i < 3; ++i){
+        assert(covariance[i][i] > 0.0);
+        if(i != 1){
+            assert(covariance[1][i] == 0.0);
+            assert(covariance[i][1] == 0.0);
+        }
+    }
+    assert(std::abs(covariance[0][2] - covariance[2][0]) < 1e-12);
+}
+
 void edge_case_tests(){
     Engine random(17);
     const auto evaluate = [](const Point&){ return 0; };
@@ -178,6 +205,7 @@ int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     edge_case_tests();
+    test_cma_covariance();
     std::size_t case_count;
     if(!(std::cin >> case_count)) return 0;
     Engine random(0xE701A11ULL);

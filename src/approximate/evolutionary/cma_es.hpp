@@ -35,7 +35,7 @@ namespace cma_es_detail {
 
 template<class Real>
 std::vector<std::vector<Real>> cholesky(
-    std::vector<std::vector<Real>> covariance
+    const std::vector<std::vector<Real>>& covariance
 ){
     const std::size_t dimension = covariance.size();
     std::vector<std::vector<Real>> factor(
@@ -163,18 +163,20 @@ auto cma_es(
     std::optional<Score> best_score;
     std::normal_distribution<Real> normal(Real{}, Real{1});
 
+    std::vector<Individual> normalized_steps(
+        population_size, Individual(dimension)
+    );
+    Individual z(dimension);
+    Individual row_weights(mu);
+    std::vector<const Real*> selected(mu);
     for(std::size_t generation = 0; generation < generations; ++generation){
         const auto factor = cma_es_detail::cholesky(covariance);
         std::vector<Individual> population(
             population_size, Individual(dimension)
         );
-        std::vector<Individual> normalized_steps(
-            population_size, Individual(dimension)
-        );
         std::vector<Score> scores;
         scores.reserve(population_size);
         for(std::size_t sample = 0; sample < population_size; ++sample){
-            Individual z(dimension);
             for(Real& value : z) value = normal(random);
             for(std::size_t row = 0; row < dimension; ++row){
                 Real step{};
@@ -209,13 +211,14 @@ auto cma_es(
         Individual next_mean(dimension);
         Individual weighted_step(dimension);
         for(std::size_t rank = 0; rank < mu; ++rank){
+            selected[rank] = normalized_steps[order[rank]].data();
             for(std::size_t coordinate = 0;
                 coordinate < dimension;
                 ++coordinate){
                 next_mean[coordinate] += weights[rank]
                     * population[order[rank]][coordinate];
                 weighted_step[coordinate] += weights[rank]
-                    * normalized_steps[order[rank]][coordinate];
+                    * selected[rank][coordinate];
             }
         }
         const Individual whitened =
@@ -254,23 +257,23 @@ auto cma_es(
         const Real old_scale =
             Real{1} - c1 - cmu
             + (h_sigma ? Real{} : c1 * cc * (Real{2} - cc));
-        std::vector<std::vector<Real>> next_covariance(
-            dimension, std::vector<Real>(dimension)
-        );
+        // Each entry only needs its own old value. Cache the common
+        // product for this row, keeping the original rank order and
+        // computing both triangles to preserve floating-point rounding.
         for(std::size_t row = 0; row < dimension; ++row){
+            for(std::size_t rank = 0; rank < mu; ++rank){
+                row_weights[rank] = cmu * weights[rank] * selected[rank][row];
+            }
             for(std::size_t column = 0; column < dimension; ++column){
                 Real value = old_scale * covariance[row][column]
                     + c1 * evolution_path_c[row]
                         * evolution_path_c[column];
                 for(std::size_t rank = 0; rank < mu; ++rank){
-                    value += cmu * weights[rank]
-                        * normalized_steps[order[rank]][row]
-                        * normalized_steps[order[rank]][column];
+                    value += row_weights[rank] * selected[rank][column];
                 }
-                next_covariance[row][column] = value;
+                covariance[row][column] = value;
             }
         }
-        covariance = std::move(next_covariance);
         mean = std::move(next_mean);
         step_size *= std::exp(
             (cs / damping) * (path_norm / expected_norm - Real{1})
