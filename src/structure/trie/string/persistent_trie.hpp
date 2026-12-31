@@ -2,7 +2,9 @@
 #define CPPLIB_SRC_STRUCTURE_TRIE_STRING_PERSISTENT_TRIE_HPP_INCLUDED
 
 #include <array>
+#include <bit>
 #include "../../array/static_or_vector.hpp"
+#include <limits>
 #include <stdexcept>
 #include <string_view>
 
@@ -36,38 +38,63 @@ private:
             throw std::runtime_error("library assertion fault: range violation (version).");
         }
     }
-    int new_node(){
-        if constexpr(MAX_NODES < 0) nodes.ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(used) + 1));
-        if(used == MAX_NODES)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: capacity exceeded (node).");
-        }
-        int v = used++;
-        nodes[v] = Node();
-        return v;
-    }
-    int clone_node(int v){
-        int u = new_node();
-        if(v != 0) nodes[u] = nodes[v];
-        return u;
-    }
-    int new_version(int root){
-        if constexpr(MAX_VERSIONS < 0) roots.ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(version_count) + 1));
-        if(version_count == MAX_VERSIONS)[[unlikely]]{
-            throw std::runtime_error("library assertion fault: capacity exceeded (version).");
-        }
-        roots[version_count] = root;
-        return version_count++;
-    }
     void check_version_capacity() const{
         if(version_count == MAX_VERSIONS)[[unlikely]]{
             throw std::runtime_error("library assertion fault: capacity exceeded (version).");
         }
     }
+    int new_version(int root){
+        if constexpr(MAX_VERSIONS < 0) roots.ensure(cpplib_detail::checked_int_size(static_cast<std::size_t>(version_count) + 1));
+        roots[version_count] = root;
+        return version_count++;
+    }
+    template<int Delta>
+    int update(int version, std::string_view s){
+        check_version_capacity();
+        constexpr int limit = MAX_NODES < 0 ? std::numeric_limits<int>::max() : MAX_NODES;
+        const auto remaining = static_cast<std::size_t>(limit - used);
+        if constexpr(Delta > 0){
+            // Check only the characters reached before capacity would run out.
+            for(char c: s.substr(0, remaining)) char_id(c);
+        }
+        if(s.size() >= remaining)[[unlikely]]{
+            if constexpr(MAX_NODES < 0) throw std::length_error("array size exceeds the index type");
+            throw std::runtime_error("library assertion fault: capacity exceeded (node).");
+        }
+        if constexpr(MAX_NODES < 0){
+            const std::size_t needed = static_cast<std::size_t>(used) + s.size() + 1;
+            // Keep geometric growth independent of the lengths of the first few keys.
+            if(needed > nodes.capacity()) nodes.reserve(std::bit_ceil(needed));
+            nodes.ensure(needed);
+        }
+        const int result = new_version(used);
+
+        // No operation below can throw. Unused nodes are still value-initialized.
+        int old = roots[version];
+        for(char c: s){
+            const int id = c - OFFSET;
+            if(Delta < 0 || old != 0){
+                nodes[used] = nodes[old];
+                old = nodes[old].next[id];
+            }
+            nodes[used].pass_count += Delta;
+            nodes[used].next[id] = used + 1;
+            ++used;
+        }
+        if(Delta < 0 || old != 0) nodes[used] = nodes[old];
+        nodes[used].pass_count += Delta;
+        nodes[used].terminal_count += Delta;
+        ++used;
+        return result;
+    }
 
 public:
     PersistentTrie(){
-        nodes.ensure(1); roots.ensure(1);
-        roots[0] = new_node();
+        if constexpr(MAX_NODES == 1){
+            throw std::runtime_error("library assertion fault: capacity exceeded (node).");
+        }
+        nodes.ensure(2); roots.ensure(1);
+        roots[0] = used++;
     }
 
     int versions() const{ return version_count; }
@@ -79,6 +106,7 @@ public:
 
     int fork(int version){
         check_version(version);
+        check_version_capacity();
         return new_version(roots[version]);
     }
     int node(int version, std::string_view s) const{
@@ -108,54 +136,11 @@ public:
 
     int insert(int version, std::string_view s){
         check_version(version);
-        check_version_capacity();
-        int snapshot = used;
-        try{
-            int old_cur = roots[version];
-            int new_root = clone_node(old_cur);
-            int new_cur = new_root;
-            nodes[new_cur].pass_count++;
-            for(char c: s){
-                int id = char_id(c);
-                int old_next = old_cur == 0 ? 0 : nodes[old_cur].next[id];
-                int new_next = clone_node(old_next);
-                nodes[new_cur].next[id] = new_next;
-                old_cur = old_next;
-                new_cur = new_next;
-                nodes[new_cur].pass_count++;
-            }
-            nodes[new_cur].terminal_count++;
-            return new_version(new_root);
-        }catch(...){
-            used = snapshot;
-            throw;
-        }
+        return update<1>(version, s);
     }
     int erase(int version, std::string_view s){
-        check_version(version);
         if(count(version, s) == 0) return fork(version);
-        check_version_capacity();
-        int snapshot = used;
-        try{
-            int old_cur = roots[version];
-            int new_root = clone_node(old_cur);
-            int new_cur = new_root;
-            nodes[new_cur].pass_count--;
-            for(char c: s){
-                int id = char_id(c);
-                int old_next = nodes[old_cur].next[id];
-                int new_next = clone_node(old_next);
-                nodes[new_cur].next[id] = new_next;
-                old_cur = old_next;
-                new_cur = new_next;
-                nodes[new_cur].pass_count--;
-            }
-            nodes[new_cur].terminal_count--;
-            return new_version(new_root);
-        }catch(...){
-            used = snapshot;
-            throw;
-        }
+        return update<-1>(version, s);
     }
 };
 
