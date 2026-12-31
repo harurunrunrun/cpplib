@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -105,6 +106,41 @@ void require_throws(Function&& function){
     require(thrown);
 }
 
+void propagation_ties(){
+    using namespace approximate::graph;
+    // Vertex 3 must keep its current label 3 when label 2 ties it.
+    const auto result = label_propagation(4, {{0, 2, 1}, {0, 3, 1}, {1, 3, 1}});
+    require(result.label == std::vector<std::size_t>({0, 1, 0, 1}));
+    require(result.iterations == 2);
+
+    // A tiny positive edge can have zero normalized weight. Its label
+    // must still be considered, even when neither endpoint has other votes.
+    const long double tiny = std::numeric_limits<long double>::min();
+    const long double huge = std::numeric_limits<long double>::max() / 4;
+    const std::vector<WeightedUndirectedEdge> pairs{{0, 1, tiny}, {2, 3, huge}};
+    const std::vector<std::size_t> expected{0, 0, 1, 1};
+    require(label_propagation(4, pairs).label == expected);
+    require(chinese_whispers(4, pairs, 10).label == expected);
+
+    // On a unit cycle each vertex chooses from one or two distinct
+    // labels. Replay one pass in ascending label order for each draw.
+    const std::vector<WeightedUndirectedEdge> cycle{
+        {0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {3, 4, 1}, {4, 0, 1}
+    };
+    for(std::size_t seed = 0; seed < 32; ++seed){
+        std::mt19937_64 random(seed);
+        std::vector<std::size_t> labels{0, 1, 2, 3, 4};
+        auto order = labels;
+        std::shuffle(order.begin(), order.end(), random);
+        for(const std::size_t vertex : order){
+            const auto [low, high] = std::minmax(labels[(vertex + 4) % 5], labels[(vertex + 1) % 5]);
+            std::uniform_int_distribution<std::size_t> choose(0, low == high ? 0 : 1);
+            labels[vertex] = choose(random) == 0 ? low : high;
+        }
+        require(chinese_whispers(5, cycle, seed, 1).label == canonical_community_labels(labels));
+    }
+}
+
 void boundary_tests(){
     using namespace approximate::graph;
     require(canonical_community_labels({9, 2, 9, 7}) == std::vector<std::size_t>({0, 1, 0, 2}));
@@ -149,6 +185,7 @@ int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
     boundary_tests();
+    propagation_ties();
 
     std::size_t case_count = 0;
     std::cin >> case_count;
