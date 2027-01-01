@@ -2,10 +2,12 @@
 #define CPPLIB_SRC_APPROXIMATE_CONSTRAINT_SAT_LOCAL_SEARCH_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <random>
 #include <span>
 #include <stdexcept>
@@ -210,6 +212,155 @@ inline void flip_gains(
     return result;
 }
 
+// For each variable keep one entry per incident clause, including both
+// polarities. Repeated literals and tautologies must be flipped together.
+class SatFlipIndex {
+    struct Occurrence {
+        std::size_t clause;
+        std::size_t positive;
+        std::size_t negative;
+
+        // Remove all currently true copies before adding the opposite polarity.
+        [[nodiscard]] std::size_t after_flip(std::size_t count, bool value) const {
+            return count - (value ? positive : negative) + (value ? negative : positive);
+        }
+    };
+    std::vector<std::vector<Occurrence>> incident;
+    std::vector<std::size_t> true_count;
+    std::vector<std::size_t> unsatisfied;
+    const std::size_t update_limit;
+
+    std::size_t rebuild(){
+        // Build a one-based Fenwick tree of unsatisfied flags in linear time.
+        std::size_t score = 0;
+        std::fill(unsatisfied.begin(), unsatisfied.end(), 0);
+        for(std::size_t i = 1; i < unsatisfied.size(); ++i){
+            if(true_count[i - 1] == 0) ++unsatisfied[i];
+            else ++score;
+            const std::size_t parent = i + (i & -i);
+            if(parent < unsatisfied.size()) unsatisfied[parent] += unsatisfied[i];
+        }
+        return score;
+    }
+
+public:
+    explicit SatFlipIndex(const CnfFormula& formula)
+        : incident(formula.variable_count()), true_count(formula.clause_count()),
+          unsatisfied(formula.clause_count() + 1),
+          update_limit(formula.clause_count() / std::bit_width(unsatisfied.size())){
+        for(std::size_t i = 0; i < formula.clause_count(); ++i){
+            for(const CnfLiteral literal : formula.clauses()[i]){
+                auto& entries = incident[sat_variable_index(literal)];
+                if(entries.empty() || entries.back().clause != i){
+                    entries.push_back({i, 0, 0});
+                }
+                if(literal > 0) ++entries.back().positive;
+                else ++entries.back().negative;
+            }
+        }
+    }
+
+    std::size_t reset(const BooleanAssignment& assignment){
+        std::fill(true_count.begin(), true_count.end(), 0);
+        for(std::size_t v = 0; v < incident.size(); ++v){
+            for(const auto& entry : incident[v]){
+                true_count[entry.clause] += assignment[v] ? entry.positive : entry.negative;
+            }
+        }
+        return rebuild();
+    }
+
+    // Match the original increasing clause order for the same random rank.
+    [[nodiscard]] std::size_t select(std::size_t rank) const {
+        std::size_t index = 0;
+        for(std::size_t bit = std::bit_floor(true_count.size()); bit != 0; bit >>= 1){
+            const std::size_t next = index + bit;
+            if(next < unsatisfied.size() && unsatisfied[next] <= rank){
+                index = next;
+                rank -= unsatisfied[next];
+            }
+        }
+        return index;
+    }
+
+    [[nodiscard]] std::size_t breaks(std::size_t variable, bool value) const {
+        std::size_t count = 0;
+        for(const auto& entry : incident[variable]){
+            const std::size_t before = true_count[entry.clause];
+            if(before != 0 && entry.after_flip(before, value) == 0) ++count;
+        }
+        return count;
+    }
+
+    void flip(std::size_t variable, bool value, std::size_t& score){
+        // When many clauses share this variable, cap the cost of tree updates
+        // at a linear rebuild instead of doing up to C logarithmic updates.
+        std::size_t changes = 0;
+        for(const auto& entry : incident[variable]){
+            std::size_t& count = true_count[entry.clause];
+            const bool before = count != 0;
+            count = entry.after_flip(count, value);
+            if(before == (count != 0)) continue;
+            if(++changes > update_limit) continue;
+            if(before) --score;
+            else ++score;
+            for(std::size_t i = entry.clause + 1; i < unsatisfied.size(); i += i & -i){
+                if(before) ++unsatisfied[i];
+                else --unsatisfied[i];
+            }
+        }
+        if(changes > update_limit) score = rebuild();
+    }
+};
+
+template<class UniformRandomBitGenerator, class ChooseVariable>
+[[nodiscard]] SatSearchResult focused_sat_search(
+    const CnfFormula& formula,
+    UniformRandomBitGenerator& generator,
+    std::size_t steps_per_restart,
+    std::size_t restart_limit,
+    ChooseVariable choose_variable
+){
+    SatSearchResult result = initial_sat_result(formula);
+    if(result.found || has_empty_clause(formula)) return result;
+    // Check the total flip budget without multiplying two size_t limits.
+    constexpr std::size_t minimum_budget = 32;
+    const bool use_index = restart_limit != 0 && steps_per_restart > (minimum_budget - 1) / restart_limit;
+    std::optional<SatFlipIndex> index;
+    for(std::size_t restart = 0; restart < restart_limit; ++restart){
+        checked_increment(result.restarts, "SAT restart counter overflow");
+        BooleanAssignment assignment = random_boolean_assignment(formula.variable_count(), generator);
+        std::size_t score = index ? index->reset(assignment) : formula.satisfied_clause_count(assignment);
+        consider_assignment(formula, assignment, score, result);
+        if(result.found) return result;
+
+        for(std::size_t step = 0; step < steps_per_restart; ++step){
+            // Avoid building incidence lists for searches that finish almost immediately.
+            if(use_index && result.steps == 4){
+                index.emplace(formula);
+                score = index->reset(assignment);
+            }
+            std::uniform_int_distribution<std::size_t> choose_clause(0, formula.clause_count() - score - 1);
+            const std::size_t rank = choose_clause(generator);
+            const std::size_t clause = index ? index->select(rank)
+                : formula.unsatisfied_clause_indices(assignment)[rank];
+            const auto variables = clause_variables(formula.clauses()[clause]);
+            const auto breaks = [&](std::size_t v){
+                return index ? index->breaks(v, assignment[v] != 0)
+                             : break_count_after_flip(formula, assignment, v);
+            };
+            const std::size_t chosen = choose_variable(variables, breaks);
+            if(index) index->flip(chosen, assignment[chosen] != 0, score);
+            assignment[chosen] ^= static_cast<unsigned char>(1);
+            if(!index) score = formula.satisfied_clause_count(assignment);
+            checked_increment(result.steps, "SAT step counter overflow");
+            consider_assignment(formula, assignment, score, result);
+            if(result.found) return result;
+        }
+    }
+    return result;
+}
+
 }  // namespace detail
 
 template<class UniformRandomBitGenerator>
@@ -269,54 +420,26 @@ template<class UniformRandomBitGenerator>
        || random_walk_probability > 1.0){
         throw std::invalid_argument("WalkSAT random-walk probability must be in [0, 1]");
     }
-    SatSearchResult result = detail::initial_sat_result(formula);
-    if(result.found || detail::has_empty_clause(formula)) return result;
     std::bernoulli_distribution use_random_walk(random_walk_probability);
-
-    for(std::size_t restart = 0; restart < restart_limit; ++restart){
-        detail::checked_increment(result.restarts, "SAT restart counter overflow");
-        BooleanAssignment assignment = detail::random_boolean_assignment(
-            formula.variable_count(), generator
-        );
-        std::size_t score = formula.satisfied_clause_count(assignment);
-        detail::consider_assignment(formula, assignment, score, result);
-        if(result.found) return result;
-
-        for(std::size_t step = 0; step < steps_per_restart; ++step){
-            const std::vector<std::size_t> unsatisfied =
-                formula.unsatisfied_clause_indices(assignment);
-            std::uniform_int_distribution<std::size_t> choose_clause(0, unsatisfied.size() - 1);
-            const CnfFormula::Clause& clause = formula.clauses()[
-                unsatisfied[choose_clause(generator)]
-            ];
-            const std::vector<std::size_t> variables = detail::clause_variables(clause);
-
-            std::size_t chosen = variables.front();
+    return detail::focused_sat_search(
+        formula, generator, steps_per_restart, restart_limit,
+        [&](const auto& variables, const auto& breaks){
             if(use_random_walk(generator)){
                 std::uniform_int_distribution<std::size_t> choose_variable(0, variables.size() - 1);
-                chosen = variables[choose_variable(generator)];
-            }else{
-                std::size_t best_break = detail::break_count_after_flip(
-                    formula, assignment, chosen
-                );
-                for(std::size_t index = 1; index < variables.size(); ++index){
-                    const std::size_t candidate = detail::break_count_after_flip(
-                        formula, assignment, variables[index]
-                    );
-                    if(candidate < best_break){
-                        best_break = candidate;
-                        chosen = variables[index];
-                    }
+                return variables[choose_variable(generator)];
+            }
+            std::size_t chosen = variables.front();
+            std::size_t best_break = breaks(chosen);
+            for(std::size_t i = 1; i < variables.size(); ++i){
+                const std::size_t candidate = breaks(variables[i]);
+                if(candidate < best_break){
+                    best_break = candidate;
+                    chosen = variables[i];
                 }
             }
-            assignment[chosen] ^= static_cast<unsigned char>(1);
-            score = formula.satisfied_clause_count(assignment);
-            detail::checked_increment(result.steps, "SAT step counter overflow");
-            detail::consider_assignment(formula, assignment, score, result);
-            if(result.found) return result;
+            return chosen;
         }
-    }
-    return result;
+    );
 }
 
 template<class UniformRandomBitGenerator>
@@ -330,29 +453,13 @@ template<class UniformRandomBitGenerator>
     if(!std::isfinite(break_penalty_base) || break_penalty_base <= 1.0){
         throw std::invalid_argument("ProbSAT break-penalty base must be finite and greater than one");
     }
-    SatSearchResult result = detail::initial_sat_result(formula);
-    if(result.found || detail::has_empty_clause(formula)) return result;
-
-    for(std::size_t restart = 0; restart < restart_limit; ++restart){
-        detail::checked_increment(result.restarts, "SAT restart counter overflow");
-        BooleanAssignment assignment = detail::random_boolean_assignment(
-            formula.variable_count(), generator
-        );
-        std::size_t score = formula.satisfied_clause_count(assignment);
-        detail::consider_assignment(formula, assignment, score, result);
-        if(result.found) return result;
-
-        for(std::size_t step = 0; step < steps_per_restart; ++step){
-            const std::vector<std::size_t> unsatisfied =
-                formula.unsatisfied_clause_indices(assignment);
-            std::uniform_int_distribution<std::size_t> choose_clause(0, unsatisfied.size() - 1);
-            const std::vector<std::size_t> variables = detail::clause_variables(
-                formula.clauses()[unsatisfied[choose_clause(generator)]]
-            );
+    return detail::focused_sat_search(
+        formula, generator, steps_per_restart, restart_limit,
+        [&](const auto& variables, const auto& break_count){
             std::vector<std::size_t> breaks;
             breaks.reserve(variables.size());
             for(const std::size_t variable : variables){
-                breaks.push_back(detail::break_count_after_flip(formula, assignment, variable));
+                breaks.push_back(break_count(variable));
             }
             const std::size_t minimum = *std::min_element(breaks.begin(), breaks.end());
             std::vector<double> weights;
@@ -366,14 +473,9 @@ template<class UniformRandomBitGenerator>
             std::discrete_distribution<std::size_t> choose_variable(
                 weights.begin(), weights.end()
             );
-            assignment[variables[choose_variable(generator)]] ^= static_cast<unsigned char>(1);
-            score = formula.satisfied_clause_count(assignment);
-            detail::checked_increment(result.steps, "SAT step counter overflow");
-            detail::consider_assignment(formula, assignment, score, result);
-            if(result.found) return result;
+            return variables[choose_variable(generator)];
         }
-    }
-    return result;
+    );
 }
 
 }  // namespace approximate::constraint

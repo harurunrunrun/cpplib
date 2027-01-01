@@ -48,8 +48,6 @@ template<class Real>
     std::vector<std::vector<long double>> similarity(
         point_count, std::vector<long double>(point_count, 0.0L)
     );
-    std::vector<long double> off_diagonal;
-    off_diagonal.reserve(point_count * (point_count - 1));
     for(std::size_t left = 0; left < point_count; ++left){
         for(std::size_t right = left + 1; right < point_count; ++right){
             const long double distance = detail::stable_euclidean_distance(points[left], points[right]);
@@ -59,20 +57,31 @@ template<class Real>
             const long double value = -squared_distance;
             similarity[left][right] = value;
             similarity[right][left] = value;
-            off_diagonal.push_back(value);
-            off_diagonal.push_back(value);
         }
     }
     long double diagonal_preference = 0.0L;
     if(preference.has_value()){
         diagonal_preference = *preference;
     }else{
-        const auto middle = off_diagonal.begin()
-            + static_cast<std::ptrdiff_t>(off_diagonal.size() / 2);
-        std::nth_element(off_diagonal.begin(), middle, off_diagonal.end());
-        const long double upper = *middle;
-        const long double lower = *std::max_element(off_diagonal.begin(), middle);
-        diagonal_preference = std::midpoint(lower, upper);
+        // Each unordered pair occurs twice in the full off-diagonal.
+        // Taking one copy preserves both central order statistics.
+        std::vector<long double> pairs;
+        pairs.reserve(point_count * (point_count - 1) / 2);
+        for(std::size_t i = 0; i < point_count; ++i){
+            const auto& row = similarity[i];
+            pairs.insert(
+                pairs.end(), row.begin() + static_cast<std::ptrdiff_t>(i + 1), row.end()
+            );
+        }
+        const auto middle = pairs.begin()
+            + static_cast<std::ptrdiff_t>(pairs.size() / 2);
+        std::nth_element(pairs.begin(), middle, pairs.end());
+        if(pairs.size() % 2 != 0){
+            diagonal_preference = *middle;
+        }else{
+            const long double lower = *std::max_element(pairs.begin(), middle);
+            diagonal_preference = std::midpoint(lower, *middle);
+        }
     }
     for(std::size_t point = 0; point < point_count; ++point){
         similarity[point][point] = diagonal_preference;
@@ -91,6 +100,8 @@ template<class Real>
         );
     };
     std::vector<bool> previous_exemplar(point_count, false);
+    std::vector<long double> positive_sum(point_count);
+    std::vector<long double> support(point_count);
     std::size_t stable_iterations = 0;
     AffinityPropagationResult result;
     for(std::size_t iteration = 0; iteration < maximum_iterations; ++iteration){
@@ -125,26 +136,37 @@ template<class Real>
                 );
             }
         }
-        for(std::size_t exemplar = 0; exemplar < point_count; ++exemplar){
-            long double positive_sum = 0.0L;
-            for(std::size_t point = 0; point < point_count; ++point){
-                if(point == exemplar) continue;
-                positive_sum = detail::checked_finite_sum(
-                    positive_sum, std::max(0.0L, responsibility[point][exemplar]),
-                    "affinity availability overflowed"
+        // Accumulate in point order for each exemplar, reading contiguous rows.
+        std::fill(positive_sum.begin(), positive_sum.end(), 0.0L);
+        for(std::size_t point = 0; point < point_count; ++point){
+            for(std::size_t exemplar = 0; exemplar < point_count; ++exemplar){
+                const long double value = responsibility[point][exemplar];
+                if(point == exemplar || !(value > 0.0L)) continue;
+                positive_sum[exemplar] = detail::checked_finite_sum(
+                    positive_sum[exemplar], value, "affinity availability overflowed"
                 );
             }
-            for(std::size_t point = 0; point < point_count; ++point){
-                long double updated = positive_sum;
+        }
+        for(std::size_t exemplar = 0; exemplar < point_count; ++exemplar){
+            support[exemplar] = detail::checked_finite_sum(
+                responsibility[exemplar][exemplar], positive_sum[exemplar],
+                "affinity availability overflowed"
+            );
+            if(!std::isfinite(support[exemplar])){
+                throw std::overflow_error("affinity availability overflowed");
+            }
+        }
+        for(std::size_t point = 0; point < point_count; ++point){
+            for(std::size_t exemplar = 0; exemplar < point_count; ++exemplar){
+                long double updated = positive_sum[exemplar];
                 if(point != exemplar){
-                    updated = detail::checked_finite_sum(
-                        responsibility[exemplar][exemplar], positive_sum,
-                        "affinity availability overflowed"
-                    );
-                    updated = detail::checked_finite_sum(
-                        updated, -std::max(0.0L, responsibility[point][exemplar]),
-                        "affinity availability overflowed"
-                    );
+                    updated = support[exemplar];
+                    const long double value = responsibility[point][exemplar];
+                    if(value > 0.0L){
+                        updated = detail::checked_finite_sum(
+                            updated, -value, "affinity availability overflowed"
+                        );
+                    }
                     updated = std::min(0.0L, updated);
                 }
                 availability[point][exemplar] = std::lerp(

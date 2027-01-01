@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <deque>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -37,46 +36,87 @@ template<class Real>
     if(points.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())){
         throw std::length_error("too many points for int DBSCAN labels");
     }
-    std::vector<std::vector<std::size_t>> neighbors(points.size());
-    for(std::size_t left = 0; left < points.size(); ++left){
-        for(std::size_t right = left; right < points.size(); ++right){
-            if(detail::within_euclidean_radius(
+    const std::size_t n = points.size();
+    DBSCANResult result;
+    result.labels.assign(n, -1);
+    if(minimum_points > n) return result;
+
+    // For a <= b, reject only if both argument orders fail
+    // the radius check. Avoid overflow for opposite signs and account
+    // for directed rounding of the subtraction for equal signs.
+    const auto separated = [epsilon](long double a, long double b){
+        if(a < 0.0L && b > 0.0L) return -a > epsilon || b > epsilon;
+        return b - a > epsilon && a - b < -epsilon;
+    };
+    struct Window {
+        std::size_t begin, end;
+    };
+    std::vector<Window> windows;
+    std::vector<std::size_t> order;
+    // Use the first axis that separates at least one pair.
+    for(std::size_t axis = 0; n >= 64 && axis < points.front().size(); ++axis){
+        const auto x = [&](std::size_t i){
+            return static_cast<long double>(points[i][axis]);
+        };
+        long double low = x(0), high = low;
+        for(std::size_t i = 1; i < n; ++i){
+            low = std::min(low, x(i));
+            high = std::max(high, x(i));
+        }
+        if(!separated(low, high)) continue;
+
+        order.resize(n);
+        std::iota(order.begin(), order.end(), std::size_t{0});
+        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b){
+            return x(a) < x(b);
+        });
+        windows.resize(n);
+        std::size_t first = 0, last = 0;
+        for(const std::size_t i: order){
+            while(separated(x(order[first]), x(i))) ++first;
+            while(last < n && !separated(x(i), x(order[last]))) ++last;
+            windows[i] = {first, last};
+        }
+        break;
+    }
+
+    std::vector<std::vector<std::size_t>> neighbors(n);
+    for(std::size_t left = 0; left < n; ++left){
+        // Smaller neighbors have already inserted themselves in order.
+        // Complete their lists now, so neither side needs a final sort.
+        for(const std::size_t earlier: neighbors[left]){
+            neighbors[earlier].push_back(left);
+        }
+        // For wide windows a sequential scan of the suffix is cheaper.
+        const bool projected = !windows.empty()
+            && windows[left].end - windows[left].begin < (n - left) / 2;
+        const Window range = projected ? windows[left] : Window{left + 1, n};
+        for(std::size_t k = range.begin; k < range.end; ++k){
+            const std::size_t right = projected ? order[k] : k;
+            if(right > left && detail::within_euclidean_radius(
                 points[left], points[right], epsilon
             )){
-                neighbors[left].push_back(right);
-                if(left != right) neighbors[right].push_back(left);
+                neighbors[right].push_back(left);
             }
         }
     }
-    for(auto& list: neighbors) std::sort(list.begin(), list.end());
 
-    constexpr int unvisited = -2;
-    DBSCANResult result;
-    result.labels.assign(points.size(), unvisited);
-    for(std::size_t start = 0; start < points.size(); ++start){
-        if(result.labels[start] != unvisited) continue;
-        if(neighbors[start].size() < minimum_points){
-            result.labels[start] = -1;
-            continue;
-        }
-        const int cluster = static_cast<int>(result.cluster_count);
-        ++result.cluster_count;
+    // The first cluster to reach a border point keeps it. Mark on
+    // insertion so each core point is queued at most once.
+    // The point itself was omitted from every list.
+    const std::size_t required_neighbors = minimum_points - 1;
+    std::vector<std::size_t> queue;
+    for(std::size_t start = 0; start < n; ++start){
+        if(result.labels[start] != -1 || neighbors[start].size() < required_neighbors) continue;
+        const int cluster = static_cast<int>(result.cluster_count++);
         result.labels[start] = cluster;
-        std::deque<std::size_t> queue(neighbors[start].begin(), neighbors[start].end());
-        std::vector<bool> queued(points.size(), false);
-        for(const std::size_t point: neighbors[start]) queued[point] = true;
-        while(!queue.empty()){
-            const std::size_t point = queue.front();
-            queue.pop_front();
-            if(result.labels[point] == -1) result.labels[point] = cluster;
-            if(result.labels[point] != unvisited) continue;
-            result.labels[point] = cluster;
-            if(neighbors[point].size() < minimum_points) continue;
-            for(const std::size_t next: neighbors[point]){
-                if(!queued[next]){
-                    queued[next] = true;
-                    queue.push_back(next);
-                }
+        queue.clear();
+        queue.push_back(start);
+        for(std::size_t head = 0; head < queue.size(); ++head){
+            for(const std::size_t next: neighbors[queue[head]]){
+                if(result.labels[next] != -1) continue;
+                result.labels[next] = cluster;
+                if(neighbors[next].size() >= required_neighbors) queue.push_back(next);
             }
         }
     }

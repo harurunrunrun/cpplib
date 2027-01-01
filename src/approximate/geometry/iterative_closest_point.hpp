@@ -1,10 +1,12 @@
 #ifndef CPPLIB_SRC_APPROXIMATE_GEOMETRY_ITERATIVE_CLOSEST_POINT_HPP_INCLUDED
 #define CPPLIB_SRC_APPROXIMATE_GEOMETRY_ITERATIVE_CLOSEST_POINT_HPP_INCLUDED
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -77,6 +79,95 @@ std::vector<std::array<long double, Dimension>> to_long_double_points(
     return result;
 }
 
+// A sorted projection gives a lower bound on the full squared distance.
+// Keep original target indices for ties and for the updates in ICP.
+template<std::size_t Dimension>
+class IcpTargetIndex {
+    using Point = std::array<long double, Dimension>;
+    const std::vector<Point>& targets_;
+    std::vector<std::size_t> order_;
+    std::size_t axis_ = 0;
+
+    // A skipped distance must not hide an overflow that a full scan would
+    // report. With both points inside this bound even the sum fits easily.
+    static bool safe_to_prune(const Point& point) {
+        const long double limit = std::sqrt(std::numeric_limits<long double>::max())
+            / (4.0L * Dimension);
+        for(const long double coordinate: point){
+            if(!(std::abs(coordinate) <= limit)) return false;
+        }
+        return true;
+    }
+
+public:
+    IcpTargetIndex(const std::vector<Point>& targets, std::size_t source_size)
+        : targets_(targets) {
+        if(Dimension > 4 || source_size < 32 || targets.size() < 64) return;
+        if(!std::all_of(targets.begin(), targets.end(), safe_to_prune)) return;
+
+        // Use the interquartile range so that a few distant outliers
+        // cannot force a projection in which most targets coincide.
+        std::vector<long double> values(targets.size());
+        long double widest = 0.0L;
+        for(std::size_t d = 0; d < Dimension; ++d){
+            for(std::size_t i = 0; i < targets.size(); ++i) values[i] = targets[i][d];
+            const auto lower = values.begin() + values.size() / 4;
+            const auto upper = values.end() - 1 - values.size() / 4;
+            std::nth_element(values.begin(), lower, values.end());
+            std::nth_element(lower + 1, upper, values.end());
+            const long double width = *upper - *lower;
+            if(width > widest){
+                widest = width;
+                axis_ = d;
+            }
+        }
+        if(widest == 0.0L){
+            if(std::all_of(targets.begin(), targets.end(), [&](const auto& point){
+                return point == targets.front();
+            })) order_.push_back(0);
+            return;
+        }
+        order_.resize(targets.size());
+        std::iota(order_.begin(), order_.end(), std::size_t{0});
+        std::sort(order_.begin(), order_.end(), [&](std::size_t a, std::size_t b){
+            return targets[a][axis_] < targets[b][axis_];
+        });
+    }
+
+    std::size_t nearest(const Point& query) const {
+        if(order_.empty() || !safe_to_prune(query)){
+            return nearest_icp_point_index(query, targets_);
+        }
+        if(order_.size() == 1) return 0;
+        const auto middle = std::lower_bound(
+            order_.begin(), order_.end(), query[axis_],
+            [&](std::size_t i, long double x){ return targets_[i][axis_] < x; }
+        );
+        std::size_t best = 0;
+        long double distance = std::numeric_limits<long double>::infinity();
+        const auto visit = [&](std::size_t i){
+            const long double diff = query[axis_] - targets_[i][axis_];
+            if(diff * diff > distance) return false;
+            const long double candidate = icp_squared_distance(query, targets_[i]);
+            if(candidate < distance || (candidate == distance && i < best)){
+                best = i;
+                distance = candidate;
+            }
+            return true;
+        };
+        // The projected distance is nondecreasing on each side. A tie
+        // can still improve the original index, so stop only on strict >.
+        for(auto it = middle; it != order_.end(); ++it){
+            if(!visit(*it)) break;
+        }
+        for(auto it = middle; it != order_.begin(); ){
+            --it;
+            if(!visit(*it)) break;
+        }
+        return best;
+    }
+};
+
 }  // namespace detail
 
 template<std::size_t Dimension, class SourceT, class TargetT>
@@ -115,6 +206,7 @@ TranslationIcpResult<Dimension> brute_force_translation_icp(
     if(!std::isfinite(squared_tolerance)){
         throw std::overflow_error("squared ICP tolerance overflow");
     }
+    const detail::IcpTargetIndex<Dimension> target_index(target_points, source.size());
     for(std::size_t iteration = 0; iteration < max_iterations; ++iteration){
         for(std::size_t index = 0; index < source.size(); ++index){
             for(std::size_t coordinate = 0; coordinate < Dimension; ++coordinate){
@@ -124,9 +216,7 @@ TranslationIcpResult<Dimension> brute_force_translation_icp(
                     throw std::overflow_error("transformed ICP coordinate overflow");
                 }
             }
-            result.correspondences[index] = detail::nearest_icp_point_index(
-                result.transformed_points[index], target_points
-            );
+            result.correspondences[index] = target_index.nearest(result.transformed_points[index]);
         }
         std::array<long double, Dimension> update{};
         for(std::size_t index = 0; index < source.size(); ++index){
@@ -177,9 +267,7 @@ TranslationIcpResult<Dimension> brute_force_translation_icp(
             result.transformed_points[index][coordinate] = source_points[index][coordinate]
                 + result.translation[coordinate];
         }
-        result.correspondences[index] = detail::nearest_icp_point_index(
-            result.transformed_points[index], target_points
-        );
+        result.correspondences[index] = target_index.nearest(result.transformed_points[index]);
         final_error += detail::icp_squared_distance(
             result.transformed_points[index], target_points[result.correspondences[index]]
         ) / static_cast<long double>(source.size());

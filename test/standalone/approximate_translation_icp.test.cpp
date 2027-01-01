@@ -46,6 +46,34 @@ int main(){
         const long double right = std::fabs(value - 10.0L);
         assert(crossed_boundary.correspondences[index] == (right < left ? 1U : 0U));
     }
+    // The first candidate on the right is tied with the smaller index
+    // on the left. The latter must determine the translation.
+    using Point = std::array<long double, 2>;
+    std::vector<Point> tied_targets(64);
+    for(std::size_t i = 2; i < tied_targets.size(); ++i){
+        tied_targets[i] = {0, static_cast<long double>(i)};
+    }
+    tied_targets[0] = {0, -1};
+    tied_targets[1] = {0, 1};
+    const auto tied = approximate::geometry::brute_force_translation_icp<2>(
+        std::vector<Point>(32), tied_targets, 1, 0.0L
+    );
+    assert(tied.translation[1] == -1.0L);
+    for(const auto index: tied.correspondences) assert(index == 0);
+
+    // An exact match must not hide overflow at a distant target.
+    const long double far = std::sqrt(std::numeric_limits<long double>::max()) * 0.625L;
+    std::vector<Point> extreme(64, Point{far, 0});
+    for(std::size_t i = 0; i < extreme.size(); ++i) extreme[i][1] = static_cast<long double>(i);
+    extreme.back()[0] = -far;
+    bool overflow = false;
+    try{
+        static_cast<void>(approximate::geometry::brute_force_translation_icp<2>(
+            std::vector<Point>(32, Point{far, 0}), extreme
+        ));
+    }catch(const std::overflow_error&){ overflow = true; }
+    assert(overflow);
+
     bool invalid = false;
     try{
         static_cast<void>(approximate::geometry::brute_force_translation_icp<3>(

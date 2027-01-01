@@ -66,6 +66,14 @@ void boundary_tests(){
         DensePoints<int>{{0}, {1}}, -1000.0L, 0.99L, 3, 2
     );
     require(no_false_convergence.iterations == 3 && !no_false_convergence.converged);
+    // Three unordered pairs have similarities -16, -9, -1.
+    const DensePoints<int> odd_pair_count{{0}, {1}, {4}};
+    const auto odd_implicit = affinity_propagation(odd_pair_count);
+    const auto odd_explicit = affinity_propagation(odd_pair_count, -9.0L);
+    require(odd_implicit.exemplars == odd_explicit.exemplars);
+    require(odd_implicit.labels == odd_explicit.labels);
+    require(odd_implicit.iterations == odd_explicit.iterations);
+    require(odd_implicit.converged == odd_explicit.converged);
     const DensePoints<int> even_similarity_count{{0}, {1}, {4}, {10}};
     const auto implicit_median = affinity_propagation(even_similarity_count);
     const auto explicit_median = affinity_propagation(even_similarity_count, -26.0L);

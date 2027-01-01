@@ -56,22 +56,26 @@ public:
                 to, detail::ann_squared_distance(points[from], points[to])};
         };
 
+        // Ranks are dense. Use the source index as a generation stamp.
+        std::vector<std::size_t> mark(points.size(), points.size());
         for(std::size_t index = 0; index < points.size(); ++index){
             const std::size_t population = points.size() - 1;
-            std::unordered_set<std::size_t> chosen;
-            chosen.reserve(neighbor_count);
+            graph[index].reserve(neighbor_count);
             for(std::size_t offset = 0; offset < neighbor_count; ++offset){
                 const std::size_t upper = population - neighbor_count + offset;
                 std::uniform_int_distribution<std::size_t> distribution(0, upper);
                 const std::size_t sampled = distribution(random);
-                const std::size_t rank = chosen.contains(sampled) ? upper : sampled;
-                chosen.insert(rank);
+                const std::size_t rank = mark[sampled] == index ? upper : sampled;
+                mark[rank] = index;
                 const std::size_t neighbor = rank < index ? rank : rank + 1;
                 graph[index].push_back(make_neighbor(index, neighbor));
             }
             std::sort(graph[index].begin(), graph[index].end(), detail::neighbor_less);
         }
 
+        std::vector<std::vector<AnnNeighbor>> next(points.size());
+        std::vector<std::size_t> candidates;
+        std::vector<AnnNeighbor> ranked;
         for(std::size_t step = 0; step < iterations; ++step){
             std::vector<std::vector<std::size_t>> reverse(points.size());
             for(std::size_t index = 0; index < graph.size(); ++index){
@@ -81,39 +85,51 @@ public:
             }
 
             bool changed = false;
-            auto next = graph;
+            std::fill(mark.begin(), mark.end(), points.size());
             for(std::size_t index = 0; index < graph.size(); ++index){
-                std::vector<std::size_t> candidates = reverse[index];
+                candidates.clear();
+                mark[index] = index;
+                const auto add = [&](std::size_t candidate) {
+                    if(mark[candidate] == index) return;
+                    mark[candidate] = index;
+                    candidates.push_back(candidate);
+                };
+                for(std::size_t incoming: reverse[index]) add(incoming);
                 for(const AnnNeighbor& edge: graph[index]){
-                    candidates.push_back(edge.index);
+                    add(edge.index);
                     for(const AnnNeighbor& second_edge: graph[edge.index]){
-                        candidates.push_back(second_edge.index);
+                        add(second_edge.index);
                     }
                 }
-                detail::sort_unique_indices(candidates);
-                candidates.erase(
-                    std::remove(candidates.begin(), candidates.end(), index),
-                    candidates.end());
+                // Restore the original order before shuffling or evaluating distances.
+                if(candidates.size() > points.size() / 4){
+                    candidates.clear();
+                    for(std::size_t i = 0; i < points.size(); ++i){
+                        if(i != index && mark[i] == index) candidates.push_back(i);
+                    }
+                }else{
+                    std::sort(candidates.begin(), candidates.end());
+                }
                 if(candidates.size() > candidate_limit){
                     std::shuffle(candidates.begin(), candidates.end(), random);
                     candidates.resize(candidate_limit);
+                    // Only sampling can remove a current neighbor.
+                    for(const AnnNeighbor& old: graph[index]){
+                        candidates.push_back(old.index);
+                    }
+                    detail::sort_unique_indices(candidates);
                 }
-                for(const AnnNeighbor& old: graph[index]){
-                    candidates.push_back(old.index);
-                }
-                detail::sort_unique_indices(candidates);
 
-                std::vector<AnnNeighbor> ranked;
+                ranked.clear();
                 ranked.reserve(candidates.size());
                 for(std::size_t candidate: candidates){
                     ranked.push_back(make_neighbor(index, candidate));
                 }
-                std::sort(ranked.begin(), ranked.end(), detail::neighbor_less);
-                if(ranked.size() > neighbor_count) ranked.resize(neighbor_count);
+                detail::retain_nearest(ranked, neighbor_count);
                 if(!same_indices(ranked, graph[index])) changed = true;
-                next[index] = std::move(ranked);
+                next[index].assign(ranked.begin(), ranked.end());
             }
-            graph = std::move(next);
+            graph.swap(next);
             if(!changed) break;
         }
 
@@ -160,8 +176,7 @@ public:
         std::vector<AnnNeighbor> evaluated;
         evaluated.reserve(budget);
         const auto push = [&](std::size_t index) {
-            if(seen.contains(index) || evaluated.size() == budget) return;
-            seen.insert(index);
+            if(evaluated.size() == budget || !seen.insert(index).second) return;
             const long double distance =
                 detail::ann_squared_distance(points_[index], query);
             queue.push({distance, index});
@@ -182,8 +197,7 @@ public:
                 if(evaluated.size() == budget) break;
             }
         }
-        std::sort(evaluated.begin(), evaluated.end(), detail::neighbor_less);
-        evaluated.resize(k);
+        detail::retain_nearest(evaluated, k);
         return evaluated;
     }
 

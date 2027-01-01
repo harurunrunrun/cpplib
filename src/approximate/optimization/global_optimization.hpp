@@ -2,6 +2,7 @@
 #define CPPLIB_SRC_APPROXIMATE_OPTIMIZATION_GLOBAL_OPTIMIZATION_HPP_INCLUDED
 
 #include <algorithm>
+#include <cfenv>
 #include <cmath>
 #include <cstddef>
 #include <functional>
@@ -591,41 +592,82 @@ template<class Real, class Objective>
     result.value = initial.value;
     std::vector<Box> boxes;
     boxes.push_back(std::move(initial));
+    const auto score = [&](std::size_t index){
+        const auto& box = boxes[index];
+        const Real radius = *std::max_element(
+            box.half_width.begin(), box.half_width.end()
+        );
+        return static_cast<long double>(box.value)
+            - static_cast<long double>(exploration_weight)
+                * static_cast<long double>(radius);
+    };
+    using Entry = std::pair<long double, std::size_t>;
+    const auto entry = [&](std::size_t index) -> Entry{
+        const long double value = score(index);
+        // The original strict comparison skips NaN (e.g. zero times
+        // an overflowing radius) and defaults to index zero.
+        if(std::isnan(value)){
+            return {std::numeric_limits<long double>::infinity(), index};
+        }
+        return {value, index};
+    };
+    std::vector<Entry> heap;
+    const std::greater<Entry> later;
+    std::size_t selected = 0;
+    std::size_t first_new = 0;
+    int rounding = -1;
     for(std::size_t iteration = 0;
         iteration < maximum_iterations; ++iteration){
         if(!detail::has_evaluation_budget(
                result.evaluations, maximum_evaluations, 2)){
             break;
         }
-        std::size_t selected = 0;
-        long double selected_score =
-            std::numeric_limits<long double>::infinity();
-        for(std::size_t index = 0; index < boxes.size(); ++index){
-            const Real radius = *std::max_element(
-                boxes[index].half_width.begin(),
-                boxes[index].half_width.end()
-            );
-            const long double score =
-                static_cast<long double>(boxes[index].value)
-                - static_cast<long double>(exploration_weight)
-                    * static_cast<long double>(radius);
-            if(score < selected_score){
-                selected = index;
-                selected_score = score;
+        const int mode = boxes.size() < 128 ? -1 : std::fegetround();
+        if(mode < 0){
+            heap.clear();
+            selected = 0;
+            long double best = std::numeric_limits<long double>::infinity();
+            for(std::size_t index = 0; index < boxes.size(); ++index){
+                const long double value = score(index);
+                if(value < best){
+                    selected = index;
+                    best = value;
+                }
             }
+        }else{
+            if(heap.empty() || mode != rounding){
+                // The objective may have changed the rounding direction.
+                // Use the original index to break ties in creation order.
+                heap.clear();
+                for(std::size_t index = 0; index < boxes.size(); ++index){
+                    heap.push_back(entry(index));
+                }
+                std::make_heap(heap.begin(), heap.end(), later);
+                rounding = mode;
+            }else{
+                // Only the last selected box and its children need scores.
+                const auto push = [&](std::size_t index){
+                    heap.push_back(entry(index));
+                    std::push_heap(heap.begin(), heap.end(), later);
+                };
+                push(selected);
+                for(std::size_t index = first_new; index < boxes.size(); ++index){
+                    push(index);
+                }
+            }
+            std::pop_heap(heap.begin(), heap.end(), later);
+            selected = heap.back().second;
+            heap.pop_back();
         }
+        first_new = boxes.size();
         const Real longest = *std::max_element(
             boxes[selected].half_width.begin(),
             boxes[selected].half_width.end()
         );
-        std::vector<std::size_t> dimensions;
+        // Splitting an axis leaves all later half-widths unchanged.
         for(std::size_t coordinate = 0;
             coordinate < lower.size(); ++coordinate){
-            if(boxes[selected].half_width[coordinate] == longest){
-                dimensions.push_back(coordinate);
-            }
-        }
-        for(const std::size_t coordinate : dimensions){
+            if(boxes[selected].half_width[coordinate] != longest) continue;
             if(!detail::has_evaluation_budget(
                    result.evaluations, maximum_evaluations, 2)){
                 break;

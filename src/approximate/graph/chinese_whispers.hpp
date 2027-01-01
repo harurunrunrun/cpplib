@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <numeric>
 #include <random>
 #include <vector>
@@ -22,31 +21,25 @@ namespace approximate::graph {
     const detail::WeightedUndirectedGraph graph = detail::make_weighted_undirected_graph(vertex_count, edges);
     std::vector<std::size_t> labels(vertex_count);
     std::vector<std::size_t> order(vertex_count);
-    std::iota(labels.begin(), labels.end(), 0);
-    std::iota(order.begin(), order.end(), 0);
+    std::iota(labels.begin(), labels.end(), std::size_t{0});
+    std::iota(order.begin(), order.end(), std::size_t{0});
     std::mt19937_64 generator(seed);
+    detail::NeighborLabelScores scores(vertex_count);
     std::size_t iterations = 0;
     for(; iterations < maximum_iterations; ++iterations){
         std::shuffle(order.begin(), order.end(), generator);
         bool changed = false;
         for(const std::size_t vertex : order){
             if(graph.adjacency[vertex].empty()) continue;
-            std::map<std::size_t, long double> score;
-            for(const detail::WeightedNeighbor& neighbor : graph.adjacency[vertex]){
-                score[labels[neighbor.vertex]] += neighbor.normalized_weight;
-            }
-            long double best_score = -1.0L;
-            std::vector<std::size_t> candidates;
-            for(const auto& entry : score){
-                if(entry.second > best_score){
-                    best_score = entry.second;
-                    candidates.assign(1, entry.first);
-                }else if(entry.second == best_score){
-                    candidates.push_back(entry.first);
-                }
-            }
+            auto& candidates = scores.winners(graph.adjacency[vertex], labels);
+            // Draw even for a single winner. The old map enumerated ties
+            // in ascending label order, so select that same rank.
             std::uniform_int_distribution<std::size_t> choose(0, candidates.size() - 1);
-            const std::size_t best_label = candidates[choose(generator)];
+            const std::size_t rank = choose(generator);
+            if(candidates.size() > 1){
+                std::nth_element(candidates.begin(), candidates.begin() + rank, candidates.end());
+            }
+            const std::size_t best_label = candidates[rank];
             if(best_label != labels[vertex]){
                 labels[vertex] = best_label;
                 changed = true;
@@ -57,7 +50,7 @@ namespace approximate::graph {
             break;
         }
     }
-    return detail::make_community_result(vertex_count, edges, std::move(labels), iterations);
+    return detail::make_propagation_result(graph, std::move(labels), iterations);
 }
 
 }  // namespace approximate::graph

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <numeric>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_map>
@@ -56,6 +57,8 @@ auto simplified_memory_bounded_a_star_search(
 
     Result result;
     std::vector<Node> frontier;
+    std::vector<std::size_t> indices;
+    std::vector<unsigned char> keep;
     frontier.push_back(Node{start, Cost{}, estimate(start), {start}, 0});
     std::unordered_map<State, Cost, Hash, Equal> best_distance(
         0, std::move(hash), std::move(equal)
@@ -122,19 +125,52 @@ auto simplified_memory_bounded_a_star_search(
                 order++
             });
         }
-        while(frontier.size() > max_frontier_size){
-            const auto worst_iterator = std::max_element(
-                frontier.begin(), frontier.end(),
-                [](const Node& lhs, const Node& rhs){
-                    if(lhs.score != rhs.score) return lhs.score < rhs.score;
-                    if(lhs.path.size() != rhs.path.size()){
-                        return lhs.path.size() > rhs.path.size();
-                    }
-                    return lhs.order > rhs.order;
+        if(frontier.size() <= max_frontier_size) continue;
+        // Prefer newer nodes for retention, even though expansion favors
+        // older ones. Repeated max_element removes the first exact tie.
+        const auto keep_first = [&](std::size_t i, std::size_t j){
+            const Node& lhs = frontier[i];
+            const Node& rhs = frontier[j];
+            if(lhs.score != rhs.score) return lhs.score < rhs.score;
+            if(lhs.path.size() != rhs.path.size()){
+                return lhs.path.size() > rhs.path.size();
+            }
+            if(lhs.order != rhs.order) return lhs.order > rhs.order;
+            return i > j;
+        };
+        if(frontier.size() - max_frontier_size <= 2
+           || !std::is_nothrow_move_assignable_v<Node>){
+            do{
+                std::size_t worst = 0;
+                for(std::size_t i = 1; i < frontier.size(); ++i){
+                    if(keep_first(worst, i)) worst = i;
                 }
-            );
-            frontier.erase(worst_iterator);
+                frontier.erase(
+                    frontier.begin() + static_cast<std::ptrdiff_t>(worst)
+                );
+            }while(frontier.size() > max_frontier_size);
+            continue;
         }
+
+        // Partition only indices, then compact in the original order.
+        indices.resize(frontier.size());
+        std::iota(indices.begin(), indices.end(), std::size_t{0});
+        std::nth_element(
+            indices.begin(),
+            indices.begin() + static_cast<std::ptrdiff_t>(max_frontier_size),
+            indices.end(), keep_first
+        );
+        keep.assign(frontier.size(), 0);
+        for(std::size_t i = 0; i < max_frontier_size; ++i) keep[indices[i]] = 1;
+        std::size_t out = 0;
+        for(std::size_t i = 0; i < frontier.size(); ++i){
+            if(!keep[i]) continue;
+            if(out != i) frontier[out] = std::move(frontier[i]);
+            ++out;
+        }
+        frontier.erase(
+            frontier.begin() + static_cast<std::ptrdiff_t>(out), frontier.end()
+        );
     }
     return result;
 }

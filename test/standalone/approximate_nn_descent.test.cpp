@@ -61,6 +61,27 @@ void audit_edge_cases() {
         }
         assert(same_neighbors(first.neighbors(index), second.neighbors(index)));
     }
+    // Every other vertex occurs via multiple routes. The unique set fits
+    // the limit exactly, so no shuffle should follow initialization.
+    const std::vector<Point> tied(16, Point{2, 3});
+    std::mt19937_64 actual(7);
+    std::mt19937_64 expected(7);
+    Descent dense(tied, 15, 3, 15, actual);
+    for(std::size_t i = 0; i < tied.size(); ++i){
+        const auto& row = dense.neighbors(i);
+        assert(row.size() == 15);
+        for(std::size_t j = 0; j < row.size(); ++j){
+            std::uniform_int_distribution<std::size_t> draw(0, j);
+            static_cast<void>(draw(expected));
+            assert(row[j].index == (j < i ? j : j + 1));
+            assert(row[j].squared_distance == 0.0L);
+        }
+    }
+    assert(actual == expected);
+    const auto nearest = dense.nearest(tied.front(), 4, tied.size());
+    assert(nearest.size() == 4);
+    for(std::size_t i = 0; i < nearest.size(); ++i) assert(nearest[i].index == i);
+
     const auto exact = first.nearest(Point{0, 0}, 4, 4, true);
     assert(exact[0].index == 0 && exact[1].index == 1 && exact[2].index == 2);
     assert(same_neighbors(first.nearest(Point{2, 1}, 3, points.size()),

@@ -34,6 +34,11 @@ void dynamic_capacity_test(){
 
 int main(){
     dynamic_capacity_test();
+    // Include the empty register and the maximum rank at precision 4.
+    for(int rank = 0; rank <= 61; ++rank){
+        assert(approximate_streaming_detail::hll_inverse_power(
+            static_cast<std::uint8_t>(rank)) == std::ldexp(1.0L, -rank));
+    }
     int first_count, second_count;
     if(!(std::cin >> first_count >> second_count)) return 0;
     HyperLogLog<12> hyperloglog(314159);

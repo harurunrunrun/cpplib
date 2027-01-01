@@ -197,6 +197,28 @@ bool throws_invalid_argument(Function&& function){
     return false;
 }
 
+bool bottom_left_tests(){
+    using namespace approximate::packing;
+    // (4, 5) combines edges of different rectangles and is only a
+    // candidate in the fill variant. The first item fits both ways.
+    const std::vector<RectangleSize<int>> hole{
+        {3, 5}, {2, 4}, {3, 5}, {3, 1}, {2, 4}, {1, 4},
+    };
+    const auto normal = bottom_left_rectangle_packing(hole, 8, 8, true);
+    const auto fill = bottom_left_fill_rectangle_packing(hole, 8, 8, true);
+    if(normal.bin_count() != 2 || fill.bin_count() != 1) return false;
+    if(fill.placements[0].rotated || fill.placements[4].x != 4
+        || fill.placements[4].y != 5 || !fill.placements[4].rotated) return false;
+
+    // At height 2, rotation puts the last item farther left.
+    const std::vector<RectangleSize<int>> rotate{
+        {3, 2}, {2, 3}, {5, 4}, {3, 1}, {3, 1}, {1, 2},
+    };
+    const auto packed = bottom_left_fill_rectangle_packing(rotate, 8, 8, true);
+    const auto& last = packed.placements.back();
+    return last.bin == 0 && last.x == 0 && last.y == 2 && last.rotated;
+}
+
 bool boundary_tests(){
     using namespace approximate::packing;
     const std::vector<RectangleSize<long long>> one{{1, 1}};
@@ -277,7 +299,7 @@ bool boundary_tests(){
 }  // namespace
 
 int main(){
-    if(!boundary_tests()) return 2;
+    if(!boundary_tests() || !bottom_left_tests()) return 2;
     std::size_t test_count = 0;
     if(!(std::cin >> test_count)) return 1;
     for(std::size_t test = 0; test < test_count; ++test){

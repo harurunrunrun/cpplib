@@ -53,6 +53,26 @@ bool fixed_tests() {
         return false;
     }
 
+    // The middle pair is reached first. Four bridges tie at distance 9.
+    // After adding 2 -> 0, the next bridge still starts at 2, not at 0 or 1.
+    const NsgIndex<int, 2> pairs(
+        {{1, 9}, {0, 9}, {1, 0}, {0, 0}, {0, -9}, {1, -9}}, 1, 1
+    );
+    if(pairs.navigation_point() != 2
+       || pairs.outgoing(2) != std::vector<std::size_t>{3, 0, 5}
+       || pairs.outgoing(3) != std::vector<std::size_t>{2}){
+        return false;
+    }
+
+    // Equal distances at the candidate cutoff and during repeated repairs.
+    const NsgIndex<int, 2> duplicates(
+        std::vector<std::array<int, 2>>(9, {0, 0}), 2, 2
+    );
+    if(duplicates.outgoing(0) != std::vector<std::size_t>{1, 2, 3, 4, 5, 6, 7, 8}
+       || duplicates.outgoing(8) != std::vector<std::size_t>{0, 1}){
+        return false;
+    }
+
     const std::vector<std::vector<double>> dynamic_points{
         {0.0, 0.0, 0.0, 0.0},
         {0.0, 1.0, 0.0, 1.0},
@@ -92,6 +112,32 @@ bool fixed_tests() {
     if(ivf_result.size() != 2
        || ivf_result.front().index != 7
        || ivf.quantizer().size() != dynamic_points.size()){
+        return false;
+    }
+
+    // Every PQ code is identical. The top two must retain point order.
+    const std::vector<std::vector<double>> line{
+        {0}, {2}, {4}, {6}, {8}, {10}, {12}, {14}
+    };
+    const std::vector<double> middle{7};
+    const ProductQuantizer<double> tied(line, 1, 1, 1, random);
+    const auto two = tied.nearest(middle, 2);
+    if(two.size() != 2 || two[0].index != 0 || two[1].index != 1){
+        return false;
+    }
+
+    // One point per list. Probing one tied list uses the smaller centroid
+    // index, while asking for two neighbors forces an exact search.
+    const IvfAdcIndex<double> singletons(line, 8, 1, 1, 1, random);
+    const auto first = singletons.nearest(middle, 1, 1);
+    const auto expected = singletons.coarse_assignment(3)
+        < singletons.coarse_assignment(4) ? 3U : 4U;
+    if(first.size() != 1 || first[0].index != expected){
+        return false;
+    }
+    const auto exact = singletons.nearest(middle, 2, 1);
+    if(exact.size() != 2 || exact[0].index != 3 || exact[1].index != 4
+       || exact[0].squared_distance != 1 || exact[1].squared_distance != 1){
         return false;
     }
 

@@ -43,50 +43,66 @@ template<class Size>
 
 template<class Size>
 [[nodiscard]] std::vector<std::pair<Size, Size>> bottom_left_points(
-    const std::vector<RectanglePlacement<Size>>& placed,
-    bool fill_holes
+    const std::vector<RectanglePlacement<Size>>& placed
 ){
     std::vector<std::pair<Size, Size>> points;
-    if(fill_holes){
-        std::vector<Size> x_coordinates{Size{}};
-        std::vector<Size> y_coordinates{Size{}};
-        x_coordinates.reserve(placed.size() + 1);
-        y_coordinates.reserve(placed.size() + 1);
-        for(const auto& rectangle: placed){
-            x_coordinates.push_back(rectangle.x + rectangle.width);
-            y_coordinates.push_back(rectangle.y + rectangle.height);
-        }
-        std::sort(x_coordinates.begin(), x_coordinates.end());
-        x_coordinates.erase(
-            std::unique(x_coordinates.begin(), x_coordinates.end()),
-            x_coordinates.end()
-        );
-        std::sort(y_coordinates.begin(), y_coordinates.end());
-        y_coordinates.erase(
-            std::unique(y_coordinates.begin(), y_coordinates.end()),
-            y_coordinates.end()
-        );
-        points.reserve(x_coordinates.size() * y_coordinates.size());
-        for(const Size& y: y_coordinates){
-            for(const Size& x: x_coordinates) points.emplace_back(x, y);
-        }
-    }else{
-        points.emplace_back(Size{}, Size{});
-        points.reserve(placed.size() * 4 + 1);
-        for(const auto& rectangle: placed){
-            const Size right = rectangle.x + rectangle.width;
-            const Size top = rectangle.y + rectangle.height;
-            points.emplace_back(right, rectangle.y);
-            points.emplace_back(rectangle.x, top);
-            points.emplace_back(right, Size{});
-            points.emplace_back(Size{}, top);
-        }
+    points.emplace_back(Size{}, Size{});
+    points.reserve(placed.size() * 4 + 1);
+    for(const auto& rectangle: placed){
+        const Size right = rectangle.x + rectangle.width;
+        const Size top = rectangle.y + rectangle.height;
+        points.emplace_back(right, rectangle.y);
+        points.emplace_back(rectangle.x, top);
+        points.emplace_back(right, Size{});
+        points.emplace_back(Size{}, top);
     }
     std::sort(points.begin(), points.end(), [](const auto& first, const auto& second){
         return std::tie(first.second, first.first) < std::tie(second.second, second.first);
     });
     points.erase(std::unique(points.begin(), points.end()), points.end());
     return points;
+}
+
+// The fill variant keeps each bin ordered by the left edge.
+template<class Size>
+[[nodiscard]] BottomLeftCandidate<Size> bottom_left_fill_candidate(
+    const std::vector<RectanglePlacement<Size>>& placed,
+    std::size_t bin,
+    const RectangleSize<Size>& item,
+    const Size& bin_width,
+    const Size& bin_height,
+    bool allow_rotation
+){
+    std::vector<Size> levels(placed.size() + 1, Size{});
+    for(std::size_t i = 0; i < placed.size(); ++i){
+        levels[i + 1] = placed[i].y + placed[i].height;
+    }
+    std::sort(levels.begin(), levels.end());
+    levels.erase(std::unique(levels.begin(), levels.end()), levels.end());
+
+    BottomLeftCandidate<Size> best;
+    for(const Size& y: levels){
+        for_each_orientation(item, allow_rotation,
+            [&](const Size& width, const Size& height, bool rotated){
+                Size x{};
+                if(!fits_at(x, y, width, height, bin_width, bin_height)) return;
+                for(const auto& rectangle: placed){
+                    if(!(rectangle.x < x + width)) break;
+                    if(!overlaps(rectangle, x, y, width, height)) continue;
+                    // All positions up to (but excluding) this right edge
+                    // still overlap. The edge itself is a candidate.
+                    x = rectangle.x + rectangle.width;
+                    if(!fits_extent(x, width, bin_width)) return;
+                }
+                // The unrotated orientation is considered first.
+                if(!best.valid || x < best.x){
+                    best = {true, bin, x, y, width, height, rotated};
+                }
+            }
+        );
+        if(best.valid) break;
+    }
+    return best;
 }
 
 }  // namespace rectangle_packing_internal
@@ -107,22 +123,23 @@ RectanglePackingResult<Size> bottom_left_rectangle_packing(
     for(std::size_t item = 0; item < rectangles.size(); ++item){
         BottomLeftCandidate<Size> chosen;
         for(std::size_t bin = 0; bin < bins.size() && !chosen.valid; ++bin){
-            const auto points = bottom_left_points(bins[bin], fill_holes);
-            for(const auto& [x, y]: points){
+            if(fill_holes){
+                chosen = bottom_left_fill_candidate(
+                    bins[bin], bin, rectangles[item], bin_width, bin_height, allow_rotation
+                );
+                continue;
+            }
+            // Points are already ordered by (y, x), with no rotation first.
+            for(const auto& [x, y]: bottom_left_points(bins[bin])){
                 for_each_orientation(rectangles[item], allow_rotation,
                     [&](const Size& width, const Size& height, bool rotated){
-                        if(!bottom_left_placeable(
+                        if(chosen.valid || !bottom_left_placeable(
                             bins[bin], x, y, width, height, bin_width, bin_height
                         )) return;
-                        BottomLeftCandidate<Size> candidate{
-                            true, bin, x, y, width, height, rotated,
-                        };
-                        if(!chosen.valid || std::tie(candidate.y, candidate.x, candidate.rotated)
-                            < std::tie(chosen.y, chosen.x, chosen.rotated)){
-                            chosen = candidate;
-                        }
+                        chosen = {true, bin, x, y, width, height, rotated};
                     }
                 );
+                if(chosen.valid) break;
             }
         }
         if(!chosen.valid){
@@ -145,7 +162,16 @@ RectanglePackingResult<Size> bottom_left_rectangle_packing(
             chosen.height,
             chosen.rotated,
         };
-        bins[chosen.bin].push_back(placement);
+        auto& placed = bins[chosen.bin];
+        if(fill_holes){
+            const auto position = std::upper_bound(
+                placed.begin(), placed.end(), chosen.x,
+                [](const Size& x, const auto& rectangle){ return x < rectangle.x; }
+            );
+            placed.insert(position, placement);
+        }else{
+            placed.push_back(placement);
+        }
         result.placements[item] = placement;
     }
     result.used_bin_count = bins.size();

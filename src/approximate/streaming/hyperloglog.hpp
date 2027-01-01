@@ -12,6 +12,27 @@
 
 #include "hash.hpp"
 
+namespace approximate_streaming_detail {
+
+[[nodiscard]] inline long double hll_inverse_power(std::uint8_t rank) noexcept {
+    if constexpr(std::numeric_limits<long double>::radix == 2){
+        // Empty registers store 0. The largest rank is 65 - min precision = 61.
+        static constexpr auto powers = []{
+            std::array<long double, 62> values{};
+            values[0] = 1.0L;
+            for(std::size_t i = 1; i < values.size(); ++i){
+                values[i] = values[i - 1] * 0.5L;
+            }
+            return values;
+        }();
+        return powers[rank];
+    }else{
+        return std::ldexp(1.0L, -static_cast<int>(rank));
+    }
+}
+
+}  // namespace approximate_streaming_detail
+
 template<unsigned Precision = static_cast<unsigned>(-1), class Key = std::uint64_t>
 class HyperLogLog {
     static_assert(4U <= Precision && Precision <= 18U,
@@ -51,7 +72,7 @@ public:
         long double inverse_sum = 0.0L;
         std::size_t zero_count = 0;
         for(const std::uint8_t value: registers_){
-            inverse_sum += std::ldexp(1.0L, -static_cast<int>(value));
+            inverse_sum += approximate_streaming_detail::hll_inverse_power(value);
             if(value == 0U) ++zero_count;
         }
         const long double m = static_cast<long double>(register_count_);
@@ -129,7 +150,7 @@ public:
         long double inverse_sum = 0.0L;
         std::size_t zero_count = 0;
         for(const std::uint8_t value: registers_){
-            inverse_sum += std::ldexp(1.0L, -static_cast<int>(value));
+            inverse_sum += approximate_streaming_detail::hll_inverse_power(value);
             if(value == 0U) ++zero_count;
         }
         const long double m = static_cast<long double>(register_count_);

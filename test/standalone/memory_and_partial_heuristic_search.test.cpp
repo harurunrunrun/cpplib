@@ -77,7 +77,29 @@ void verify_path(
     assert(actual == expected);
 }
 
+void check_sma_pruning(){
+    Graph graph(12);
+    for(int v = 1; v <= 7; ++v) graph[0].emplace_back(v, 1);
+    graph[5] = {{8, 0}, {9, 0}, {10, 1}, {11, 2}};
+    std::vector<int> expanded;
+    const auto result = simplified_memory_bounded_a_star_search(
+        0, [&](int v){
+            expanded.push_back(v);
+            return v == 7;
+        },
+        [&](int v) -> const auto& { return graph[v]; },
+        [](int){ return 0; }, 3
+    );
+    // Retain 5, 6, 7 on the first tie. Then 8 and 9 are deeper than
+    // 6 and 7, so discard 6 and expand both deeper candidates first.
+    assert((expanded == std::vector<int>{0, 5, 8, 9, 7}));
+    assert(result.expanded == expanded.size());
+    assert(result.cost == 1);
+    assert((result.path == std::vector<int>{0, 7}));
+}
+
 int main(){
+    check_sma_pruning();
     int n;
     int m;
     int source;

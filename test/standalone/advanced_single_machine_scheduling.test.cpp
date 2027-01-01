@@ -102,6 +102,31 @@ bool throws_invalid(Function&& function){
     return false;
 }
 
+bool lwr_tests(){
+    using approximate::scheduling::least_work_remaining_schedule;
+    std::vector<long long> processing(16, 0);
+    std::vector<long long> release(16, 12);
+    processing[0] = 3;
+    processing[1] = processing[2] = 1;
+    processing[4] = 2;
+    release[0] = 0;
+    release[1] = release[3] = 3;
+    release[2] = 1;
+    release[4] = 10;
+
+    // At time 3, job 3 takes no time and job 1 wins the tie with
+    // the earlier arrival 2. The machine then idles from 5 to 10.
+    const auto timed = least_work_remaining_schedule(processing, release);
+    if(timed.order != std::vector<std::size_t>{
+        0, 3, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+    } || !valid_schedule(timed, processing, release)) return false;
+
+    const auto simultaneous = least_work_remaining_schedule(processing);
+    return simultaneous.order == std::vector<std::size_t>{
+        3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 1, 2, 4, 0
+    } && valid_schedule(simultaneous, processing, std::vector<long long>(16, 0));
+}
+
 bool boundary_tests(){
     using namespace approximate::scheduling;
     if(!shortest_remaining_processing_time_schedule(std::vector<long long>{}).segments.empty()){
@@ -168,7 +193,7 @@ bool boundary_tests(){
 
 int main(){
     using namespace approximate::scheduling;
-    if(!boundary_tests()) return 2;
+    if(!boundary_tests() || !lwr_tests()) return 2;
     std::size_t test_count = 0;
     if(!(std::cin >> test_count)) return 1;
     for(std::size_t test = 0; test < test_count; ++test){

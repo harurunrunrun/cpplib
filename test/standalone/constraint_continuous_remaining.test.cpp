@@ -211,12 +211,36 @@ void continuous_tests(std::mt19937& random) {
     assert(basin.value < 1.0e-6);
 }
 
+void direct_tie_tests() {
+    std::vector<double> trace;
+    const auto result = approximate::optimization::direct_optimization(
+        [&](const std::vector<double>& point){
+            trace.push_back(point[0]);
+            return 0.0;
+        },
+        std::vector<double>{-1.0}, std::vector<double>{1.0}, 80, 160, 1.0
+    );
+    assert(result.iterations == 79);
+    assert(result.evaluations == 159);
+    assert(trace.size() == result.evaluations);
+    assert(result.point == std::vector<double>{0.0});
+    // After four levels, all 81 boxes have equal width. Split them in
+    // creation order, including across the switch to heap selection.
+    for(std::size_t i = 0; 82 + 2 * i < trace.size(); ++i){
+        const double left = trace[81 + 2 * i];
+        const double right = trace[82 + 2 * i];
+        assert(left < trace[i] && trace[i] < right);
+        assert(std::abs((left + right) * 0.5 - trace[i]) < 1.0e-14);
+    }
+}
+
 }  // namespace
 
 int main() {
     std::mt19937 random(20260729U);
     sat_and_csp_tests(random);
     continuous_tests(random);
+    direct_tie_tests();
 
     std::size_t size;
     if(!(std::cin >> size)) return 0;

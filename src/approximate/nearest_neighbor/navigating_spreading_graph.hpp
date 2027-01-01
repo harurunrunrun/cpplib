@@ -142,10 +142,11 @@ private:
         const std::size_t candidates_per_point = std::min(
             candidate_count_, points_.size() - 1
         );
+        std::vector<AnnNeighbor> candidates;
+        candidates.reserve(points_.size() - 1);
         for(std::size_t source = 0;
             source < points_.size(); ++source){
-            std::vector<AnnNeighbor> candidates;
-            candidates.reserve(points_.size() - 1);
+            candidates.clear();
             for(std::size_t target = 0;
                 target < points_.size(); ++target){
                 if(source == target) continue;
@@ -156,11 +157,7 @@ private:
                     )
                 });
             }
-            std::sort(
-                candidates.begin(), candidates.end(),
-                detail::neighbor_less
-            );
-            candidates.resize(candidates_per_point);
+            detail::retain_nearest(candidates, candidates_per_point);
             for(const AnnNeighbor& candidate : candidates){
                 bool occluded = false;
                 for(const std::size_t selected : graph_[source]){
@@ -182,60 +179,61 @@ private:
         }
     }
 
-    std::vector<unsigned char> reachable() const {
-        std::vector<unsigned char> reached(points_.size(), 0);
-        if(navigation_ == absent()) return reached;
-        std::vector<std::size_t> stack{navigation_};
-        reached[navigation_] = 1;
-        while(!stack.empty()){
-            const std::size_t current = stack.back();
-            stack.pop_back();
-            for(const std::size_t next : graph_[current]){
-                if(reached[next] != 0) continue;
-                reached[next] = 1;
-                stack.push_back(next);
-            }
-        }
-        return reached;
-    }
-
     void repair_connectivity() {
         if(points_.empty()) return;
+        std::vector<unsigned char> reached(points_.size(), 0);
+        std::vector<std::size_t> added{navigation_};
+        reached[navigation_] = 1;
+        std::size_t remaining = points_.size();
+        std::vector<AnnNeighbor> closest;
         while(true){
-            std::vector<unsigned char> reached = reachable();
-            if(std::find(
-                   reached.begin(), reached.end(),
-                   static_cast<unsigned char>(0)
-               ) == reached.end()){
-                return;
-            }
-            std::size_t best_source = absent();
-            std::size_t best_target = absent();
-            long double best_distance =
-                std::numeric_limits<long double>::infinity();
-            for(std::size_t source = 0;
-                source < points_.size(); ++source){
-                if(reached[source] == 0) continue;
-                for(std::size_t target = 0;
-                    target < points_.size(); ++target){
-                    if(reached[target] != 0) continue;
-                    const long double distance =
-                        detail::ann_squared_distance(
-                            points_[source], points_[target]
-                        );
-                    if(distance < best_distance){
-                        best_source = source;
-                        best_target = target;
-                        best_distance = distance;
-                    }
+            // Follow the existing edges from the newly connected component.
+            for(std::size_t i = 0; i < added.size(); ++i){
+                for(const std::size_t next : graph_[added[i]]){
+                    if(reached[next] != 0) continue;
+                    reached[next] = 1;
+                    added.push_back(next);
                 }
             }
-            if(best_source == absent()){
+            remaining -= added.size();
+            if(remaining == 0) return;
+
+            // Each unreached target retains its best (distance, source)
+            // across rounds. Only the newly reached sources can improve it.
+            if(closest.empty()){
+                closest.assign(points_.size(), {
+                    absent(), std::numeric_limits<long double>::infinity()
+                });
+            }
+            std::size_t best_target = absent();
+            for(std::size_t target = 0; target < points_.size(); ++target){
+                if(reached[target] != 0) continue;
+                for(const std::size_t source : added){
+                    const AnnNeighbor candidate{
+                        source, detail::ann_squared_distance(
+                            points_[source], points_[target]
+                        )
+                    };
+                    if(detail::neighbor_less(candidate, closest[target])){
+                        closest[target] = candidate;
+                    }
+                }
+                // Ascending target order breaks ties after distance and source.
+                if(best_target == absent() || detail::neighbor_less(
+                       closest[target], closest[best_target]
+                   )){
+                    best_target = target;
+                }
+            }
+            if(best_target == absent()){
                 throw std::logic_error(
                     "NSG connectivity repair made no progress"
                 );
             }
-            graph_[best_source].push_back(best_target);
+            graph_[closest[best_target].index].push_back(best_target);
+            added.clear();
+            added.push_back(best_target);
+            reached[best_target] = 1;
         }
     }
 

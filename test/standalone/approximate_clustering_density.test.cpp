@@ -28,6 +28,23 @@ bool self_test(){
     );
     if(far.cluster_count != 0 || far.labels.size() != 2 ||
        far.labels[0] != -1 || far.labels[1] != -1) return false;
+    // Point 0 is reachable from both components. The positive side
+    // is discovered first in input order, unlike the projected order.
+    DensePoints<int> border{{0, 0}, {0, 1}, {0, -1}, {0, -2},
+                            {0, 2}, {0, -2}, {0, 2}};
+    for(int i = 0; i < 70; ++i) border.push_back({0, 10 + 3 * i});
+    const auto shared = approximate::clustering::dbscan(border, 1.0L, 4);
+    if(shared.cluster_count != 2 || shared.labels.size() != border.size()) return false;
+    const int expected[] = {0, 0, 1, 1, 0, 1, 0};
+    for(std::size_t i = 0; i < border.size(); ++i){
+        if(shared.labels[i] != (i < 7 ? expected[i] : -1)) return false;
+    }
+
+    DensePoints<long double> extreme{{-large}, {large}, {-0.0L}, {0.0L}};
+    for(int i = 1; i <= 64; ++i) extreme.push_back({static_cast<long double>(i)});
+    const auto exact = approximate::clustering::dbscan(extreme, 0.0L, 2);
+    if(exact.cluster_count != 1 || exact.labels[2] != 0 || exact.labels[3] != 0) return false;
+    if(exact.labels[0] != -1 || exact.labels[1] != -1) return false;
     return true;
 }
 }  // namespace

@@ -392,11 +392,7 @@ public:
                 asymmetric_distance(query, codes_[index])
             });
         }
-        std::sort(
-            result.begin(), result.end(),
-            detail::neighbor_less
-        );
-        result.resize(k);
+        detail::retain_nearest(result, k);
         return result;
     }
 
@@ -677,11 +673,7 @@ public:
                 )
             });
         }
-        std::sort(
-            coarse.begin(), coarse.end(),
-            detail::neighbor_less
-        );
-        coarse.resize(probe_count);
+        detail::retain_nearest(coarse, probe_count);
 
         std::vector<AnnNeighbor> result;
         for(const AnnNeighbor& coarse_neighbor : coarse){
@@ -729,11 +721,7 @@ public:
                 });
             }
         }
-        std::sort(
-            result.begin(), result.end(),
-            detail::neighbor_less
-        );
-        result.resize(k);
+        detail::retain_nearest(result, k);
         return result;
     }
 

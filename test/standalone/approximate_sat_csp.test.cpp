@@ -55,6 +55,35 @@ bool check_sat_result(
     return true;
 }
 
+// Compare a long run against short runs that use the same random stream.
+// The contradictory units ensure that every restart consumes its full budget.
+bool check_sat_restarts(){
+    using namespace approximate::constraint;
+    const CnfFormula formula(5, {
+        {1}, {-1}, {2, 3, 2}, {-2, -2, 4}, {1, -3, -1}, {4, -4, 4},
+        {-5, 2, 3}, {5, -3, -3}, {-2, -4}, {-3}, {2}, {3, 4, 5}, {5, 5}
+    });
+    for(const bool probabilistic : {false, true}){
+        for(const std::size_t steps : {1U, 4U, 8U, 31U}){
+            const auto search = [&](std::mt19937_64& rng, std::size_t restarts){
+                return probabilistic ? probsat(formula, rng, steps, restarts)
+                                     : walksat(formula, rng, steps, restarts, 0.25);
+            };
+            std::mt19937_64 combined(42), separate(42);
+            const auto actual = search(combined, 32);
+            SatSearchResult best = search(separate, 1);
+            for(std::size_t i = 1; i < 32; ++i){
+                const auto next = search(separate, 1);
+                if(next.satisfied_clauses > best.satisfied_clauses) best = next;
+            }
+            if(combined != separate || actual.steps != steps * 32 || actual.restarts != 32
+               || actual.assignment != best.assignment || actual.satisfied_clauses != best.satisfied_clauses
+               || actual.found || !is_valid_sat_search_result(formula, actual)) return false;
+        }
+    }
+    return true;
+}
+
 bool run_boundary_tests(){
     using namespace approximate::constraint;
     if(!throws_as<std::invalid_argument>([]{
@@ -204,7 +233,7 @@ int main(){
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
 
-    if(!run_boundary_tests() || !run_csp_tests()) return 2;
+    if(!run_boundary_tests() || !check_sat_restarts() || !run_csp_tests()) return 2;
 
     std::size_t case_count = 0;
     std::cin >> case_count;
