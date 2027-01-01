@@ -352,39 +352,32 @@ private:
         return MonoidActLen.composition(carry, nodes[current_node_index_14].lazy);
     }
 
-    std::optional<S> get_rec(int node, const Key& key, const T& carry) const{
-        if(node == -1) return std::nullopt;
-        const auto current_node_index_15 = static_cast<std::size_t>(node);
-        if(equal_key(nodes[current_node_index_15].key, key)){
-            return MonoidActLen.mapping(carry, nodes[current_node_index_15].value, 1);
+    std::pair<S, int> prod_rec(int node, const Key& l, const Key& r, T carry) const{
+        while(node != -1 && !disjoint(node, l, r)){
+            const auto& current = nodes[static_cast<std::size_t>(node)];
+            if(covered(node, l, r)){
+                return {MonoidActLen.mapping(carry, current.aggregate, current.size), current.size};
+            }
+            // Descend without combining empty results until the range splits.
+            if(comp(current.key, l)){
+                node = current.right;
+            }else if(!comp(current.key, r)){
+                node = current.left;
+            }else{
+                const T child_carry = compose_carry(node, carry);
+                auto [left_value, left_size] = prod_rec(current.left, l, r, child_carry);
+                S middle_value = MonoidActLen.mapping(carry, current.value, 1);
+                auto [right_value, right_size] = prod_rec(current.right, l, r, child_carry);
+                S prefix = left_size == 0 ? middle_value : MonoidActLen.op(left_value, left_size, middle_value, 1);
+                if(right_size == 0) return {prefix, left_size + 1};
+                return {
+                    MonoidActLen.op(prefix, left_size + 1, right_value, right_size),
+                    left_size + 1 + right_size
+                };
+            }
+            if(current.lazy_flag) carry = MonoidActLen.composition(carry, current.lazy);
         }
-        T child_carry = compose_carry(node, carry);
-        if(comp(key, nodes[current_node_index_15].key)){
-            return get_rec(nodes[current_node_index_15].left, key, child_carry);
-        }
-        return get_rec(nodes[current_node_index_15].right, key, child_carry);
-    }
-
-    std::pair<S, int> prod_rec(int node, const Key& l, const Key& r, const T& carry) const{
-        if(node == -1 || disjoint(node, l, r)) return {MonoidActLen.e(), 0};
-        const auto current_node_index_16 = static_cast<std::size_t>(node);
-        if(covered(node, l, r)){
-            return {MonoidActLen.mapping(carry, nodes[current_node_index_16].aggregate, nodes[current_node_index_16].size), nodes[current_node_index_16].size};
-        }
-        T child_carry = compose_carry(node, carry);
-        auto [left_value, left_size] = prod_rec(nodes[current_node_index_16].left, l, r, child_carry);
-        S middle_value = MonoidActLen.e();
-        int middle_size = 0;
-        if(in_range(nodes[current_node_index_16].key, l, r)){
-            middle_value = MonoidActLen.mapping(carry, nodes[current_node_index_16].value, 1);
-            middle_size = 1;
-        }
-        auto [right_value, right_size] = prod_rec(nodes[current_node_index_16].right, l, r, child_carry);
-        S prefix = MonoidActLen.op(left_value, left_size, middle_value, middle_size);
-        return {
-            MonoidActLen.op(prefix, left_size + middle_size, right_value, right_size),
-            left_size + middle_size + right_size
-        };
+        return {MonoidActLen.e(), 0};
     }
 
     void to_vector_rec(int node, const T& carry, std::vector<std::pair<Key, S>>& result) const{
@@ -503,7 +496,16 @@ public:
 
     std::optional<S> get(const Key& key, int version = 0) const{
         check_version(version);
-        return get_rec(roots[static_cast<std::size_t>(version)], key, MonoidActLen.id());
+        int node = roots[static_cast<std::size_t>(version)];
+        T carry = MonoidActLen.id();
+        while(node != -1){
+            const auto& current = nodes[static_cast<std::size_t>(node)];
+            if(comp(current.key, key)) node = current.right;
+            else if(comp(key, current.key)) node = current.left;
+            else return MonoidActLen.mapping(carry, current.value, 1);
+            if(current.lazy_flag) carry = MonoidActLen.composition(carry, current.lazy);
+        }
+        return std::nullopt;
     }
 
     int apply(const Key& l, const Key& r, const T& f, int version = 0){
@@ -525,7 +527,9 @@ public:
     S prod(const Key& l, const Key& r, int version = 0) const{
         check_version(version);
         if(!comp(l, r)) return MonoidActLen.e();
-        return prod_rec(roots[static_cast<std::size_t>(version)], l, r, MonoidActLen.id()).first;
+        const int root = roots[static_cast<std::size_t>(version)];
+        if(root != -1 && covered(root, l, r)) return aggregate_or_e(root);
+        return prod_rec(root, l, r, MonoidActLen.id()).first;
     }
 
     int all_apply(const T& f, int version = 0){

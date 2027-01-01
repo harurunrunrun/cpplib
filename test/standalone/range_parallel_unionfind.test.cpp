@@ -69,6 +69,31 @@ void test_random(){
     assert(sum[static_cast<std::size_t>(dsu.leader(0))] == n * (n + 1LL) / 2);
 }
 
+template<int Capacity>
+void test_redundant_ranges(){
+    RangeParallelUnionFind<Capacity> dsu(9);
+    int calls = 0;
+    auto count = [&](int root, int absorbed){
+        assert(dsu.leader(absorbed) == root);
+        ++calls;
+    };
+    assert(dsu.merge_ranges(0, 9, 0, 9, count) == 0);
+    assert(dsu.groups() == 9 && calls == 0);
+    assert(dsu.merge_ranges(0, 7, 2, 9, count) == 7);
+    assert(dsu.groups() == 2 && calls == 7);
+    assert(dsu.merge_ranges(2, 4, 1, 3, count) == 1);
+    assert(dsu.groups() == 1 && calls == 8);
+    assert(dsu.merge_ranges(0, 8, 1, 9, count) == 0);
+    assert(calls == 8);
+
+    bool thrown = false;
+    try{ dsu.merge_ranges(0, 8, 0, 9, count); }catch(const std::runtime_error&){ thrown = true; }
+    assert(thrown);
+    thrown = false;
+    try{ dsu.merge_ranges(0, 9, 1, 10, count); }catch(const std::runtime_error&){ thrown = true; }
+    assert(thrown && calls == 8);
+}
+
 void test_errors(){
     RangeParallelUnionFind<16> dsu(10);
     bool thrown = false;
@@ -86,6 +111,8 @@ int main(){
 
     int n, query_count;
     if(!(std::cin >> n >> query_count)){
+        test_redundant_ranges<-1>();
+        test_redundant_ranges<9>();
         test_random();
         test_errors();
         return 0;

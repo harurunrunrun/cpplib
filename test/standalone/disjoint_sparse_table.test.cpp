@@ -131,7 +131,31 @@ void test_exceptions(){
     assert(thrown);
 }
 
+void test_singleton_blocks(){
+    const std::vector<std::string> words{"a", "bc", "d", "ef", "g"};
+    for(int n = 0; n <= 5; ++n){
+        const std::vector<std::string> input(words.begin(), words.begin() + n);
+        const DisjointSparseTable<string_monoid, 5> fixed(input);
+        const DisjointSparseTable<string_monoid> dynamic(input);
+        for(int i = 0; i < 5; ++i){
+            assert(fixed.data[5 + i] == (i < n ? words[i] : ""));
+            if(n > 1 && i < n) assert(dynamic.data[n + i] == words[i]);
+        }
+        for(int l = 0; l <= n; ++l){
+            std::string expected;
+            for(int r = l; r <= n; ++r){
+                if(r > l) expected += words[r - 1];
+                assert(fixed.prod(l, r) == expected);
+                assert(dynamic.prod(l, r) == expected);
+            }
+        }
+    }
+    const DisjointSparseTable<string_monoid, 1> single(std::vector<std::string>{"x"});
+    assert(single.get(0) == "x");
+}
+
 int main(){
+    test_singleton_blocks();
     {
         constexpr MinMonoid<bool> monoid{};
         const std::vector<bool> bits{true, true, false, true, false, true, true};

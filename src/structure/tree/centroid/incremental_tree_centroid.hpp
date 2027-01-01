@@ -231,9 +231,9 @@ public:
         state_->ancestor[static_cast<std::size_t>(vertex)][0] = parent_vertex;
         for(std::size_t bit = 1; bit < LOG; ++bit){
             const int previous = state_->ancestor[static_cast<std::size_t>(vertex)][bit - 1];
-            state_->ancestor[static_cast<std::size_t>(vertex)][bit] = previous == -1
-                ? -1
-                : state_->ancestor[static_cast<std::size_t>(previous)][bit - 1];
+            if(previous == -1) break; // Remaining entries are already -1.
+            state_->ancestor[static_cast<std::size_t>(vertex)][bit] =
+                state_->ancestor[static_cast<std::size_t>(previous)][bit - 1];
         }
 
         const int enter = make_marker();
@@ -245,18 +245,21 @@ public:
         sequence_root_ = merge(merge(left, merge(enter, leave)), right);
         ++vertex_count_;
 
+        // From 2k-1 to 2k vertices, each component after removing the old
+        // centroid grows from at most k-1 to at most k. Keep it on ties.
+        if(vertex_count_ % 2 == 0 || parent_vertex == centroid_) return vertex;
+
         int neighbor;
         std::size_t component_size;
         const int centroid_depth = state_->depth[static_cast<std::size_t>(centroid_)];
         const int vertex_depth = state_->depth[static_cast<std::size_t>(vertex)];
-        const bool centroid_is_ancestor = centroid_depth <= vertex_depth
-            && jump_up(vertex, static_cast<std::size_t>(vertex_depth - centroid_depth))
-                == centroid_;
-        if(centroid_is_ancestor){
-            neighbor = jump_up(
-                vertex,
-                static_cast<std::size_t>(vertex_depth - centroid_depth - 1)
-            );
+        // The ancestor one level below the centroid identifies both the
+        // direction of the new leaf and the subtree that may have grown.
+        const int child = vertex_depth > centroid_depth
+            ? jump_up(vertex, static_cast<std::size_t>(vertex_depth - centroid_depth - 1))
+            : -1;
+        if(child != -1 && state_->tree_parent[static_cast<std::size_t>(child)] == centroid_){
+            neighbor = child;
             component_size = subtree_size(static_cast<std::size_t>(neighbor));
         }else{
             neighbor = state_->tree_parent[static_cast<std::size_t>(centroid_)];

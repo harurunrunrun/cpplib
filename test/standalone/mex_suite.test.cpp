@@ -407,7 +407,36 @@ void test_minimum_excluded_boundaries(){
     }) == 2);
 }
 
+void test_persistent_mex_boundaries(){
+    PersistentMexMultiset empty(0);
+    assert(empty.mex(0) == 0 && empty.distinct_size(0) == 0);
+    for(std::size_t n: {1U, 2U, 3U, 16U, 17U, 33U}){
+        PersistentMexMultiset values(n);
+        std::size_t v = 0;
+        for(std::size_t i = n; i > 0; --i){
+            v = values.insert(v, i - 1);
+            assert(values.mex(v) == (i == 1 ? n : 0));
+        }
+        const auto full = v;
+        for(std::size_t x = 0; x < n; ++x){
+            const auto twice = values.insert(full, x);
+            const auto once = values.erase(twice, x);
+            const auto absent = values.erase(once, x);
+            const auto nodes = values.node_count();
+            const auto unchanged = values.erase(absent, x);
+            assert(values.node_count() == nodes);
+            assert(values.count(twice, x) == 2);
+            assert(values.mex(once) == n && values.distinct_size(once) == n);
+            assert(values.mex(unchanged) == x && values.distinct_size(unchanged) == n - 1);
+            const auto restored = values.insert(absent, x);
+            assert(values.mex(restored) == n);
+            assert(values.mex(absent) == x && values.mex(full) == n);
+        }
+    }
+}
+
 int main(){
+    test_persistent_mex_boundaries();
     test_mex_multiset_boundaries();
     test_static_missing_boundaries();
     test_xor_mex_boundaries();

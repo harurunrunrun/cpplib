@@ -1,13 +1,11 @@
 #ifndef CPPLIB_SRC_STRUCTURE_BBST_SET_SCAPEGOAT_TREE_HPP_INCLUDED
 #define CPPLIB_SRC_STRUCTURE_BBST_SET_SCAPEGOAT_TREE_HPP_INCLUDED
 
-#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
-#include <vector>
 
 template<class Key, class Compare = std::less<Key>>
 class ScapegoatTree {
@@ -26,88 +24,84 @@ class ScapegoatTree {
     static std::size_t size_of(const std::unique_ptr<Node>& node) {
         return node ? node->size : 0;
     }
-    static void update(Node* node) {
-        node->size = 1 + size_of(node->left) + size_of(node->right);
+
+    // Prepend the subtree in sorted order, using right links as a list.
+    static void flatten(std::unique_ptr<Node> node, std::unique_ptr<Node>& head) {
+        while (node) {
+            if (node->right) flatten(std::move(node->right), head);
+            auto left = std::move(node->left);
+            node->right = std::move(head);
+            head = std::move(node);
+            node = std::move(left);
+        }
     }
-    static void flatten(std::unique_ptr<Node> node,
-                        std::vector<std::unique_ptr<Node>>& nodes) {
-        if (!node) return;
-        auto left = std::move(node->left);
-        auto right = std::move(node->right);
-        flatten(std::move(left), nodes);
-        node->left.reset();
-        node->right.reset();
-        nodes.push_back(std::move(node));
-        flatten(std::move(right), nodes);
-    }
-    static std::unique_ptr<Node> build(
-        std::vector<std::unique_ptr<Node>>& nodes,
-        std::size_t left, std::size_t right
-    ) {
-        if (left == right) return nullptr;
-        const std::size_t middle = left + (right - left) / 2;
-        auto node = std::move(nodes[middle]);
-        node->left = build(nodes, left, middle);
-        node->right = build(nodes, middle + 1, right);
-        update(node.get());
+    // Consume exactly count entries, leaving head at the next subtree.
+    static std::unique_ptr<Node> build(std::unique_ptr<Node>& head, std::size_t count) {
+        const std::size_t middle = count / 2;
+        auto left = middle ? build(head, middle) : nullptr;
+        auto node = std::move(head);
+        head = std::move(node->right);
+        node->left = std::move(left);
+        const std::size_t remaining = count - middle - 1;
+        if (remaining) node->right = build(head, remaining);
+        node->size = count;
         return node;
     }
     static void rebuild(std::unique_ptr<Node>& node) {
-        std::vector<std::unique_ptr<Node>> nodes;
-        nodes.reserve(node->size);
-        flatten(std::move(node), nodes);
-        node = build(nodes, 0, nodes.size());
+        const std::size_t count = node->size;
+        std::unique_ptr<Node> head;
+        flatten(std::move(node), head);
+        node = build(head, count);
     }
-    static bool unbalanced(const Node* node) {
-        const std::size_t larger =
-            std::max(size_of(node->left), size_of(node->right));
-        return larger * ALPHA_DENOMINATOR
-            > node->size * ALPHA_NUMERATOR;
+    static bool too_large(std::size_t child, std::size_t total) {
+        return child * ALPHA_DENOMINATOR > total * ALPHA_NUMERATOR;
     }
     bool insert_impl(std::unique_ptr<Node>& node, const Key& key) {
         if (!node) {
             node = std::make_unique<Node>(key);
             return true;
         }
-        bool inserted = false;
-        if (compare_(key, node->key)) inserted = insert_impl(node->left, key);
-        else if (compare_(node->key, key)) {
-            inserted = insert_impl(node->right, key);
-        }
-        if (inserted) {
-            update(node.get());
-            if (unbalanced(node.get())) rebuild(node);
-        }
-        return inserted;
+        const bool left = static_cast<bool>(compare_(key, node->key));
+        if (!left && !compare_(node->key, key)) return false;
+        auto& child = left ? node->left : node->right;
+        if (!insert_impl(child, key)) return false;
+        // Only the child that grew can exceed the balance threshold.
+        ++node->size;
+        if (too_large(child->size, node->size)) rebuild(node);
+        return true;
+    }
+    static void after_erase(std::unique_ptr<Node>& node, std::size_t changed_size) {
+        // Only the unchanged child can now be too large.
+        --node->size;
+        if (too_large(node->size - 1 - changed_size, node->size)) rebuild(node);
     }
     static Key extract_min(std::unique_ptr<Node>& node) {
         if (!node->left) {
             Key result = std::move(node->key);
-            node = std::move(node->right);
+            auto right = std::move(node->right);
+            node = std::move(right);
             return result;
         }
         Key result = extract_min(node->left);
-        update(node.get());
-        if (unbalanced(node.get())) rebuild(node);
+        after_erase(node, size_of(node->left));
         return result;
     }
     bool erase_impl(std::unique_ptr<Node>& node, const Key& key) {
         if (!node) return false;
-        bool erased = false;
-        if (compare_(key, node->key)) erased = erase_impl(node->left, key);
-        else if (compare_(node->key, key)) {
-            erased = erase_impl(node->right, key);
+        if (compare_(key, node->key)) {
+            if (!erase_impl(node->left, key)) return false;
+            after_erase(node, size_of(node->left));
+        } else if (compare_(node->key, key)) {
+            if (!erase_impl(node->right, key)) return false;
+            after_erase(node, size_of(node->right));
+        } else if (!node->left || !node->right) {
+            auto child = node->left ? std::move(node->left) : std::move(node->right);
+            node = std::move(child);
         } else {
-            erased = true;
-            if (!node->left) node = std::move(node->right);
-            else if (!node->right) node = std::move(node->left);
-            else node->key = extract_min(node->right);
+            node->key = extract_min(node->right);
+            after_erase(node, size_of(node->right));
         }
-        if (erased && node) {
-            update(node.get());
-            if (unbalanced(node.get())) rebuild(node);
-        }
-        return erased;
+        return true;
     }
 
 public:

@@ -58,6 +58,21 @@ static void test_random(){
     }
 }
 
+static void test_centroid_ties(){
+    IncrementalTreeCentroid<> tree;
+    tree.add_root();
+    // Grow opposite sides of edge (0, 1). Keep the old centroid on ties.
+    const int parents[] = {0, 1, 0, 3, 1, 1, 1, 1};
+    const int expected[] = {0, 1, 1, 0, 0, 1, 1, 1};
+    for(int i = 0; i < 8; ++i){
+        tree.add_leaf(parents[i]);
+        assert(tree.centroid() == expected[i]);
+    }
+    assert(tree.subtree_size(1) == 6);
+    assert(tree.kth_ancestor(4, 2) == 0);
+    assert(!tree.is_ancestor(1, 4));
+}
+
 static void test_shapes_and_errors(){
     IncrementalTreeCentroid<20> chain;
     chain.add_root();
@@ -100,6 +115,7 @@ int main(){
 
     std::size_t query_count;
     if(!(std::cin >> query_count)){
+        test_centroid_ties();
         test_random();
         test_shapes_and_errors();
         test_large();

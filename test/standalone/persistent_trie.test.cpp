@@ -25,7 +25,37 @@ int prefix_count_naive(const std::map<std::string, int>& mp, const std::string& 
     return result;
 }
 
+void check_path_capacity(){
+    PersistentTrie<2, 10, 6> trie;
+    const int first = trie.insert(0, "ab");
+    const int both = trie.insert(first, "");
+    assert(trie.node_count() == 6);
+    assert(trie.prefix_count(both, "") == 2);
+    bool failed = false;
+    try{
+        (void)trie.insert(both, "ba?");
+    }catch(const std::runtime_error&){
+        failed = true;
+    }
+    assert(failed && trie.node_count() == 6 && trie.versions() == 3);
+    const int full = trie.insert(both, "baa");
+    assert(trie.node_count() == 10);
+    assert(trie.prefix_count(full, "b") == 1);
+    assert(trie.node(both, "b") == -1);
+    const int unchanged = trie.erase(full, "ba");
+    assert(trie.root(unchanged) == trie.root(full));
+    failed = false;
+    try{
+        (void)trie.erase(full, "");
+    }catch(const std::runtime_error&){
+        failed = true;
+    }
+    assert(failed && trie.node_count() == 10 && trie.versions() == 5);
+    assert(trie.count(full, "") == 1 && trie.size(full) == 3);
+}
+
 int main(){
+    check_path_capacity();
     int input_q;
     if(std::cin >> input_q){
         PersistentTrie<4> input_trie;

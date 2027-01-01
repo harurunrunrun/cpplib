@@ -183,6 +183,8 @@ public:
         if(length == 1){
             return merge_level(0, first_left, second_left, callback_reference);
         }
+        // Identical ranges and fully connected sets need no auxiliary levels.
+        if(first_left == second_left || group_count_ == 1) return 0;
         const int level = std::bit_width(static_cast<unsigned>(length - 1)) - 1;
         prepare_levels(level);
         const int block_length = 1 << level;

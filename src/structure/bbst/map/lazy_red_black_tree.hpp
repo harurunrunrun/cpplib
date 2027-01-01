@@ -244,21 +244,21 @@ private:
     bool in_range(const Key& key, const Key& l, const Key& r) const{
         return !comp(key, l) && comp(key, r);
     }
-    std::pair<S, int> prod_rec(int v, const Key& l, const Key& r){
+    std::pair<S, int> prod_rec(int v, const Key& l, const Key& r, const T& carry) const{
         if(v == -1 || disjoint(v, l, r)) return {MonoidActLen.e(), 0};
-        if(covered(v, l, r)) return {state->aggregate[v], state->size[v]};
-        push(v);
-        auto [lv, ls] = prod_rec(state->left[v], l, r);
-        S mid = MonoidActLen.e();
-        int ms = 0;
-        if(in_range(state->key[v], l, r)){
-            mid = state->value[v];
-            ms = 1;
+        if(covered(v, l, r)){
+            return {MonoidActLen.mapping(carry, state->aggregate[v], state->size[v]), state->size[v]};
         }
-        auto [rv, rs] = prod_rec(state->right[v], l, r);
-        pull(v);
-        S prefix = MonoidActLen.op(lv, ls, mid, ms);
-        return {MonoidActLen.op(prefix, ls + ms, rv, rs), ls + ms + rs};
+        // The node already includes its own tag. Only its children need the composed action.
+        T child_carry = MonoidActLen.composition(carry, state->lazy[v]);
+        if(comp(state->key[v], l)) return prod_rec(state->right[v], l, r, child_carry);
+        if(!comp(state->key[v], r)) return prod_rec(state->left[v], l, r, child_carry);
+        auto [lv, ls] = prod_rec(state->left[v], l, r, child_carry);
+        S mid = MonoidActLen.mapping(carry, state->value[v], 1);
+        auto [rv, rs] = prod_rec(state->right[v], l, r, child_carry);
+        S prefix = ls == 0 ? mid : MonoidActLen.op(lv, ls, mid, 1);
+        if(rs == 0) return {prefix, ls + 1};
+        return {MonoidActLen.op(prefix, ls + 1, rv, rs), ls + 1 + rs};
     }
     void apply_rec(int v, const Key& l, const Key& r, const T& f){
         if(v == -1 || disjoint(v, l, r)) return;
@@ -346,7 +346,8 @@ public:
     }
     S prod(const Key& l, const Key& r){
         if(root_node == -1 || !comp(l, r)) return MonoidActLen.e();
-        return prod_rec(root_node, l, r).first;
+        if(covered(root_node, l, r)) return state->aggregate[root_node];
+        return prod_rec(root_node, l, r, MonoidActLen.id()).first;
     }
     void all_apply(const T& f){
         all_apply(root_node, f);

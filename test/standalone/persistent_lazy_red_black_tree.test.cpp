@@ -294,7 +294,46 @@ void capacity_self_test(){
     assert(version_limited.versions() == 2);
     assert(version_limited.get(4, only) == 9);
 }
+
+struct AssignConcat{
+    using S = std::string;
+    using T = char;
+    S e() const{ return {}; }
+    T id() const{ return 0; }
+    S op(const S& a, long long n, const S& b, long long m) const{
+        assert(static_cast<long long>(a.size()) == n);
+        assert(static_cast<long long>(b.size()) == m);
+        return a + b;
+    }
+    S mapping(T f, const S& x, long long len) const{
+        return f ? S(static_cast<std::size_t>(len), f) : x;
+    }
+    T composition(T f, T g) const{ return f ? f : g; }
+};
+
+void ordered_prod_self_test(){
+    PersistentLazyRedBlackTree<int, AssignConcat{}> tree;
+    int original = 0;
+    for(int i = 0; i < 15; ++i){
+        original = tree.insert(2 * i, std::string(1, static_cast<char>('a' + i)), original);
+    }
+    int partial = tree.apply(4, 20, 'x', original);
+    int full = tree.all_apply('y', partial);
+    int branch = tree.apply(6, 12, 'z', partial);
+    assert(tree.prod(0, 30, original) == "abcdefghijklmno");
+    assert(tree.prod(1, 23, partial) == "bxxxxxxxxkl");
+    assert(tree.prod(1, 23, branch) == "bxzzzxxxxkl");
+    assert(tree.prod(6, 9, full) == "yy");
+    assert(tree.prod(27, 28, full).empty());
+    assert(tree.prod(20, 4, branch).empty());
+    assert(tree.get(6, full) == "y");
+    assert(tree.get(6, partial) == "x");
+    assert(tree.get(6, original) == "d");
+    assert(!tree.get(7, branch));
+}
+
 int main(){
+    ordered_prod_self_test();
     int q;
     if(!(std::cin >> q)){
         self_test();

@@ -168,21 +168,19 @@ public:
     }
     int count_less(int version, T value, T xor_value = 0) const{
         check_version(version);
-        U x = static_cast<U>(value);
-        U y = static_cast<U>(xor_value);
+        const U x = static_cast<U>(value);
+        const U path = x ^ static_cast<U>(xor_value);
         int v = roots[version];
+        if(v == 0 || x == 0) return 0;
+        int count = nodes[v].count;
         int result = 0;
-        if(v == 0) return 0;
-        for(int b = BIT - 1; b >= 0; b--){
-            int xb = static_cast<int>((x >> b) & 1U);
-            int yb = static_cast<int>((y >> b) & 1U);
-            if(xb == 1){
-                result += count_or_zero(nodes[v].next[yb]);
-                v = nodes[v].next[yb ^ 1];
-            }else{
-                v = nodes[v].next[yb];
-            }
-            if(v == 0) break;
+        for(int b = BIT - 1; b >= 0; --b){
+            v = nodes[v].next[(path >> b) & 1U];
+            const int next_count = nodes[v].count;
+            // At a set bit of the threshold, all values in the other branch are smaller.
+            if((x >> b) & 1U) result += count - next_count;
+            if(next_count == 0) break;
+            count = next_count;
         }
         return result;
     }

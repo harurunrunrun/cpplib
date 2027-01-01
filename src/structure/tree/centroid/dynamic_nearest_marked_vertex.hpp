@@ -6,9 +6,9 @@
 #include <limits>
 #include <memory>
 #include <optional>
-#include <set>
 #include <stdexcept>
 #include <type_traits>
+#include <vector>
 
 #include "centroid_distance_index.hpp"
 
@@ -18,10 +18,64 @@ struct DynamicNearestMarkedVertex{
     static_assert(!std::is_same_v<std::remove_cv_t<Distance>, bool>);
 
 private:
+    // Every (vertex, centroid) pair has a stable position slot. Moving an
+    // item updates its slot so deletion needs no search, even for equal keys.
+    struct DistanceHeap{
+        struct Item{
+            Distance distance;
+            int* position;
+        };
+        Item* heap = nullptr; // Non-owning slice of State::items.
+        int size = 0;
+
+        void place(int i, Item item){
+            heap[i] = item;
+            *item.position = i;
+        }
+
+        void sift_up(int i, Item item){
+            while(i > 0){
+                const int parent = (i - 1) / 2;
+                if(heap[parent].distance <= item.distance) break;
+                place(i, heap[parent]);
+                i = parent;
+            }
+            place(i, item);
+        }
+
+        void insert(Distance distance, int& position){
+            sift_up(size, {distance, &position});
+            ++size;
+        }
+
+        void erase(int i){
+            --size;
+            if(i == size) return;
+            const Item last = heap[size];
+            if(i > 0 && last.distance < heap[(i - 1) / 2].distance){
+                sift_up(i, last);
+                return;
+            }
+            while(i < size / 2){
+                int child = 2 * i + 1;
+                if(child + 1 < size && heap[child + 1].distance < heap[child].distance){
+                    ++child;
+                }
+                if(last.distance <= heap[child].distance) break;
+                place(i, heap[child]);
+                i = child;
+            }
+            place(i, last);
+        }
+    };
+
     struct State{
         CentroidDistanceIndex<Distance, MAX_SIZE> index;
-        cpplib_detail::StaticOrVector<std::multiset<Distance>, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> centroid_distances;
+        cpplib_detail::StaticOrVector<DistanceHeap, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> centroid_distances;
         cpplib_detail::StaticOrVector<unsigned char, (MAX_SIZE < 0 ? -1 : static_cast<std::ptrdiff_t>(MAX_SIZE))> marked{};
+        std::vector<std::size_t> offsets;
+        std::unique_ptr<int[]> positions;
+        std::unique_ptr<typename DistanceHeap::Item[]> items;
         bool built = false;
         int marked_count = 0;
 
@@ -72,19 +126,12 @@ private:
         if(state->marked[vertex] == value){
             return;
         }
+        auto slot = state->offsets[vertex];
         for(const auto& entry: state->index.entries(vertex)){
             auto& distances = state->centroid_distances[entry.centroid];
-            if(value){
-                distances.insert(entry.distance);
-            }else{
-                auto iterator = distances.find(entry.distance);
-                if(iterator == distances.end())[[unlikely]]{
-                    throw std::runtime_error(
-                        "library assertion fault: inconsistent marked set (set_marked)."
-                    );
-                }
-                distances.erase(iterator);
-            }
+            if(value) distances.insert(entry.distance, state->positions[slot]);
+            else distances.erase(state->positions[slot]);
+            ++slot;
         }
         state->marked[vertex] = value;
         state->marked_count += value ? 1 : -1;
@@ -114,9 +161,31 @@ public:
     }
 
     void build(bool initially_marked = false){
-        state->index.build();
+        // The index rejects new edges after build, so later calls only
+        // need to reset the marked set.
+        if(!state->built){
+            state->index.build();
+            std::vector<int> counts(_n);
+            state->offsets.resize(_n);
+            std::size_t total = 0;
+            for(int vertex = 0; vertex < _n; ++vertex){
+                state->offsets[vertex] = total;
+                const auto entries = state->index.entries(vertex);
+                total += entries.size();
+                for(const auto& entry: entries) ++counts[entry.centroid];
+            }
+            // One heap item and one reverse index per entry. Neither array
+            // moves during updates, so the pointers in heaps remain valid.
+            state->positions = std::make_unique_for_overwrite<int[]>(total);
+            state->items = std::make_unique_for_overwrite<typename DistanceHeap::Item[]>(total);
+            auto* next = state->items.get();
+            for(int vertex = 0; vertex < _n; ++vertex){
+                state->centroid_distances[vertex].heap = next;
+                next += counts[vertex];
+            }
+        }
         for(int vertex = 0; vertex < _n; ++vertex){
-            state->centroid_distances[vertex].clear();
+            state->centroid_distances[vertex].size = 0;
             state->marked[vertex] = false;
         }
         state->marked_count = 0;
@@ -172,10 +241,10 @@ public:
         std::optional<Distance> answer;
         for(const auto& entry: state->index.entries(vertex)){
             const auto& distances = state->centroid_distances[entry.centroid];
-            if(distances.empty()){
+            if(distances.size == 0){
                 continue;
             }
-            Distance candidate = checked_add(entry.distance, *distances.begin());
+            Distance candidate = checked_add(entry.distance, distances.heap[0].distance);
             if(!answer || candidate < *answer){
                 answer = candidate;
             }

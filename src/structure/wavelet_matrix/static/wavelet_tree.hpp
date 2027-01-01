@@ -2,41 +2,46 @@
 #define CPPLIB_SRC_STRUCTURE_WAVELET_MATRIX_STATIC_WAVELET_TREE_HPP_INCLUDED
 
 #include <algorithm>
+#include <bit>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
 template<class T>
 class WaveletTree{
     struct Node{
-        T lower{}, upper{};
-        std::vector<int> left_prefix;
-        int left = -1, right = -1;
+        std::size_t offset;
+        int right;
+        T pivot;  // Minimum of the right subtree, or the value at a leaf.
     };
     int n_ = 0;
     std::vector<Node> nodes_;
+    std::vector<int> left_prefix_;
     std::vector<T> values_;
 
-    int build(std::vector<int> indices, int lower, int upper){
-        const int id = static_cast<int>(nodes_.size());
-        nodes_.push_back({values_[lower], values_[upper - 1], std::vector<int>(indices.size() + 1), -1, -1});
-        if(upper - lower == 1) return id;
+    void build(int* indices, int* scratch, int size, int lower, int upper){
         const int middle = lower + (upper - lower) / 2;
-        std::vector<int> lhs, rhs;
-        lhs.reserve(indices.size()); rhs.reserve(indices.size());
-        for(std::size_t i = 0; i < indices.size(); ++i){
-            if(indices[i] < middle) lhs.push_back(indices[i]); else rhs.push_back(indices[i]);
-            nodes_[id].left_prefix[i + 1] = static_cast<int>(lhs.size());
+        const std::size_t id = nodes_.size();
+        const std::size_t offset = left_prefix_.size();
+        nodes_.push_back({offset, -1, values_[middle]});
+        if(upper - lower == 1) return;
+
+        left_prefix_.resize(offset + size + 1);
+        int* prefix = left_prefix_.data() + offset;
+        for(int i = 0; i < size; ++i){
+            prefix[i + 1] = prefix[i] + (indices[i] < middle);
         }
-        if(!lhs.empty()) nodes_[id].left = build(std::move(lhs), lower, middle);
-        if(!rhs.empty()) nodes_[id].right = build(std::move(rhs), middle, upper);
-        return id;
-    }
-    int count_less_impl(int node, int left, int right, const T& value) const {
-        if(node == -1 || left == right || value <= nodes_[node].lower) return 0;
-        if(nodes_[node].upper < value) return right - left;
-        const int ll = nodes_[node].left_prefix[left], lr = nodes_[node].left_prefix[right];
-        return count_less_impl(nodes_[node].left, ll, lr, value)
-             + count_less_impl(nodes_[node].right, left - ll, right - lr, value);
+        // Stable partition. Each child reuses its own slice of the input as scratch.
+        const int left = prefix[size];
+        for(int i = 0; i < size; ++i){
+            const int before = prefix[i];
+            const int dest = indices[i] < middle ? before : left + (i - before);
+            scratch[dest] = indices[i];
+        }
+        // Every compressed rank occurs, so both children exist and the left is id + 1.
+        build(scratch, indices, left, lower, middle);
+        nodes_[id].right = static_cast<int>(nodes_.size());
+        build(scratch + left, indices + left, size - left, middle, upper);
     }
 
 public:
@@ -45,16 +50,43 @@ public:
         std::sort(values_.begin(), values_.end());
         values_.erase(std::unique(values_.begin(), values_.end()), values_.end());
         if(n_ == 0) return;
+        const std::size_t distinct = values_.size();
+        nodes_.reserve(2 * distinct - 1);
+        if(distinct == 1){
+            nodes_.push_back({0, -1, values_.front()});
+            return;
+        }
         std::vector<int> indices;
         indices.reserve(n_);
         for(const T& value: sequence)
             indices.push_back(static_cast<int>(std::lower_bound(values_.begin(), values_.end(), value) - values_.begin()));
-        build(std::move(indices), 0, static_cast<int>(values_.size()));
+        left_prefix_.reserve(sequence.size() * std::bit_width(distinct - 1) + distinct - 1);
+        std::vector<int> scratch(n_);
+        build(indices.data(), scratch.data(), n_, 0, static_cast<int>(distinct));
     }
     int size() const noexcept { return n_; }
     int count_less(int left, int right, const T& value) const {
         check_range(left, right);
-        return n_ == 0 ? 0 : count_less_impl(0, left, right, value);
+        if(left == right || !(values_.front() < value)) return 0;
+        if(values_.back() < value) return right - left;
+        int node = 0, result = 0;
+        while(left != right && nodes_[node].right != -1){
+            const auto& current = nodes_[node];
+            const int ll = left_prefix_[current.offset + left];
+            const int lr = left_prefix_[current.offset + right];
+            if(current.pivot < value){
+                result += lr - ll;
+                node = current.right;
+                left -= ll;
+                right -= lr;
+            }else{
+                ++node;
+                left = ll;
+                right = lr;
+            }
+        }
+        if(left != right && nodes_[node].pivot < value) result += right - left;
+        return result;
     }
     int count(int left, int right, const T& lower, const T& upper) const {
         check_range(left, right);
@@ -64,13 +96,14 @@ public:
         check_range(left, right);
         if(k < 0 || k >= right - left) throw std::out_of_range("WaveletTree: invalid rank");
         int node = 0;
-        while(nodes_[node].left != -1 || nodes_[node].right != -1){
-            const int ll = nodes_[node].left_prefix[left], lr = nodes_[node].left_prefix[right];
+        while(nodes_[node].right != -1){
+            const int* prefix = left_prefix_.data() + nodes_[node].offset;
+            const int ll = prefix[left], lr = prefix[right];
             const int count_left = lr - ll;
-            if(k < count_left){ node = nodes_[node].left; left = ll; right = lr; }
+            if(k < count_left){ ++node; left = ll; right = lr; }
             else { k -= count_left; node = nodes_[node].right; left -= ll; right -= lr; }
         }
-        return nodes_[node].lower;
+        return nodes_[node].pivot;
     }
 private:
     void check_range(int left, int right) const {
