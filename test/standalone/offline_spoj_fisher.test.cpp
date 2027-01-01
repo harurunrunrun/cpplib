@@ -18,6 +18,26 @@ int main(){
     assert(answer && answer->cost == 12 && answer->resource_used == 3);
     assert(!minimum_cost_path_with_resource_limit(graph, 2, 3, 2));
 
+    // Several wraps, a zero-cost cycle and a cheaper but slower prefix.
+    const std::vector<std::vector<ResourceConstrainedEdge>> routes{
+        {{1, 1, 9}, {1, 2, 2}}, {{1, 1, 0}, {2, 2, 1}},
+        {{3, 2, 3}, {3, 1, 3}}, {{4, 2, 0}}, {}
+    };
+    const auto fast = minimum_cost_path_with_resource_limit(routes, 0, 4, 6);
+    assert(fast && fast->cost == 13 && fast->resource_used == 6);
+    const auto cheap = minimum_cost_path_with_resource_limit(routes, 0, 4, 9);
+    assert(cheap && cheap->cost == 6 && cheap->resource_used == 7);
+    const auto same = minimum_cost_path_with_resource_limit(routes, 0, 0, 0);
+    assert(same && same->cost == 0 && same->resource_used == 0);
+
+    // An overflowing path to the target must not hide a later finite answer.
+    const auto limit = std::numeric_limits<long long>::max();
+    const std::vector<std::vector<ResourceConstrainedEdge>> large{
+        {{1, 1, limit}, {2, 3, limit}}, {{2, 1, 1}}, {}
+    };
+    const auto exact = minimum_cost_path_with_resource_limit(large, 0, 2, 3);
+    assert(exact && exact->cost == limit && exact->resource_used == 3);
+
     bool invalid_edge_rejected = false;
     try{
         auto invalid_graph = graph;

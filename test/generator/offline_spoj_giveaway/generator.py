@@ -35,6 +35,14 @@ def main():
     rng = random.Random(76017)
     write_case(out_dir, 0, [0], 20, rng)
     write_case(out_dir, 1, [rng.randrange(-30, 31) for _ in range(47)], 180, rng)
+    # Exercise both direct counting and threshold splits, with repeated values.
+    write_case(out_dir, 2, [-30, 0, 30] * 256, 1500, rng)
+    # Full-range thresholds and one shorter interval, with and without updates.
+    for index, updates in [(3, []), (4, ["1 257 1"])]:
+        operations = ["0 1 257 0", "0 1 257 1", *updates, "0 1 257 1", "0 2 257 0"]
+        lines = ["257", " ".join(["0"] * 257), str(len(operations)), *operations]
+        (out_dir / f"case_{index:02d}.in").write_text("\n".join(lines) + "\n")
+        (out_dir / f"case_{index:02d}.out").write_text(f"257\n0\n{len(updates)}\n256\n")
 
 
 if __name__ == "__main__":

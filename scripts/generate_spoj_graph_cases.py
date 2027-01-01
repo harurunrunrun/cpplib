@@ -110,6 +110,21 @@ def generate_capcity(out_dir: Path) -> None:
 
     write_case(out_dir, "single", *render(1, []))
     write_case(out_dir, "multiple_sinks", *render(5, [(0, 1), (1, 0), (2, 3)]))
+    # The first closed subtree is nested in a larger one. Later branches
+    # reach it through already finished vertices, in non-numeric DFS order.
+    write_case(
+        out_dir, "nested_sink",
+        *render(7, [(0, 5), (5, 3), (3, 5), (3, 3), (0, 2), (2, 5),
+                    (2, 5), (1, 2), (4, 0), (6, 4)]),
+    )
+    write_case(
+        out_dir, "sibling_sinks",
+        *render(5, [(0, 3), (3, 4), (4, 3), (0, 1), (1, 2), (2, 1)]),
+    )
+    write_case(
+        out_dir, "back_edge_to_ancestor",
+        *render(4, [(0, 1), (1, 2), (2, 0), (1, 3), (3, 2)]),
+    )
     source = random.Random(11602)
     for case_index in range(20):
         size = source.randint(2, 9)

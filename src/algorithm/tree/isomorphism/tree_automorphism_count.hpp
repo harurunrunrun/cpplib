@@ -8,42 +8,84 @@
 #include <utility>
 #include <vector>
 
+namespace tree_automorphism_count_detail{
+
+// Starting from both endpoints omits the central edge without copying the tree.
 template<class T>
-T rooted_tree_automorphism_count(const std::vector<std::vector<int>>& graph, int root){
+T count_from_roots(const std::vector<std::vector<int>>& graph, int root, int second){
     const int n = static_cast<int>(graph.size());
-    if(root < 0 || root >= n) throw std::out_of_range("rooted_tree_automorphism_count: invalid root");
-    std::vector<int> parent(n, -1), order{root};
+    std::vector<int> parent(n, -1), order;
+    order.reserve(n);
+    order.push_back(root);
     parent[root] = root;
+    if(second != -1){
+        order.push_back(second);
+        parent[second] = second;
+    }
     for(std::size_t i = 0; i < order.size(); ++i){
         const int v = order[i];
-        for(const int to: graph[v]) if(parent[to] == -1){
-            parent[to] = v;
-            order.push_back(to);
+        for(const int to: graph[v]){
+            if(to < 0 || to >= n)[[unlikely]]{
+                throw std::out_of_range("rooted_tree_automorphism_count: invalid vertex");
+            }
+            if(parent[to] == -1){
+                parent[to] = v;
+                order.push_back(to);
+            }
         }
     }
     if(static_cast<int>(order.size()) != n) throw std::invalid_argument("rooted_tree_automorphism_count: disconnected graph");
+    // Leaves share type 0. For a single child, its type is a direct key.
+    std::vector<int> unary(n, -1);
     std::map<std::vector<int>, int> ids;
-    std::vector<int> type(n);
+    int next_id = 1;
+    std::vector<int> type(n), children;
     std::vector<T> count(n, T{1});
     for(int i = n - 1; i >= 0; --i){
         const int v = order[i];
-        std::vector<int> children;
+        children.clear();
         for(const int to: graph[v]) if(parent[to] == v){
             children.push_back(type[to]);
             count[v] *= count[to];
         }
-        std::sort(children.begin(), children.end());
+        if(children.empty()) continue;
+        if(children.size() == 1){
+            int& id = unary[children.front()];
+            if(id == -1) id = next_id++;
+            type[v] = id;
+            continue;
+        }
+        if(!std::is_sorted(children.begin(), children.end())){
+            std::sort(children.begin(), children.end());
+        }
         for(int l = 0; l < static_cast<int>(children.size()); ){
             int r = l + 1;
             while(r < static_cast<int>(children.size()) && children[r] == children[l]) ++r;
             for(int k = 2; k <= r - l; ++k) count[v] *= static_cast<T>(k);
             l = r;
         }
-        const auto [it, inserted] = ids.emplace(children, static_cast<int>(ids.size()));
-        (void)inserted;
+        if(v == root && second == -1) continue;
+        const auto [it, inserted] = ids.try_emplace(children, next_id);
+        if(inserted) ++next_id;
         type[v] = it->second;
     }
-    return count[root];
+    if(second == -1) return count[root];
+
+    // The two halves may be exchanged exactly when their rooted types agree.
+    T result{1};
+    result *= count[root];
+    result *= count[second];
+    if(type[root] == type[second]) result *= static_cast<T>(2);
+    return T(result);
+}
+
+}  // namespace tree_automorphism_count_detail
+
+template<class T>
+T rooted_tree_automorphism_count(const std::vector<std::vector<int>>& graph, int root){
+    const int n = static_cast<int>(graph.size());
+    if(root < 0 || root >= n) throw std::out_of_range("rooted_tree_automorphism_count: invalid root");
+    return tree_automorphism_count_detail::count_from_roots<T>(graph, root, -1);
 }
 
 template<class T>
@@ -81,29 +123,25 @@ T tree_automorphism_count(const std::vector<std::vector<int>>& graph){
     std::vector<int> degree(n);
     std::vector<char> removed(n, false);
     std::vector<int> leaves;
+    leaves.reserve(n);
     for(int v = 0; v < n; ++v){
         degree[v] = static_cast<int>(graph[v].size());
         if(degree[v] <= 1) leaves.push_back(v);
     }
-    int remaining = n;
-    while(remaining > 2){
-        remaining -= static_cast<int>(leaves.size());
-        std::vector<int> next;
-        for(const int v: leaves){
+    // Process a whole layer at a time, appending the next layer in place.
+    int head = 0;
+    while(n - head > 2){
+        const int end = static_cast<int>(leaves.size());
+        while(head < end){
+            const int v = leaves[head++];
             removed[v] = true;
-            for(const int to: graph[v]) if(!removed[to] && --degree[to] == 1) next.push_back(to);
+            for(const int to: graph[v]){
+                if(!removed[to] && --degree[to] == 1) leaves.push_back(to);
+            }
         }
-        leaves = std::move(next);
     }
-    if(remaining == 1) return rooted_tree_automorphism_count<T>(graph, leaves.front());
-    const int a = leaves[0], b = leaves[1];
-    std::vector<std::vector<int>> augmented = graph;
-    augmented.push_back({a, b});
-    augmented[a].push_back(n);
-    augmented[b].push_back(n);
-    augmented[a].erase(std::find(augmented[a].begin(), augmented[a].end(), b));
-    augmented[b].erase(std::find(augmented[b].begin(), augmented[b].end(), a));
-    return rooted_tree_automorphism_count<T>(augmented, n);
+    const int second = n - head == 2 ? leaves[head + 1] : -1;
+    return tree_automorphism_count_detail::count_from_roots<T>(graph, leaves[head], second);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_TREE_ISOMORPHISM_TREE_AUTOMORPHISM_COUNT_HPP_INCLUDED

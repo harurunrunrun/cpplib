@@ -13,15 +13,8 @@ vector<pair<int, int>> irreducible_pairs_from_distance_matrix(
 );
 ```
 
-`left < right` であり、どの `middle != left, right` に対しても
-
-$$
-D[\mathit{left}][\mathit{right}]
-\ne D[\mathit{left}][\mathit{middle}] + D[\mathit{middle}][\mathit{right}]
-$$
-
-となる組（$D$ は `distances`）だけを辞書順で返す。
-これらの組を重み `distances[left][right]` の無向辺とすると、入力の距離を保つために直接残す必要がある辺の集合が得られる。
+番号の小さい頂点を $i$、大きい頂点を $j$ とする。どの第三の頂点 $k$ に対しても $D_{ij} \ne D_{ik} + D_{kj}$ となる組だけを辞書順で返す。ここで $D$ は `distances` を表す。
+異なる頂点間の距離がすべて正なら、これらの組を重み $D_{ij}$ の無向辺とすると、入力の距離を保つために直接残す必要がある辺の集合が得られる。
 
 ## API別の時間計算量・空間計算量
 
@@ -36,4 +29,5 @@ $$
 - 行列は正方、非負、対称、対角成分 $0$ で、三角不等式を満たさなければならない。
 - 頂点数は `int` に収まる必要がある。
 - 構造・非負性・対称性・三角不等式の違反には `invalid_argument`、頂点数が大きすぎる場合には `length_error` を送出する。
-- 距離の和は符号付き 128 bit 整数で比較するため、オーバーフローは起きない。
+- 対称性の検査後は $D_{kj}=D_{jk}$ を利用し、2 行を同じ列順で走査する。等長の経路を見つけた後も、より短い経路による三角不等式の違反がないか検査する。
+- 各距離は非負の `long long` なので、加算前に `unsigned long long` に変換すれば 2 項の和を正確に表せる。

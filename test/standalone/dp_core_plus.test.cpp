@@ -92,6 +92,32 @@ int main(){
         const auto all = solver.solve(16);
         if(all != std::vector<std::vector<int>>{{0}}) return 11;
     }
+    // Swapping the two halves gives two optimal answers. The first split
+    // selects the second half, even across mask batches and word boundaries.
+    for(int half: {48, 49, 63, 64, 65, 128}){
+        std::vector<unsigned char> first, second, expected;
+        for(int i = 0; i < 2 * half; ++i){
+            first.push_back(static_cast<unsigned char>(i));
+            second.push_back(static_cast<unsigned char>((i + half) % (2 * half)));
+            if(i >= half) expected.push_back(static_cast<unsigned char>(i));
+        }
+        if(hirschberg_lcs(first, second) != expected) return 12;
+    }
+    {
+        struct Entry{
+            int key, index;
+            bool operator==(const Entry& other) const{ return key == other.key; }
+        };
+        const std::vector<Entry> first{{1, 0}, {2, 1}, {1, 2}};
+        const auto result = hirschberg_lcs(first, std::vector<Entry>{{1, 3}});
+        if(result.size() != 1 || result.front().index != 2) return 13;
+    }
+    {
+        // Distinct integers whose low bytes coincide must not match.
+        const std::vector<int> zeros(128, 0);
+        if(!hirschberg_lcs(zeros, std::vector<int>(65, 256)).empty()) return 14;
+        if(!hirschberg_lcs(std::vector<int>(65, -256), zeros).empty()) return 15;
+    }
     int case_count;
     if(!(std::cin >> case_count)) return 1;
     while(case_count-- > 0){

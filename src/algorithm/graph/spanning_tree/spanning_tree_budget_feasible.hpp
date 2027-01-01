@@ -1,7 +1,9 @@
 #ifndef CPPLIB_SRC_ALGORITHM_GRAPH_SPANNING_TREE_SPANNING_TREE_BUDGET_FEASIBLE_HPP_INCLUDED
 #define CPPLIB_SRC_ALGORITHM_GRAPH_SPANNING_TREE_SPANNING_TREE_BUDGET_FEASIBLE_HPP_INCLUDED
 
+#include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -18,8 +20,6 @@ inline bool spanning_tree_budget_feasible(
         );
     }
 
-    std::vector<KruskalEdge<__int128_t>> widened_edges;
-    widened_edges.reserve(edges.size());
     for(const auto& edge: edges){
         if(edge.from < 0 || vertex_count <= edge.from ||
            edge.to < 0 || vertex_count <= edge.to)[[unlikely]]{
@@ -27,13 +27,30 @@ inline bool spanning_tree_budget_feasible(
                 "spanning_tree_budget_feasible edge is out of range"
             );
         }
-        widened_edges.push_back({edge.from, edge.to, edge.cost});
+    }
+    if(vertex_count <= 1) return budget >= 0;
+    if(edges.size() < static_cast<std::size_t>(vertex_count - 1)) return false;
+
+    // Keep the original weights for sorting. Only their sum needs widening.
+    __int128_t cost = 0;
+    // Equal-cost ties can be reversed because only the total is observable.
+    const auto cheaper = [](const auto& a, const auto& b){ return a.cost < b.cost; };
+    if(edges.size() <= static_cast<std::size_t>(std::numeric_limits<int>::max()) &&
+       std::is_sorted(edges.rbegin(), edges.rend(), cheaper)){
+        kruskal_mst_internal::Dsu dsu(vertex_count);
+        int remaining = vertex_count - 1;
+        for(auto it = edges.rbegin(); it != edges.rend(); ++it){
+            if(!dsu.merge(it->from, it->to)) continue;
+            cost += it->cost;
+            if(--remaining == 0) return cost <= budget;
+        }
+        return false;
     }
 
-    const auto result =
-        kruskal_mst<__int128_t>(vertex_count, widened_edges);
-    return result.connected &&
-        result.cost <= static_cast<__int128_t>(budget);
+    const bool connected = kruskal_mst_internal::select_forest(
+        vertex_count, edges, [&cost](int, long long weight){ cost += weight; }
+    );
+    return connected && cost <= static_cast<__int128_t>(budget);
 }
 
 #endif  // CPPLIB_SRC_ALGORITHM_GRAPH_SPANNING_TREE_SPANNING_TREE_BUDGET_FEASIBLE_HPP_INCLUDED

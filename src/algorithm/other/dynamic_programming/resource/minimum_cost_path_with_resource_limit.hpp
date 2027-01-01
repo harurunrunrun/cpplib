@@ -39,6 +39,7 @@ minimum_cost_path_with_resource_limit(
         );
     }
 
+    int max_usage = 0;
     for(const auto& edges: graph){
         for(const auto& edge: edges){
             if(edge.to < 0 ||
@@ -50,47 +51,55 @@ minimum_cost_path_with_resource_limit(
                     "(minimum_cost_path_with_resource_limit)."
                 );
             }
-        }
-    }
-
-    using Wide = __int128_t;
-    const Wide infinity = Wide(1) << 126;
-    std::vector<std::vector<Wide>> minimum_cost(
-        static_cast<std::size_t>(resource_limit) + 1,
-        std::vector<Wide>(graph.size(), infinity)
-    );
-    minimum_cost[0][static_cast<std::size_t>(source)] = 0;
-
-    for(std::size_t used = 0; used < minimum_cost.size(); used++){
-        const auto& current = minimum_cost[used];
-        for(std::size_t vertex = 0; vertex < graph.size(); vertex++){
-            if(current[vertex] == infinity) continue;
-            for(const auto& edge: graph[vertex]){
-                if(edge.resource_usage > resource_limit - static_cast<int>(used)) continue;
-                const std::size_t next_used =
-                    used + static_cast<std::size_t>(edge.resource_usage);
-                Wide& destination =
-                    minimum_cost[next_used]
-                                [static_cast<std::size_t>(edge.to)];
-                destination = std::min(
-                    destination,
-                    current[vertex] + static_cast<Wide>(edge.cost)
-                );
+            if(edge.resource_usage <= resource_limit){
+                max_usage = std::max(max_usage, edge.resource_usage);
             }
         }
     }
+    if(source == target) return ResourceConstrainedPathResult{0, 0};
+    if(max_usage == 0) return std::nullopt;
 
-    Wide best_cost = infinity;
+    using Wide = __int128_t;
+    const Wide infinity = Wide(1) << 126;
+    // A transition advances by 1..max_usage, so it never writes the current row.
+    const std::size_t rows = static_cast<std::size_t>(max_usage) + 1;
+    std::vector<std::vector<Wide>> pending(rows, std::vector<Wide>(graph.size(), infinity));
+    std::vector<Wide> best(graph.size(), infinity);
+    pending[0][source] = 0;
     int best_resource = -1;
-    for(std::size_t used = 0; used < minimum_cost.size(); used++){
-        const Wide candidate =
-            minimum_cost[used]
-                        [static_cast<std::size_t>(target)];
-        if(candidate < best_cost){
-            best_cost = candidate;
+    std::size_t last = 0;
+    std::size_t row = 0;
+    for(std::size_t used = 0; used <= last; ++used){
+        auto& current = pending[row];
+        if(current[target] < best[target]){
+            best[target] = current[target];
             best_resource = static_cast<int>(used);
+            if(best[target] == 0) break;
         }
+        for(std::size_t vertex = 0; vertex < graph.size(); ++vertex){
+            const Wide cost = current[vertex];
+            if(cost == infinity) continue;
+            current[vertex] = infinity;
+            // A cheaper or equal prefix using less resource dominates this one.
+            // Nonnegative edge costs also rule out improving an existing answer.
+            if(cost >= best[vertex] || cost >= best[target]) continue;
+            best[vertex] = cost;
+            for(const auto& edge: graph[vertex]){
+                if(edge.resource_usage > resource_limit - static_cast<int>(used)) continue;
+                const Wide candidate = cost + static_cast<Wide>(edge.cost);
+                if(candidate >= best[edge.to]) continue;
+                const auto step = static_cast<std::size_t>(edge.resource_usage);
+                const auto next = row + step;
+                Wide& destination = pending[next < rows ? next : next - rows][edge.to];
+                if(candidate < destination){
+                    destination = candidate;
+                    last = std::max(last, used + step);
+                }
+            }
+        }
+        if(++row == rows) row = 0;
     }
+    const Wide best_cost = best[target];
     if(best_resource < 0) return std::nullopt;
     if(best_cost > std::numeric_limits<long long>::max())[[unlikely]]{
         throw std::overflow_error(
